@@ -1414,6 +1414,11 @@ and a leaf reveal (review Go To) also selects the panel's tab
     squeezing it; clear of the pin ticks), on distinct tracks that respect
     channel routing's vertical constraints, plus a spine that detours around
     boxes, labels and other spines. Junction dots mark real branch points.
+    A net's spine stays in its home frame (`RoutedNet::home`: the innermost
+    a confined net is inside, else the innermost holding all its pins)
+    when a row there is free; else it runs past an edge, and
+    `fitRegionsToRoutes()` grows the frame (and those around it) to hold
+    it, so a frame always encloses its wiring.
   - `layoutHierarchyGroups()`: module frames (with room for their pins,
     and empty frames for feed-throughs); `splitNet()`: a net's segments
     and frame pins (see `"graph"` under Wire protocol).

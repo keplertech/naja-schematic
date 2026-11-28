@@ -1085,11 +1085,39 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
         if (g.wall)
             for (float x : { g.r.x0, g.r.x1 }) spans.push_back({ x - 0.5f, g.r.y0, x + 0.5f, g.r.y1 });
     const auto channels = findChannels(spans, nets);
-    // A confined net's spine stays out of the frames it isn't inside.
-    auto spineFree = [&](size_t ni, float y, float xa, float xb) {
+    // Each net's home region: the innermost one a confined net is inside,
+    // else the innermost one holding all its pins.
+    auto area = [](const RouteRect& r) { return (r.x1 - r.x0) * (r.y1 - r.y0); };
+    auto holds = [](const RouteRect& r, const ImVec2& p) {
+        constexpr float tol = 0.5f;  // a frame pin sits on the edge
+        return p.x > r.x0 - tol && p.x < r.x1 + tol && p.y > r.y0 - tol && p.y < r.y1 + tol;
+    };
+    std::vector<int> home(nets.size(), -1);
+    for (size_t ni = 0; ni < nets.size(); ++ni) {
+        const auto& net = nets[ni];
+        for (int gi = 0; gi < int(regions.size()); ++gi) {
+            const auto& r = regions[size_t(gi)].r;
+            bool in;
+            if (net.confined) {
+                in = std::find(net.inside.begin(), net.inside.end(), gi) != net.inside.end();
+            } else {
+                in = holds(r, net.driver.at);
+                for (const auto& p : net.receivers) in = in && holds(r, p.at);
+            }
+            if (in && (home[ni] < 0 || area(r) < area(regions[size_t(home[ni])].r))) home[ni] = gi;
+        }
+        out[ni].home = home[ni];
+    }
+    // A confined net's spine stays out of the frames it isn't inside; with
+    // `atHome`, every net's spine also stays in its home region.
+    auto spineFree = [&](size_t ni, float y, float xa, float xb, bool atHome) {
         if (!horizontalIsFree(spineBlockers, int(ni), y, xa, xb)) return false;
-        if (!nets[ni].confined) return true;
         constexpr float clearance = 4.f;
+        if (atHome && home[ni] >= 0) {
+            const auto& r = regions[size_t(home[ni])].r;
+            if (y < r.y0 + clearance || y > r.y1 - clearance) return false;
+        }
+        if (!nets[ni].confined) return true;
         for (int gi = 0; gi < int(regions.size()); ++gi) {
             const auto& r = regions[size_t(gi)].r;
             if (std::find(nets[ni].inside.begin(), nets[ni].inside.end(), gi) != nets[ni].inside.end()) continue;
@@ -1132,9 +1160,17 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
         }
         const float dy = net.driver.at.y;
         if (plan.hasSpine) {
-            plan.spineY = dy;
-            for (int k = 1; k <= 400 && !spineFree(ni, plan.spineY, xa, xb); ++k)
-                plan.spineY = dy + (k % 2 ? 1.f : -1.f) * kGrid * float((k + 1) / 2);
+            // In its home region if a row there is free, else wherever one
+            // is (fitRegionsToRoutes() then grows the region to hold it).
+            auto search = [&](bool atHome) {
+                plan.spineY = dy;
+                for (int k = 1; k <= 400; ++k) {
+                    if (spineFree(ni, plan.spineY, xa, xb, atHome)) return true;
+                    plan.spineY = dy + (k % 2 ? 1.f : -1.f) * kGrid * float((k + 1) / 2);
+                }
+                return spineFree(ni, plan.spineY, xa, xb, atHome);
+            };
+            if (!search(true)) search(false);
             spineBlockers.push_back({ { xa, plan.spineY - 1.f, xb, plan.spineY + 1.f }, int(ni) });
         }
 
@@ -1248,6 +1284,48 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
             for (const auto& j : out[ni].junctions)
                 if (std::abs(j.x - p.x) < 0.5f && std::abs(j.y - p.y) < 0.5f) { dup = true; break; }
             if (!dup) out[ni].junctions.push_back(p);
+        }
+    }
+    return out;
+}
+
+std::vector<RouteRect> fitRegionsToRoutes(const std::vector<RouteRegion>& regions,
+                                          const std::vector<RoutedNet>& routed) {
+    std::vector<RouteRect> out;
+    for (const auto& g : regions) out.push_back(g.r);
+    // A wire above its frame's label row (a spine in it would cross the
+    // label), or past its bottom padding, is taken in.
+    constexpr float label = kGroupHeader - kPinPitch;
+    constexpr float pad   = kGrid;
+    for (const auto& n : routed) {
+        if (n.home < 0 || size_t(n.home) >= out.size()) continue;
+        RouteRect& r = out[size_t(n.home)];
+        const RouteRect& was = regions[size_t(n.home)].r;
+        for (const auto& s : n.segments) {
+            const float lo = std::min(s.a.y, s.b.y), hi = std::max(s.a.y, s.b.y);
+            if (lo < was.y0 + label) r.y0 = std::min(r.y0, lo - label - 0.5f * pad);
+            if (hi > was.y1)         r.y1 = std::max(r.y1, hi + pad);
+        }
+    }
+    // Innermost first, each region's growth pushes out the regions around
+    // it, keeping their margins.
+    std::vector<size_t> order(regions.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    auto area = [](const RouteRect& r) { return (r.x1 - r.x0) * (r.y1 - r.y0); };
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t a, size_t b) { return area(regions[a].r) < area(regions[b].r); });
+    auto encloses = [](const RouteRect& o, const RouteRect& i) {
+        return o.x0 <= i.x0 && i.x1 <= o.x1 && o.y0 <= i.y0 && i.y1 <= o.y1 &&
+               (o.x0 < i.x0 || i.x1 < o.x1 || o.y0 < i.y0 || i.y1 < o.y1);
+    };
+    for (size_t k = 0; k < order.size(); ++k) {
+        const size_t i = order[k];
+        for (size_t m = k + 1; m < order.size(); ++m) {
+            const size_t o = order[m];
+            if (!encloses(regions[o].r, regions[i].r)) continue;
+            out[o].y0 = std::min(out[o].y0, out[i].y0 - (regions[i].r.y0 - regions[o].r.y0));
+            out[o].y1 = std::max(out[o].y1, out[i].y1 + (regions[o].r.y1 - regions[i].r.y1));
+            break;  // its parent; that one pushes out the rest in turn
         }
     }
     return out;

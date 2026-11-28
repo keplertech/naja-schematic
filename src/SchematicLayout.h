@@ -273,7 +273,8 @@ struct RouteNet {
     RoutePin              driver;
     std::vector<RoutePin> receivers;
     // Regions (see routeNets): a confined net's spine stays out of every
-    // region but the ones listed here, the ones it's inside.
+    // region but the ones listed here, the ones it's inside, and in the
+    // innermost of them when it can.
     bool                  confined = false;
     std::vector<int>      inside;
 };
@@ -290,6 +291,10 @@ struct RouteSegment {
 struct RoutedNet {
     std::vector<RouteSegment> segments;
     std::vector<ImVec2>       junctions;
+    // The region the net's wires belong in (-1: none): the innermost one
+    // it's inside (a confined net), else the innermost one holding all its
+    // pins. Its spine stays in it when there's a free row there.
+    int                       home = -1;
 };
 // `keepOut` areas (labels drawn outside boxes) aren't obstacles for channels
 // or pin stubs, but a spine avoids running through them when it can.
@@ -297,6 +302,12 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
                                  const std::vector<RouteRect>& obstacles,
                                  const std::vector<RouteRect>& keepOut = {},
                                  const std::vector<RouteRegion>& regions = {});
+// The regions grown (vertically) so each holds the wires of the nets whose
+// home it is: a spine that found no free row inside its frame runs past an
+// edge, and the frame takes it in, with room for its label row above. A
+// grown region's enclosing regions keep their margins around it.
+std::vector<RouteRect> fitRegionsToRoutes(const std::vector<RouteRegion>& regions,
+                                          const std::vector<RoutedNet>& routed);
 
 // ---------------------------------------------------------------------------
 // One endpoint of an equipotential: a top-level term, or a pin on an instance
