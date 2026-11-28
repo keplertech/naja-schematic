@@ -2366,6 +2366,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::vector<RouteRect> obstacles, keepOut;
         std::vector<RouteRegion>  regions;      // the module frames
         std::vector<InstancePath> regionPaths;  // and their paths
+        std::vector<size_t>       regionShapes; // and their shapes
         for (const auto& inst : g_schematic.instances) {
             if (inst.parentShapeId >= 0) continue;
             // Net labels: in the box's span (so the trunk goes after them);
@@ -2394,6 +2395,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 }
                 regions.push_back({ { inst.x, inst.y, inst.x + inst.w, inst.y + inst.h }, walled });
                 regionPaths.push_back(inst.path);
+                regionShapes.push_back(size_t(&inst - g_schematic.instances.data()));
                 continue;
             }
             obstacles.push_back({ inst.x, inst.y, inst.x + inst.w, inst.y + inst.h });
@@ -2525,6 +2527,18 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             g_schematic.routes[i].segments.insert(g_schematic.routes[i].segments.begin(),
                                                   portLeads[i].begin(), portLeads[i].end());
             g_schematic.routes[i].junctions = std::move(routed[i].junctions);
+        }
+        // A frame takes in the wires routed past its edges; its pins stay
+        // where they were routed to.
+        const auto fitted = fitRegionsToRoutes(regions, routed);
+        for (size_t gi = 0; gi < fitted.size(); ++gi) {
+            InstanceShape& frame = g_schematic.instances[regionShapes[gi]];
+            const float y0 = fitted[gi].y0, h = fitted[gi].y1 - fitted[gi].y0;
+            if (y0 == frame.y && h == frame.h) continue;
+            for (auto& p : frame.ports)
+                p.ly = (portAnchor(frame, p).y - y0) / h - 0.5f;
+            frame.y = y0;
+            frame.h = h;
         }
     }
 

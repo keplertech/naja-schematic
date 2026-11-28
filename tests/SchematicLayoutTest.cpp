@@ -1505,3 +1505,78 @@ TEST(RouteNets, AConfinedNetsSpineGoesAroundAFrameItIsNotIn) {
   ASSERT_EQ(inside.size(), 1u);
   EXPECT_FLOAT_EQ(inside[0], 50.f);
 }
+
+// A frame from y=0 with its label row (a keep-out) at the top, a column of
+// boxes on each side of a tall middle box: a spine from the left column to
+// the right one must go above or below the middle box.
+namespace {
+struct CrowdedFrame {
+  std::vector<RouteRect> boxes = {{40.f, 30.f, 80.f, 190.f}, {150.f, 25.f, 190.f, 215.f},
+                                  {300.f, 30.f, 340.f, 190.f}};
+  std::vector<RouteRect> keepOut = {{0.f, 0.f, 400.f, kGroupHeader - kPinPitch}};
+  RouteNet net{{{80.f, 100.f}, true}, {{{300.f, 100.f}, false}}};
+  std::vector<RouteRegion> frames(float bottom) const { return {{{0.f, 0.f, 400.f, bottom}, false}}; }
+};
+float spineY(const RoutedNet& n) {
+  for (const auto& s : n.segments)
+    if (std::abs(s.a.y - s.b.y) < 1e-3f && std::min(s.a.x, s.b.x) < 150.f && std::max(s.a.x, s.b.x) > 190.f)
+      return s.a.y;
+  return NAN;
+}
+} // namespace
+
+TEST(RouteNets, ASpineStaysInsideTheFrameHoldingItsPins) {
+  // Above the label row is nearer the driver, but outside the frame: the
+  // spine takes the free row at the bottom, inside.
+  const CrowdedFrame c;
+  const auto frames = c.frames(240.f);
+  for (bool confined : {false, true}) {
+    RouteNet net = c.net;
+    net.confined = confined;
+    if (confined) net.inside = {0};
+    auto r = routeNets({net}, c.boxes, c.keepOut, frames);
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_EQ(r[0].home, 0);
+    const float y = spineY(r[0]);
+    EXPECT_GT(y, 215.f) << confined;
+    EXPECT_LT(y, 240.f) << confined;
+    // Nothing to grow.
+    const auto fitted = fitRegionsToRoutes(frames, r);
+    EXPECT_FLOAT_EQ(fitted[0].y0, 0.f);
+    EXPECT_FLOAT_EQ(fitted[0].y1, 240.f);
+  }
+}
+
+TEST(RouteNets, AFrameGrowsToHoldASpineWithNoRoomInside) {
+  // No free row inside: the spine runs above the frame, and the frame (and
+  // the one around it, keeping its margins) grows to take it in, its label
+  // row above it.
+  const CrowdedFrame c;
+  std::vector<RouteRegion> frames = c.frames(220.f);
+  frames.push_back({{-50.f, -50.f, 500.f, 300.f}, false});
+  auto r = routeNets({c.net}, c.boxes, c.keepOut, frames);
+  ASSERT_EQ(r.size(), 1u);
+  EXPECT_EQ(r[0].home, 0);
+  const float y = spineY(r[0]);
+  ASSERT_FALSE(std::isnan(y));
+  EXPECT_LT(y, 0.f);
+  const auto fitted = fitRegionsToRoutes(frames, r);
+  ASSERT_EQ(fitted.size(), 2u);
+  for (const auto& s : r[0].segments) {
+    EXPECT_GE(std::min(s.a.y, s.b.y), fitted[0].y0 + kGroupHeader - kPinPitch);
+    EXPECT_LE(std::max(s.a.y, s.b.y), fitted[0].y1);
+  }
+  EXPECT_FLOAT_EQ(fitted[0].y1, 220.f);
+  EXPECT_FLOAT_EQ(fitted[0].x0, 0.f);
+  EXPECT_FLOAT_EQ(fitted[0].x1, 400.f);
+  EXPECT_FLOAT_EQ(fitted[1].y0, fitted[0].y0 - 50.f);
+  EXPECT_FLOAT_EQ(fitted[1].y1, 300.f);
+}
+
+TEST(RouteNets, ANetWithPinsOutsideAFrameHasNoHomeThere) {
+  // As before: an unconfined net through a frame isn't kept in it.
+  const CrowdedFrame c;
+  RouteNet net{{{-20.f, 100.f}, true}, {{{300.f, 100.f}, false}}};
+  auto r = routeNets({net}, c.boxes, c.keepOut, c.frames(240.f));
+  EXPECT_EQ(r[0].home, -1);
+}
