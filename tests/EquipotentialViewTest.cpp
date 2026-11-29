@@ -683,6 +683,197 @@ TEST_F(OpenInstance, TooManyInstancesLeavesTheBox) {
 }
 
 // ---------------------------------------------------------------------------
+// A box not opened hides what's inside it (#91): a net reaching inside it
+// reaches its pins, and the instance is drawn once.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// A pin of a leaf below the top: `path` is {name, id} per level.
+InstTermOccurrence nestedOcc(const InstancePath& path, const std::string& term, unsigned termId,
+                             Direction dir) {
+  InstTermOccurrence o;
+  o.path           = path;
+  o.pathIds        = pathIds(path);
+  o.pathModels     = std::vector<std::string>(path.size(), "");
+  o.term           = BitTerm{term, termId, dir, std::nullopt};
+  o.bit_term_count = 2;
+  return o;
+}
+
+NetGraphNode graphNode(const InstancePath& path, const std::string& net, std::vector<size_t> occs) {
+  NetGraphNode n;
+  n.path        = path;
+  n.net         = net;
+  n.occurrences = std::move(occs);
+  return n;
+}
+
+NetGraphEdge graphPort(size_t from, size_t to, const InstancePath& inst, const std::string& pin,
+                       unsigned pinId, Direction dir) {
+  NetGraphEdge e;
+  e.port = true;
+  e.from = from;
+  e.to   = to;
+  e.path = inst;
+  e.pin  = BitTerm{pin, pinId, dir, std::nullopt};
+  return e;
+}
+
+const InstancePath kU2{{2, "u2"}};
+const InstancePath kU2G0{{2, "u2"}, {5, "g0"}};
+const InstancePath kR{{3, "r"}};
+
+// The net on u2.Y, as a click on that pin gets it: its driver g0.O is
+// inside u2 (on u2's net o), r.A reads it at the top (net y).
+Equipotential u2YNet() {
+  Equipotential e{true, {}, {}};
+  e.occurrences.push_back(nestedOcc(kU2G0, "O", 1, Direction::Output));
+  e.occurrences.push_back(occ("r", 3, "A", 0, Direction::Input, 2));
+  NetGraph g;
+  g.nodes = { graphNode({}, "y", {1}), graphNode(kU2, "o", {0}) };
+  g.edges = { graphPort(0, 1, kU2, "Y", 21, Direction::Output) };
+  e.graph = g;
+  return e;
+}
+
+} // namespace
+
+TEST_F(OpenInstance, ClickingABoxsOutputDrawsTheBoxOnceDrivingItsReaders) {
+  EquipotentialView::StartInstance start;
+  start.path         = kU2;
+  start.pathIds      = {2};
+  start.pathModels   = {"sub"};
+  start.hasInstances = true;
+  start.ports        = { {"A", Direction::Input, 20}, {"Y", Direction::Output, 21} };
+  EquipotentialView::showInstance(start);
+  frame(3);
+  moveTo(pinScreen(kU2, "Y"));
+  click();
+  const auto reqs = sent("load_equipotential");
+  ASSERT_EQ(reqs.size(), 1u);
+  EXPECT_EQ(reqs[0]["path"], nlohmann::json::array({2}));
+  EXPECT_EQ(reqs[0]["term_id"], 21);
+  const ImVec2 before = pinScreen(kU2, "Y");
+
+  add(u2YNet());
+  frame(3);
+
+  // u2 once, as its box: neither the leaf inside nor a frame around it.
+  int drawn = 0;
+  for (const auto& s : sv().instances) drawn += s.path == kU2;
+  EXPECT_EQ(drawn, 1);
+  EXPECT_EQ(frameOf(kU2), nullptr);
+  EXPECT_EQ(shape(kU2G0), nullptr);
+  // The box's Y drives r: the clicked pin's net is in, and it stays put.
+  const InstanceShape* u2 = shape(kU2);
+  const InstanceShape* r  = shape(kR);
+  ASSERT_TRUE(u2 && r);
+  bool wired = false;
+  for (const auto& n : sv().nets) wired = wired || (n.srcInstance == u2->id && n.dstInstance == r->id);
+  EXPECT_TRUE(wired);
+  ASSERT_NE(pin(kU2, "Y"), nullptr);
+  EXPECT_FALSE(pin(kU2, "Y")->open);
+  EXPECT_FALSE(pin(kU2, "Y")->pending);
+  EXPECT_TRUE(pin(kU2, "A")->open);
+  const ImVec2 after = pinScreen(kU2, "Y");
+  EXPECT_NEAR(after.x, before.x, 0.5f);
+  EXPECT_NEAR(after.y, before.y, 0.5f);
+}
+
+TEST_F(OpenInstance, ATraceIntoABoxStopsAtItsPin) {
+  showU2();  // u1.Q -> u2.A, u2 a box
+  TraceStore::clear();
+  const int t = TraceStore::begin("r/A");
+  // r.A's cone: g0.O inside u2 drives it, and g0.I is driven by u1.Q
+  // through u2.A.
+  Equipotential out = u2YNet();
+  out.traceIds = {t};
+  out.direct   = false;
+  out.traceInstances[t] = { kU2G0, kR };
+  Equipotential in{true, {}, {}};
+  in.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  in.occurrences.push_back(nestedOcc(kU2G0, "I", 0, Direction::Input));
+  NetGraph g;
+  g.nodes = { graphNode({}, "n", {0}), graphNode(kU2, "a", {1}) };
+  g.edges = { graphPort(0, 1, kU2, "A", 20, Direction::Input) };
+  in.graph    = g;
+  in.traceIds = {t};
+  in.direct   = false;
+  in.traceInstances[t] = { InstancePath{{1, "u1"}}, kU2G0 };
+  add(out);
+  add(in);
+  frame(3);
+
+  int drawn = 0;
+  for (const auto& s : sv().instances) drawn += s.path == kU2;
+  EXPECT_EQ(drawn, 1);
+  EXPECT_EQ(frameOf(kU2), nullptr);
+  EXPECT_EQ(shape(kU2G0), nullptr);
+  const InstanceShape* u1 = shape({{1, "u1"}});
+  const InstanceShape* u2 = shape(kU2);
+  const InstanceShape* r  = shape(kR);
+  ASSERT_TRUE(u1 && u2 && r);
+  bool intoBox = false, outOfBox = false;
+  for (const auto& n : sv().nets) {
+    intoBox  = intoBox  || (n.srcInstance == u1->id && n.dstInstance == u2->id);
+    outOfBox = outOfBox || (n.srcInstance == u2->id && n.dstInstance == r->id);
+  }
+  EXPECT_TRUE(intoBox);
+  EXPECT_TRUE(outOfBox);
+  // The trace's wire leaves the box in the trace's color.
+  bool colored = false;
+  for (const auto& route : sv().routes) colored = colored || route.color == TraceStore::color(t);
+  EXPECT_TRUE(colored);
+  TraceStore::clear();
+}
+
+TEST_F(OpenInstance, ABoxInsideAnOpenedInstanceJoinsItsNetsThroughItsPin) {
+  // u2 opened; inside it, h is a box (not opened) with g inside it, which
+  // drives u2.Y through h.O; r.A reads u2.Y at the top.
+  const InstancePath h{{2, "u2"}, {6, "h"}};
+  const InstancePath hg{{2, "u2"}, {6, "h"}, {7, "g"}};
+  showU2();
+  EquipotentialView::openInstance(kU2);
+  EquipotentialView::applyInstanceView(nlohmann::json::parse(R"({
+    "response": "instance_view_response", "found": true, "path": ["u2"], "id_path": [2],
+    "model": "sub", "instance_count": 1, "contents": true,
+    "nets": [
+      {"terms": [{"name": "A", "child_id": 20, "direction": 0}],
+       "occurrences": [{"path": [["u2", 2, "sub"], ["h", 6, "H"]], "name": "I",
+                        "child_id": 0, "direction": 0, "has_instances": true, "bit_term_count": 2}]},
+      {"terms": [{"name": "Y", "child_id": 21, "direction": 1}],
+       "occurrences": [{"path": [["u2", 2, "sub"], ["h", 6, "H"]], "name": "O",
+                        "child_id": 1, "direction": 1, "has_instances": true, "bit_term_count": 2}]}]
+  })"));
+  Equipotential e{true, {}, {}};
+  e.occurrences.push_back(nestedOcc(hg, "O", 1, Direction::Output));
+  e.occurrences.push_back(occ("r", 3, "A", 0, Direction::Input, 2));
+  NetGraph g;
+  g.nodes = { graphNode({}, "y", {1}), graphNode(kU2, "y", {}), graphNode(h, "o", {0}) };
+  g.edges = { graphPort(0, 1, kU2, "Y", 21, Direction::Output),
+              graphPort(1, 2, h, "O", 1, Direction::Output) };
+  e.graph = g;
+  add(e);
+  frame(3);
+
+  // h once, as a box in u2's frame; g isn't drawn.
+  int drawn = 0;
+  for (const auto& s : sv().instances) drawn += s.path == h;
+  EXPECT_EQ(drawn, 1);
+  EXPECT_EQ(shape(hg), nullptr);
+  EXPECT_NE(frameOf(kU2), nullptr);
+  // h.O drives r through u2.Y: one net, so u2.Y gets no flag.
+  const InstanceShape* hs = shape(h);
+  const InstanceShape* r  = shape(kR);
+  ASSERT_TRUE(hs && r);
+  bool wired = false;
+  for (const auto& n : sv().nets) wired = wired || (n.srcInstance == hs->id && n.dstInstance == r->id);
+  EXPECT_TRUE(wired);
+  EXPECT_EQ(flagNamed("Y"), nullptr);
+}
+
+// ---------------------------------------------------------------------------
 // Starting the view from one instance (a host's focus_instance)
 // ---------------------------------------------------------------------------
 
