@@ -111,18 +111,30 @@ class NetlistTree {
     // The term/net row a leaf reveal highlighted, if any.
     NetlistTreeNode* highlightedNode() const;
 
-    // The selection panel (bottom left): the pins and nets of the selected
-    // instance, or the ports and nets of the top design when no instance is
-    // selected, as two tabs. Its rows are this tree's own term/net nodes, drawn with
-    // the same menus, review badges and colors; the panel requests their
-    // group (load_terms/load_nets) the first time it shows it. A leaf reveal
-    // also selects the matching tab and scrolls to the row there.
+    // The selection panel (bottom left): the signals of the selected
+    // instance, or of the top design when no instance is selected, as one
+    // list -- its pins (the top's ports), each with its direction's glyph,
+    // then its internal nets: the nets on no port (nets_response's "port"),
+    // since a port's net is the port again. Its rows are this tree's own
+    // term/net nodes, drawn with the same menus, review badges and colors;
+    // the panel requests both groups (load_terms, load_nets) the first time
+    // it shows them. A leaf reveal scrolls to the row there, and the row is
+    // drawn whatever the filters (a port's net included).
     void renderSelectionPanel();
+    // The panel's filters, kept across design reloads: which pins by
+    // direction, internal nets, and a name pattern (see nameMatches()).
+    inline static bool        panelShowInputs   = true;
+    inline static bool        panelShowOutputs  = true;
+    inline static bool        panelShowInouts   = true;
+    inline static bool        panelShowInternal = true;
+    inline static std::string panelFilter;
+    // Whether `name` passes the panel's name filter: everything for an
+    // empty pattern; with a `*` or `?`, a glob over the whole name; else a
+    // substring. Case-insensitive.
+    static bool nameMatches(const std::string& name, const std::string& pattern);
     // The instance the panel shows; nullptr while its tree level is still
     // loading (the tree's reveal of the selection loads it).
     NetlistTreeNode* selectionPanelInstance() const;
-    // The tab a leaf reveal asked the panel to select, until it renders.
-    std::optional<RevealLeaf::Kind> selectionPanelFocus() const { return panelFocus_; }
     // How many rows the last render()/renderSelectionPanel() drew in full,
     // rather than skipped as off screen.
     unsigned rowsDrawnForTesting() const { return rowsDrawn_; }
@@ -147,9 +159,12 @@ class NetlistTree {
     };
     RevealView              treeView_;
     RevealView              panelView_;
-    std::optional<RevealLeaf::Kind> panelFocus_;
-    // The selection panel's rows of `kind` for `instance`.
-    void renderPanelRows(NetlistTreeNode* instance, RevealLeaf::Kind kind);
+    // The selection panel's filter row: the name pattern and a "Show"
+    // dropdown checking Inputs, Outputs, Inouts and Internal.
+    static void renderPanelFilters();
+    // The selection panel's rows for `instance`: its pins, then its
+    // internal nets, filtered.
+    void renderPanelRows(NetlistTreeNode* instance);
     // Draws `rows` (siblings) one under the other. A closed row outside the
     // window's visible area is only its height, and its width when last
     // drawn: a level with thousands of rows costs what its visible ones do. Not skipped: a row a reveal opens
@@ -182,7 +197,8 @@ class NetlistTreeNode {
       std::optional<int> msb,
       std::optional<int> lsb,
       bool hasSources = false,
-      std::optional<unsigned> netID = std::nullopt);
+      std::optional<unsigned> netID = std::nullopt,
+      bool isPort = false);
     void createInstanceNode(
       const std::string& name,
       const std::string& modelName,
@@ -265,6 +281,9 @@ class NetlistTreeNode {
     // Diagnosis items attached to this node's path, if any (only
     // NetlistTreeInstanceNode currently reports these).
     virtual std::vector<const DiagnosisItem*> getDiagnostics() const { return {}; }
+    // A glyph drawn before the row's label: a term's direction (see
+    // NetlistTreeTermNode::directionGlyph()); nothing for other rows.
+    virtual const char* rowGlyph() const { return nullptr; }
     // Whether the provider has source references for this node's object
     // (has_sources; a bus bit row inherits its bus's flag). Drives the "Show
     // Sources" context-menu entry, which sends get_sources.
@@ -389,6 +408,11 @@ class NetlistTreeTermNode : public NetlistTreeNode {
     }
     virtual unsigned getChildID() const override { return childID_; }
     virtual std::string getTermBaseName() const override { return name_; }
+    virtual const char* rowGlyph() const override { return directionGlyph(direction_); }
+    Direction getDirection() const { return direction_; }
+    // The side of a box the pin is drawn on: an arrow left (U+2190) for an
+    // input, right (U+2192) for an output, both ways (U+2194) for an inout.
+    static const char* directionGlyph(Direction direction);
     bool isTopTerm() const;
     size_t getWidth() const;
     virtual std::vector<int> busBits() const override;
@@ -439,7 +463,8 @@ class NetlistTreeNetNode : public NetlistTreeNode {
                        std::optional<int> msb,
                        std::optional<int> lsb,
                        bool hasSources = false,
-                       std::optional<unsigned> netID = std::nullopt);
+                       std::optional<unsigned> netID = std::nullopt,
+                       bool isPort = false);
 
     virtual std::string getLabel() const override;
     virtual void expand() override;
@@ -455,6 +480,9 @@ class NetlistTreeNetNode : public NetlistTreeNode {
     }
     virtual std::string getNetBaseName() const override { return name_; }
     virtual std::optional<unsigned> getNetID() const override { return netID_; }
+    // Every bit on a port of its design (nets_response's "port"): the
+    // selection panel shows the port instead.
+    bool isPort() const { return isPort_; }
     size_t getWidth() const;
     virtual std::vector<int> busBits() const override;
   private:
@@ -463,6 +491,7 @@ class NetlistTreeNetNode : public NetlistTreeNode {
     std::optional<int>      lsb_;
     bool                    hasSources_;
     std::optional<unsigned> netID_;
+    bool                    isPort_;
 };
 
 class NetlistTreeBusNetBitNode : public NetlistTreeNode {

@@ -64,6 +64,11 @@ def test_design_requests(top):
     # Each net carries its id, what a review thread anchors it by.
     design = naja.NLUniverse.get().getTopDesign()
     assert all(n["net_id"] == design.getNet(n["name"]).getID() for n in nets["children"])
+    # A port's net says so (a bus when every bit is on a port); an internal
+    # one doesn't: the selection panel lists only the internal ones.
+    port = {n["name"]: n.get("port", False) for n in nets["children"]}
+    assert port["clk"] and port["d"] and port["q"]
+    assert not port["s"]
 
 
 def test_instance_requests_echo_the_instance_path(top):

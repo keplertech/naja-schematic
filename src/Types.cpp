@@ -137,6 +137,7 @@ void from_json(const json& j, NetsResponseJson& n) {
         net.lsb = std::nullopt;
       }
       net.has_sources = child.value("has_sources", false);
+      net.port = child.value("port", false);
 
       n.children.push_back(std::move(net));
     }

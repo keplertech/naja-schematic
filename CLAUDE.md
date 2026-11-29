@@ -524,7 +524,11 @@ net has no direction, and get_properties identifies it by name (`"net"`
 field) rather than by the provider-specific numeric id a term's
 `load_equipotential` request needs. It does carry its `net_id`
 (`SNLNet::getID()`), only to anchor review threads (`getNetID()`; absent
-from older hosts). See `NetlistTreeNetNode`/
+from older hosts), and a sparse `"port": true` when every bit of it is on
+a term of its design (`isPortNet()`/`is_port_net()`; a bus with only some
+bits on ports isn't one): the selection panel lists such a net as its
+port, not again among the internal nets (older hosts: every net is
+listed). See `NetlistTreeNetNode`/
 `NetlistTreeBusNetBitNode` in `NetlistTree.h/.cpp`.
 
 Both `nets_response` and the `has_nets` flag filter out anonymous scalar
@@ -1213,13 +1217,20 @@ The main window (`appFrame()`) is two columns, each with its own
 horizontal splitter: on the left the hierarchy tree over the selection
 panel, on the right the schematic over the tabs (Equipotential, Traces,
 Review, Source, Properties, Log). The selection panel
-(`NetlistTree::renderSelectionPanel()`) has a Pins and a Nets tab for
-the selected instance (Ports and Nets for the top, when none is): the
-tree's own term/net nodes for it, drawn by the same `NetlistTreeNode::render()`, so their
-menus, badges and colors are the tree's. The tree and the panel each keep
-their own reveal state (`RevealView`: rows to open, row to scroll to),
-and a leaf reveal (review Go To) also selects the panel's tab
-(`selectionPanelFocus()`). Tests: `SelectionPanel` in
+(`NetlistTree::renderSelectionPanel()`) lists the signals of the
+selected instance (of the top, when none is) as one list: its pins (the
+top's ports), each after its direction's glyph (`rowGlyph()`: an arrow
+to the side of a box it's drawn on, also in the tree), then its internal
+nets only -- a net flagged `port` in `nets_response` is the port again,
+so it isn't listed twice. Rows are the tree's own term/net nodes, drawn
+by the same `NetlistTreeNode::render()`, so their menus, badges and
+colors are the tree's. Above them, a name filter (`panelFilter`,
+`nameMatches()`: a case-insensitive substring, or a glob with `*`/`?`)
+and a Show dropdown like the tree's, checking Inputs/Outputs/Inouts/
+Internal (`panelShow*`, static so a reload keeps them). The tree and the panel each keep their own reveal
+state (`RevealView`: rows to open, row to scroll to); the row a leaf
+reveal (review Go To) ends on is drawn in the panel whatever the filters,
+a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
 `tests/SelectionTest.cpp`.
 
 - **`NetlistTree`** — the design hierarchy tree (instances, terms, nets, bus

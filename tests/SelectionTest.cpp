@@ -592,6 +592,20 @@ TEST_F(TreeReveal, OffScreenRowsKeepTheirWidth) {
 
 namespace {
 
+// Puts the selection panel's filters back as they were (they're static).
+struct PanelFilterReset {
+  bool inputs = NetlistTree::panelShowInputs, outputs = NetlistTree::panelShowOutputs;
+  bool inouts = NetlistTree::panelShowInouts, internal = NetlistTree::panelShowInternal;
+  std::string filter = NetlistTree::panelFilter;
+  ~PanelFilterReset() {
+    NetlistTree::panelShowInputs = inputs;
+    NetlistTree::panelShowOutputs = outputs;
+    NetlistTree::panelShowInouts = inouts;
+    NetlistTree::panelShowInternal = internal;
+    NetlistTree::panelFilter = filter;
+  }
+};
+
 // A headless ImGui context drawing the tree's selection panel, as the
 // bottom-left panel of the app does.
 class SelectionPanel : public TreeReveal {
@@ -623,7 +637,7 @@ class SelectionPanel : public TreeReveal {
 }  // namespace
 
 // Nothing selected: the panel shows the top design, and asks for its terms
-// once (the Terms tab is the first one, so the one shown).
+// once.
 TEST_F(SelectionPanel, ShowsTheTopsTermsWhenNothingIsSelected) {
   EXPECT_EQ(tree.selectionPanelInstance(), tree.getRoot());
   frame();
@@ -657,12 +671,14 @@ TEST_F(SelectionPanel, FollowsTheSelectedInstance) {
   EXPECT_EQ(terms[0]["design_ref"]["design_id"], 11);
 }
 
-// A review "go to" a net: the panel switches to its Nets tab (for one
-// frame), and the row is the highlighted one.
-TEST_F(SelectionPanel, ALeafRevealSelectsItsTab) {
+// A review "go to" a net: the row is the highlighted one, and the panel
+// draws it whatever its filters say -- even a port's net, which it
+// otherwise lists as the port.
+TEST_F(SelectionPanel, ALeafRevealedRowIsDrawnWhateverTheFilters) {
+  PanelFilterReset reset;
   FakeNetlistProvider netProvider;
   NetlistTree netTree{&netProvider};
-  netTree.createRootNode("top", design(0), /*hasTerms=*/true, /*hasPrimitives=*/false,
+  netTree.createRootNode("top", design(0), /*hasTerms=*/false, /*hasPrimitives=*/false,
                          /*hasInstances=*/false, /*hasNets=*/true);
   netTree.reveal(InstancePath{},
                  NetlistTree::RevealLeaf{NetlistTree::RevealLeaf::Kind::Net, 7, std::nullopt});
@@ -671,19 +687,90 @@ TEST_F(SelectionPanel, ALeafRevealSelectsItsTab) {
   ASSERT_EQ(req["request"], "load_nets");
   NetlistTreeNode* group = netTree.getNode(req["gui_id"].get<unsigned>());
   group->createChildren();
-  group->createNetNode("n", std::nullopt, std::nullopt, false, 7u);
-  EXPECT_FALSE(netTree.selectionPanelFocus().has_value());
+  group->createNetNode("n", std::nullopt, std::nullopt, false, 7u, /*isPort=*/true);
+  group->createNetNode("m", std::nullopt, std::nullopt, false, 8u);
   netTree.advanceReveal();
-  EXPECT_EQ(netTree.selectionPanelFocus(), NetlistTree::RevealLeaf::Kind::Net);
   ASSERT_NE(netTree.highlightedNode(), nullptr);
   EXPECT_EQ(netTree.highlightedNode()->getNetID(), 7u);
 
+  NetlistTree::panelShowInternal = false;
+  NetlistTree::panelFilter = "zzz";
   ImGui::NewFrame();
   ImGui::Begin("Panel");
   netTree.renderSelectionPanel();
   ImGui::End();
   ImGui::Render();
-  EXPECT_FALSE(netTree.selectionPanelFocus().has_value());
+  EXPECT_EQ(netTree.rowsDrawnForTesting(), 1u);  // n only
+}
+
+// One list: the pins (the top's ports), then only the nets on no port --
+// a port's net is the port again. Both groups are requested together.
+TEST_F(SelectionPanel, ListsPortsThenInternalNetsOnly) {
+  PanelFilterReset reset;
+  FakeNetlistProvider netProvider;
+  NetlistTree netTree{&netProvider};
+  netTree.createRootNode("top", design(0), /*hasTerms=*/true, /*hasPrimitives=*/false,
+                         /*hasInstances=*/false, /*hasNets=*/true);
+  auto render = [&] {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize(ImVec2(400.f, 500.f));  // every row in view
+    ImGui::Begin("Panel");
+    netTree.renderSelectionPanel();
+    ImGui::End();
+    ImGui::Render();
+    return netTree.rowsDrawnForTesting();
+  };
+  EXPECT_EQ(render(), 0u);
+  NetlistTreeNode* terms = nullptr;
+  NetlistTreeNode* nets = nullptr;
+  for (const auto& s : netProvider.sent) {
+    auto j = nlohmann::json::parse(s);
+    if (j["request"] == "load_terms") terms = netTree.getNode(j["gui_id"].get<unsigned>());
+    if (j["request"] == "load_nets") nets = netTree.getNode(j["gui_id"].get<unsigned>());
+  }
+  ASSERT_NE(terms, nullptr);
+  ASSERT_NE(nets, nullptr);
+  terms->createChildren();
+  terms->createTermNode("clk", 0, Direction::Input, std::nullopt, std::nullopt);
+  terms->createTermNode("d", 1, Direction::Input, 1, 0);
+  terms->createTermNode("q_out", 2, Direction::Output, std::nullopt, std::nullopt);
+  terms->createTermNode("io", 3, Direction::Inout, std::nullopt, std::nullopt);
+  nets->createChildren();
+  for (auto [name, port] : {std::pair{"clk", true}, std::pair{"d", true},
+                            std::pair{"q_out", true}, std::pair{"io", true},
+                            std::pair{"s_q", false}, std::pair{"t", false}})
+    nets->createNetNode(name, std::nullopt, std::nullopt, false, std::nullopt, port);
+
+  EXPECT_EQ(render(), 6u);  // 4 ports, 2 internal nets
+  NetlistTree::panelShowInputs = false;
+  EXPECT_EQ(render(), 4u);
+  NetlistTree::panelShowInternal = false;
+  EXPECT_EQ(render(), 2u);  // q_out, io
+  NetlistTree::panelShowInouts = false;
+  EXPECT_EQ(render(), 1u);
+  NetlistTree::panelShowInputs = NetlistTree::panelShowInouts = NetlistTree::panelShowInternal = true;
+  NetlistTree::panelFilter = "Q";  // substring, any case
+  EXPECT_EQ(render(), 2u);         // q_out, s_q
+  NetlistTree::panelFilter = "*_q";
+  EXPECT_EQ(render(), 1u);  // s_q
+  NetlistTree::panelFilter = "?";
+  EXPECT_EQ(render(), 2u);  // d, t
+}
+
+// The panel's name filter: a substring, or a glob with * and ?.
+TEST(PanelFilter, NameMatches) {
+  EXPECT_TRUE(NetlistTree::nameMatches("anything", ""));
+  EXPECT_TRUE(NetlistTree::nameMatches("data_q", "TA_"));
+  EXPECT_FALSE(NetlistTree::nameMatches("data_q", "x"));
+  EXPECT_TRUE(NetlistTree::nameMatches("data_q", "*_q"));
+  EXPECT_FALSE(NetlistTree::nameMatches("data_qn", "*_q"));
+  EXPECT_TRUE(NetlistTree::nameMatches("data_qn", "*_q*"));
+  EXPECT_TRUE(NetlistTree::nameMatches("d1", "d?"));
+  EXPECT_FALSE(NetlistTree::nameMatches("d12", "d?"));
+  EXPECT_TRUE(NetlistTree::nameMatches("A_B_C", "a*b*c"));
+  EXPECT_FALSE(NetlistTree::nameMatches("a_b", "a*b*c"));
+  EXPECT_TRUE(NetlistTree::nameMatches("", "*"));
+  EXPECT_FALSE(NetlistTree::nameMatches("", "?"));
 }
 
 // ---------------------------------------------------------------------------
@@ -777,7 +864,6 @@ TEST_F(TreeReveal, ALeafRevealWithPinsHiddenGoesToThePanel) {
   EXPECT_FALSE(tree.isRevealPending());
   ASSERT_NE(tree.highlightedNode(), nullptr);
   EXPECT_EQ(tree.highlightedNode()->getBusBit(), 1);
-  EXPECT_EQ(tree.selectionPanelFocus(), NetlistTree::RevealLeaf::Kind::Term);
 }
 
 // Primitives unchecked: the module hierarchy alone. A module whose only

@@ -337,6 +337,7 @@ struct NetResponseJson {
   std::optional<int> msb;
   std::optional<int> lsb;
   bool has_sources = false;  // the net, or any bit of a bus net
+  bool port = false;  // every bit on a term of its design (a port's net)
 };
 
 struct NetsResponseJson {
