@@ -415,10 +415,14 @@ TEST_F(FanoutView, DrawsASummaryAndExpandsItOnClick) {
   int toSummary = 0;
   for (const auto& n : sv().nets) toSummary += n.dstInstance == sums[0]->id;
   EXPECT_EQ(toSummary, 1);
+  // Its wire tree says it goes on: dashed (see the test below).
+  ASSERT_EQ(sv().routes.size(), 1u);
+  EXPECT_TRUE(sv().routes[0].partial);
 
   // An SVG export draws it, stacked, with its label.
   const std::string svg = EquipotentialView::exportSvg();
   EXPECT_NE(svg.find("DFF \xC3\x97" "20"), std::string::npos);
+  EXPECT_NE(svg.find("data-partial=\"true\""), std::string::npos);
 
   // Click its body: every flop drawn.
   const InstanceShape& s = *sums[0];
@@ -432,12 +436,165 @@ TEST_F(FanoutView, DrawsASummaryAndExpandsItOnClick) {
   frame(2);
   EXPECT_TRUE(summaries().empty());
   EXPECT_EQ(boxes(), 31);
+  // Every sink drawn: a plain wire again.
+  ASSERT_EQ(sv().routes.size(), 1u);
+  EXPECT_FALSE(sv().routes[0].partial);
+  EXPECT_EQ(EquipotentialView::exportSvg().find("data-partial"), std::string::npos);
   EXPECT_TRUE(provider.sent.empty() || provider.sent.back().find("get_properties") == std::string::npos);
 
   // A reset (a new view) gathers them again.
   EquipotentialView::resetLayout();
   frame(2);
   EXPECT_EQ(summaries().size(), 1u);
+}
+
+namespace {
+// Keeps the lines drawn; draws nothing else.
+struct LinePainter : SchematicPainter {
+  struct Line { ImVec2 a, b; ImU32 col; };
+  std::vector<Line> lines;
+  std::vector<ImVec2> rects;  // filled rects' centers (a route's corner caps)
+  void AddLine(const ImVec2& a, const ImVec2& b, ImU32 col, float) override { lines.push_back({ a, b, col }); }
+  void AddPolyline(const ImVec2*, int, ImU32, float, ImDrawFlags) override {}
+  void AddConvexPolyFilled(const ImVec2*, int, ImU32) override {}
+  void AddConcavePolyFilled(const ImVec2*, int, ImU32) override {}
+  void AddRect(const ImVec2&, const ImVec2&, ImU32, float, ImDrawFlags, float) override {}
+  void AddRectFilled(const ImVec2& a, const ImVec2& b, ImU32, float) override {
+    rects.push_back(ImVec2(0.5f * (a.x + b.x), 0.5f * (a.y + b.y)));
+  }
+  void AddCircle(const ImVec2&, float, ImU32, int, float) override {}
+  void AddCircleFilled(const ImVec2&, float, ImU32) override {}
+  void AddText(ImFont*, float, const ImVec2&, ImU32, const char*) override {}
+  void AddTextVertical(ImFont*, float, const ImVec2&, ImU32, const char*) override {}
+  void PushClipRect(const ImVec2&, const ImVec2&) override {}
+  void PopClipRect() override {}
+};
+
+// The lines drawn for `route` at `scale` (the view's transform otherwise
+// the identity: screen = world * scale).
+LinePainter drawn(const SchematicView::NetRoute& route, float scale = 1.0f) {
+  SchematicView view;
+  view.transform.scale = scale;
+  LinePainter painter;
+  view.drawRoute(&painter, route, ImVec2(0.f, 0.f), ImVec2(4000.f, 4000.f));
+  return painter;
+}
+
+SchematicView::NetRoute partialRoute(std::vector<SchematicLayout::RouteSegment> segs) {
+  SchematicView::NetRoute r;
+  r.segments = std::move(segs);
+  r.partial  = true;
+  return r;
+}
+
+// A horizontal line's span along x, low end first.
+std::pair<float, float> span(const LinePainter::Line& l) {
+  return { std::min(l.a.x, l.b.x), std::max(l.a.x, l.b.x) };
+}
+} // namespace
+
+// Dashes are 6 on, 4 off, anchored to world coordinates (not to where a
+// segment starts), so dashes line up across segments and don't crawl as a
+// wire grows; either direction of a segment gives the same dashes.
+TEST(PartialWire, DashesAreAnchoredToWorldCoordinates) {
+  for (auto seg : { SchematicLayout::RouteSegment{ ImVec2(3.f, 50.f), ImVec2(33.f, 50.f) },
+                    SchematicLayout::RouteSegment{ ImVec2(33.f, 50.f), ImVec2(3.f, 50.f) } }) {
+    const auto p = drawn(partialRoute({ seg }));
+    ASSERT_EQ(p.lines.size(), 4u);
+    const std::pair<float, float> want[] = { { 3.f, 6.f }, { 10.f, 16.f }, { 20.f, 26.f }, { 30.f, 33.f } };
+    for (size_t i = 0; i < 4; ++i) {
+      EXPECT_FLOAT_EQ(span(p.lines[i]).first, want[i].first) << i;
+      EXPECT_FLOAT_EQ(span(p.lines[i]).second, want[i].second) << i;
+      EXPECT_FLOAT_EQ(p.lines[i].a.y, 50.f);
+    }
+  }
+  // Vertical: the same along y. A segment wholly in a gap draws nothing.
+  const auto v = drawn(partialRoute({ { ImVec2(7.f, 0.f), ImVec2(7.f, 16.f) },
+                                      { ImVec2(40.f, 6.5f), ImVec2(40.f, 9.5f) } }));
+  ASSERT_EQ(v.lines.size(), 2u);
+  EXPECT_FLOAT_EQ(std::min(v.lines[1].a.y, v.lines[1].b.y), 10.f);
+  EXPECT_FLOAT_EQ(std::max(v.lines[1].a.y, v.lines[1].b.y), 16.f);
+}
+
+// A partial wire two traces share: the stripes go on under the dashes, each
+// dash in the stripe it lies in (stripes 10 long, alternating).
+TEST(PartialWire, StripesShowThroughTheDashes) {
+  const ImU32 red = IM_COL32(220, 40, 40, 255), blue = IM_COL32(40, 40, 220, 255);
+  auto r = partialRoute({ { ImVec2(0.f, 0.f), ImVec2(40.f, 0.f) } });
+  r.stripeColors = { red, blue };
+  const auto p = drawn(r);
+  ASSERT_EQ(p.lines.size(), 4u);
+  const ImU32 want[] = { red, blue, red, blue };
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(p.lines[i].col, want[i]) << i;
+    EXPECT_FLOAT_EQ(span(p.lines[i]).first, 10.f * float(i));
+    EXPECT_FLOAT_EQ(span(p.lines[i]).second, 10.f * float(i) + 6.f);
+  }
+  // Not partial: the stripes alone, end to end.
+  r.partial = false;
+  const auto s = drawn(r);
+  ASSERT_EQ(s.lines.size(), 4u);
+  for (size_t i = 0; i < 4; ++i) EXPECT_EQ(s.lines[i].col, want[i]);
+  EXPECT_FLOAT_EQ(span(s.lines[3]).second, 40.f);
+}
+
+// Zoomed out until a gap is under 2 px, a partial wire is drawn solid
+// (dashes would read as noise); at exactly 2 px it's still dashed.
+TEST(PartialWire, SolidWhenGapsAreTooSmallToSee) {
+  const auto r = partialRoute({ { ImVec2(0.f, 0.f), ImVec2(100.f, 0.f) } });
+  EXPECT_EQ(drawn(r, 0.45f).lines.size(), 1u);
+  EXPECT_EQ(drawn(r, 0.5f).lines.size(), 10u);
+  EXPECT_EQ(drawn(r, 2.0f).lines.size(), 10u);
+}
+
+// A square corner cap is drawn where a corner falls on a dash, never in a
+// gap (it would be a stray square between dashes).
+TEST(PartialWire, NoCornerCapInAGap) {
+  // Corner at x = 8: in a gap.
+  auto gap = partialRoute({ { ImVec2(0.f, 0.f), ImVec2(8.f, 0.f) }, { ImVec2(8.f, 0.f), ImVec2(8.f, 20.f) } });
+  EXPECT_TRUE(drawn(gap).rects.empty());
+  // Corner at x = 5: on a dash, as is y = 0.
+  auto dash = partialRoute({ { ImVec2(0.f, 0.f), ImVec2(5.f, 0.f) }, { ImVec2(5.f, 0.f), ImVec2(5.f, 20.f) } });
+  const auto p = drawn(dash);
+  ASSERT_EQ(p.rects.size(), 1u);
+  EXPECT_FLOAT_EQ(p.rects[0].x, 5.f);
+  EXPECT_FLOAT_EQ(p.rects[0].y, 0.f);
+  // A solid wire keeps every corner cap.
+  gap.partial = false;
+  EXPECT_EQ(drawn(gap).rects.size(), 1u);
+}
+
+// A wire tree with sinks in a summary is drawn in dashes: more lines than
+// segments, none longer than a dash, with gaps between them.
+TEST_F(FanoutView, AWireWithHiddenSinksIsDashed) {
+  ViewOptions::current().maxSinks = 10;
+  frame(3);
+  ASSERT_EQ(sv().routes.size(), 1u);
+  const auto& route = sv().routes[0];
+  ASSERT_TRUE(route.partial);
+
+  SchematicView view;
+  view.transform.scale = 1.0f;
+  LinePainter painter;
+  view.drawRoute(&painter, route, ImVec2(0.f, 0.f), ImVec2(4000.f, 4000.f));
+  float drawn = 0.f, total = 0.f;
+  for (const auto& seg : route.segments)
+    total += std::abs(seg.b.x - seg.a.x) + std::abs(seg.b.y - seg.a.y);
+  for (const auto& l : painter.lines) {
+    const float len = std::abs(l.b.x - l.a.x) + std::abs(l.b.y - l.a.y);
+    EXPECT_LE(len, 6.0f + 1e-3f);
+    drawn += len;
+  }
+  EXPECT_GT(painter.lines.size(), route.segments.size());
+  EXPECT_LT(drawn, total * 0.8f);
+  EXPECT_GT(drawn, total * 0.4f);
+
+  // The same tree with every sink drawn: one line per segment.
+  LinePainter solid;
+  SchematicView::NetRoute whole = route;
+  whole.partial = false;
+  view.drawRoute(&solid, whole, ImVec2(0.f, 0.f), ImVec2(4000.f, 4000.f));
+  EXPECT_EQ(solid.lines.size(), route.segments.size());
 }
 
 TEST_F(FanoutView, SinkGridKeepsTheDrawingCompact) {
@@ -693,6 +850,39 @@ TEST_F(MultiDriverFanout, SinksAreInNaturalOrder) {
 
 // A register on two visible traces (en and its own O) converges: outlined
 // in near-black -- unless it's styled, or convergence_outline is off.
+// Only the nets with sinks in a summary are dashed: three registers each
+// drive 40 LUTs (past max_sinks), the port drives the three registers.
+TEST_F(MultiDriverFanout, OnlyTheNetsWithHiddenSinksAreDashed) {
+  ViewOptions::current().maxSinks = 8;
+  build(40);
+  frame();
+  ASSERT_EQ(sv().routes.size(), 4u);
+  int partial = 0;
+  for (const auto& r : sv().routes) {
+    if (r.ref.port) {
+      EXPECT_EQ(r.ref.pin, "en");
+      EXPECT_FALSE(r.partial);
+    } else {
+      EXPECT_EQ(r.ref.pin, "O");
+      EXPECT_TRUE(r.partial) << displayPath(r.ref.path);
+      ++partial;
+    }
+  }
+  EXPECT_EQ(partial, 3);
+  // In the export: one group per partial net says so.
+  const std::string svg = EquipotentialView::exportSvg();
+  size_t n = 0;
+  for (size_t at = svg.find("data-partial=\"true\""); at != std::string::npos;
+       at = svg.find("data-partial=\"true\"", at + 1))
+    ++n;
+  EXPECT_EQ(n, 3u);
+
+  // Every sink drawn: none is.
+  ViewOptions::current().maxSinks = 0;
+  frame();
+  for (const auto& r : sv().routes) EXPECT_FALSE(r.partial);
+}
+
 TEST_F(MultiDriverFanout, ConvergenceOutlineSkipsStyledBoxesAndCanBeTurnedOff) {
   build(4, /*traced=*/true);
   frame();

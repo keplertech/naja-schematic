@@ -56,6 +56,9 @@ public:
         // to read at the current zoom.
         std::vector<ImU32> stripeColors;
         bool        isBus = false;
+        // Some of its sinks are hidden in a fanout summary (planFanout()):
+        // drawn dashed, world-anchored, so the wire itself says it goes on.
+        bool        partial = false;
         std::string netName;
         // Host styling (StyleStore): wire width in world units (0 = the
         // default), and a label (the legend's). Drawn as `labelText` (the
@@ -172,10 +175,11 @@ public:
     std::vector<ReviewBadge> reviewBadges(const ImVec2& canvasPos, const ImVec2& canvasSize) const;
 
     // The <g> attributes the export gives an instance box, port flag,
-    // fanout summary or module frame, and a net (named by its driver pin).
+    // fanout summary or module frame, and a net (named by its driver pin;
+    // `partial`: some of its sinks are in a fanout summary).
     static SchematicPainter::GroupAttrs instanceGroup(const InstanceShape& inst);
     static SchematicPainter::GroupAttrs netGroup(const std::string& netName, const SchematicNetRef& driver,
-                                                 const std::string& label);
+                                                 const std::string& label, bool partial = false);
 
 private:
     bool exportSheet(float margin, SchematicView& sheet, ImVec2& size) const;

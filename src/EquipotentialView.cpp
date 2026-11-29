@@ -2528,6 +2528,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             r.width = std::max(r.width, n.width);
             if (r.label.empty()) r.label = n.label;
             r.isBus = r.isBus || n.isBus;
+            r.partial = r.partial || dstInst->isSummary;
             n.routed = true;
         }
         for (size_t i = 0; i < g_schematic.routes.size(); ++i) {

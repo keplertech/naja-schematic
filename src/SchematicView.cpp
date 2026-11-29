@@ -59,6 +59,13 @@ constexpr float kMinWireThickness  = 0.75f;
 // as noise, and the tree is drawn in its plain (convergence) color instead.
 constexpr float kStripeWorldLen = 10.0f;
 constexpr float kMinStripePx    = 5.0f;
+// A wire tree some of whose sinks are hidden in a fanout summary is dashed:
+// kPartialDashLen on, kPartialGapLen off, world units anchored to world
+// coordinates like the stripes (which go on under the dashes). Drawn solid
+// when the gaps would be under kMinPartialGapPx on screen.
+constexpr float kPartialDashLen  = 6.0f;
+constexpr float kPartialGapLen   = 4.0f;
+constexpr float kMinPartialGapPx = 2.0f;
 
 constexpr float kJunctionDotBaseR = 3.0f;
 constexpr float kMinJunctionDotR  = 1.25f;
@@ -1417,11 +1424,17 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
         long k = long(std::floor(t / kStripeWorldLen)) % n;
         return route.stripeColors[size_t(k < 0 ? k + n : k)];
     };
+    const bool dashed = route.partial && kPartialGapLen * transform.scale >= kMinPartialGapPx;
+    constexpr float kDashPeriod = kPartialDashLen + kPartialGapLen;
+    // Whether world coordinate `t` along a segment's axis is in a dash's gap.
+    auto inGap = [&](float t) {
+        return dashed && t - std::floor(t / kDashPeriod) * kDashPeriod >= kPartialDashLen;
+    };
     // A point's color: the stripe of the horizontal axis (corner caps and
     // junction dots, where segments of both orientations meet).
     auto colorAt = [&](ImVec2 w) { return striped ? stripeAt(w.x) : pal().ink(route.color); };
     for (const auto& seg : route.segments) {
-        if (!striped) {
+        if (!striped && !dashed) {
             dl->AddLine(worldToScreen(seg.a, canvasPos, canvasSize),
                         worldToScreen(seg.b, canvasPos, canvasSize), pal().ink(route.color), thickness);
             continue;
@@ -1432,9 +1445,18 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
         auto at = [&](float t) {
             return worldToScreen(horiz ? ImVec2(t, seg.a.y) : ImVec2(seg.a.x, t), canvasPos, canvasSize);
         };
+        // Pieces end at every stripe and dash boundary.
+        auto nextBoundary = [](float t, float len) { return (std::floor(t / len) + 1.0f) * len; };
         for (float t = t0; t < t1; ) {
-            float next = std::min(t1, (std::floor(t / kStripeWorldLen) + 1.0f) * kStripeWorldLen);
-            dl->AddLine(at(t), at(next), stripeAt(0.5f * (t + next)), thickness);
+            float next = t1;
+            if (striped) next = std::min(next, nextBoundary(t, kStripeWorldLen));
+            if (dashed) {
+                const float base = std::floor(t / kDashPeriod) * kDashPeriod;
+                next = std::min(next, t < base + kPartialDashLen ? base + kPartialDashLen : base + kDashPeriod);
+            }
+            const float mid = 0.5f * (t + next);
+            if (!inGap(mid))
+                dl->AddLine(at(t), at(next), striped ? stripeAt(mid) : pal().ink(route.color), thickness);
             t = next;
         }
     }
@@ -1447,7 +1469,7 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
             bool corner = false;
             for (const auto& v : route.segments)
                 if (std::abs(v.a.x - v.b.x) < 0.5f && (same(v.a, w) || same(v.b, w))) { corner = true; break; }
-            if (!corner) continue;
+            if (!corner || inGap(w.x) || inGap(w.y)) continue;
             ImVec2 p = worldToScreen(w, canvasPos, canvasSize);
             float r = thickness * 0.5f;
             dl->AddRectFilled(ImVec2(p.x - r, p.y - r), ImVec2(p.x + r, p.y + r), colorAt(w));
@@ -1734,7 +1756,7 @@ SchematicPainter::GroupAttrs SchematicView::instanceGroup(const InstanceShape& i
 }
 
 SchematicPainter::GroupAttrs SchematicView::netGroup(const std::string& netName, const SchematicNetRef& driver,
-                                                     const std::string& label) {
+                                                     const std::string& label, bool partial) {
     SchematicPainter::GroupAttrs attrs{ { "class", "net" }, { "data-net", netName } };
     if (driver.port) {
         attrs.push_back({ "data-driver", driver.pin });
@@ -1746,6 +1768,7 @@ SchematicPainter::GroupAttrs SchematicView::netGroup(const std::string& netName,
                               jsonText({ { "path", namesJson(driver.path) }, { "terminal", driver.pin } }) });
     }
     if (!label.empty()) attrs.push_back({ "data-label", label });
+    if (partial) attrs.push_back({ "data-partial", "true" });
     return attrs;
 }
 
@@ -1779,7 +1802,7 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
     // is drawn later instead -- see drawSubtree below -- so that instance's
     // opaque box fill doesn't get painted over it afterward.
     for (const auto& route : routes) {
-        dl->BeginGroup(netGroup(route.netName, route.ref, route.label));
+        dl->BeginGroup(netGroup(route.netName, route.ref, route.label, route.partial));
         drawRoute(dl, route, canvasPos, canvasSize);
         dl->EndGroup();
     }
