@@ -278,7 +278,7 @@ On the command line they're flags (desktop app, `naja-schematic` server and
 |---|---|---|
 | `--instance-label` | `name` (default), `model`, `both` | The instance name above a box, its cell model under it, or both |
 | `--sink-rows N` | default 8, 0 = no limit | A column with more sinks (boxes driving nothing shown) than this becomes a grid of columns. With several drivers, each driver's sinks get a band of rows level with it, all bands starting in the same column, so no net's wires cross another net's sinks |
-| `--max-sinks N` | default 32, applied when not given; `0` turns it off | A net with more sinks draws the first N, in natural name order (`lut_111` before `lut_1037`). The rest go into stacked summary boxes ("DFF ×812"), and clicking one shows its sinks. To draw every sink, pass `--max-sinks 0` (`view_options={"max_sinks": 0}`) |
+| `--max-sinks N` | default 32, applied when not given; `0` turns it off | A net with more sinks draws the first N, in natural name order (`lut_111` before `lut_1037`). The rest go into stacked summary boxes ("DFF ×812"), and clicking one shows its sinks. While some sinks are hidden this way, the net's wire is dashed. To draw every sink, pass `--max-sinks 0` (`view_options={"max_sinks": 0}`) |
 | `--group-by` | `model` (default), `hierarchy`, `role`, `pin` | How sinks are gathered into summaries: by cell model, by the module holding them, by the role naja gives the pin they're on (`SNLBitTerm.getRole()`: "clock ×812", "reset ×40", "enable ×8", and "data ×165" for pins with a data role or none), or by that pin's name (clock pins together, other pins by name) |
 | `--no-convergence-outline` | outline on by default | A box two or more traces go through gets a near-black outline (never a box a style names). This turns it off (View > Outline Trace Convergence, `convergence_outline`) |
 
@@ -299,7 +299,8 @@ An exported SVG is structured, so a script or a page can find what's in it
 without reading geometry. Every net is a `<g class="net">` (wires, junction
 dots, bus marks, label) with `data-net` (the net's name at its driver's
 level, `name[3]` for a bus bit), `data-driver` (`u1/u2:Q`, or a
-top-level port's name) and `data-driver-id-path`; every box a
+top-level port's name) and `data-driver-id-path`, plus
+`data-partial="true"` when some of its sinks are in a summary; every box a
 `<g class="instance">` with `data-path` (`u1/u2`), `data-id-path` (`3,7`)
 and `data-model`; every top-level port flag a `<g class="port">` with
 `data-name` and `data-direction`; every summary box a

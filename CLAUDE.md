@@ -1510,7 +1510,10 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
     `planFanout()` sees are sorted the same way, so the first max_sinks
     drawn are the naturally first. `planFanout()` picks which sinks of a wide net are drawn and
     gathers the rest into groups (never a driver, a pinned instance, an
-    expanded group or a group of one). The model label is a `kNameH` row
+    expanded group or a group of one). A wire tree reaching a summary is
+    drawn dashed (`NetRoute::partial`, world-anchored dashes over any trace
+    stripes, solid once the gaps are under `kMinPartialGapPx`; SVG
+    `data-partial="true"`). The model label is a `kNameH` row
     under the symbol (`shownModel()`, `modelRect()`, `footprintHeight()`).
 
   Changes to how the schematic is laid out belong here, with a test;
@@ -1590,7 +1593,7 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   `BeginGroup()`/`EndGroup()` give the SVG its structure (no-ops for the
   other painters): `SchematicView::render()` wraps each route/net
   (`netGroup()`: `class="net"`, `data-net`, `data-driver` "path:pin" or a
-  port name, `data-driver-id-path`, `data-label`), box
+  port name, `data-driver-id-path`, `data-label`, `data-partial`), box
   (`instanceGroup()`: `class="instance"`, `data-path`, `data-id-path`,
   `data-model`), port flag (`class="port"`, `data-name`,
   `data-direction`), summary (`class="summary"`, `data-group`,
