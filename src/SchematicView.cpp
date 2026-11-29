@@ -408,8 +408,11 @@ static void drawPorts(SchematicPainter* dl, const InstanceShape& inst,
         // A gate's pins are unnamed on the canvas: its bus pin shows only its
         // range, "[7:0]" (the full name is in the pin's tooltip).
         const size_t range = pinName.rfind('[');
-        const std::string shown = namesInside || !p.label.empty() || range == std::string::npos
-                                      ? pinName : pinName.substr(range);
+        // A pin whose direction nothing tells (an unknown cell's, which no
+        // rule decided): "?" after its name.
+        const std::string shown = (namesInside || !p.label.empty() || range == std::string::npos
+                                       ? pinName : pinName.substr(range)) +
+                                  (p.directionStatus == DirectionStatus::Unknown ? "?" : "");
         std::string label = truncateToWidth(font, fontSize, shown, maxWidth);
         if (label.empty()) continue;
         ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str());
@@ -591,6 +594,28 @@ static void drawHierToggle(SchematicPainter* dl, const InstanceShape& inst, cons
                 IM_COL32(255, 255, 255, 255), glyph);
 }
 
+// An unknown cell (nothing loaded defines it, so its pins' directions are
+// guesses at best): its box hatched with diagonal lines, kUnknownHatchStep
+// world units apart, anchored to world coordinates so the pattern doesn't
+// crawl when the view pans.
+static constexpr float kUnknownHatchStep = 8.0f;
+
+static void drawUnknownHatch(SchematicPainter* dl, const InstanceShape& inst,
+                             const SchematicView& sv, const ImVec2& rmin, const ImVec2& rmax) {
+    const float step = kUnknownHatchStep * sv.transform.scale;
+    if (step < 3.0f) return;  // too dense to read: the plain box
+    const float thickness = std::max(1.0f, 0.75f * sv.transform.scale);
+    // Lines x + y = c (screen), going up to the right, clipped to the box.
+    const float offset = std::fmod((inst.x + inst.y) * sv.transform.scale, step);
+    const float c0 = rmin.x + rmin.y - offset;
+    for (float c = c0 + step; c < rmax.x + rmax.y; c += step) {
+        // Where the line enters and leaves the box.
+        const float xa = std::max(rmin.x, c - rmax.y), xb = std::min(rmax.x, c - rmin.y);
+        if (xb <= xa) continue;
+        dl->AddLine(ImVec2(xa, c - xa), ImVec2(xb, c - xb), pal().unknownHatch, thickness);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Generic box renderer (fallback for unknown gate types)
 // ---------------------------------------------------------------------------
@@ -616,6 +641,7 @@ static void drawGenericInstance(SchematicPainter* dl, const InstanceShape& inst,
         // diagnosis/selection highlighting rather than decorating every
         // instance. Sharp corners (no rounding).
         dl->AddRectFilled(rmin, rmax, fillOf(inst, pal().instanceFill), 0.0f);
+        if (inst.blackbox == BlackBoxKind::Unknown) drawUnknownHatch(dl, inst, sv, rmin, rmax);
 
         if (inst.partialInterface)
             // Dashing alone (not a color) signals "only a

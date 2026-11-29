@@ -273,6 +273,7 @@ else()
   add_executable(naja-schematic-standalone
     ${CORE_SOURCES}
     src/LocalSNLProvider.cpp
+    src/DirectionInference.cpp
     src/DesignLoader.cpp
     src/HeadlessView.cpp
     src/HeadlessExport.cpp
@@ -392,6 +393,7 @@ if(NOT EMSCRIPTEN_BUILD)
       src/Console.cpp
       src/Types.cpp
       src/LocalSNLProvider.cpp
+      src/DirectionInference.cpp
       src/DesignLoader.cpp
       tests/provider/LocalSNLProviderProtocolTest.cpp
       tests/provider/DesignLoaderTest.cpp

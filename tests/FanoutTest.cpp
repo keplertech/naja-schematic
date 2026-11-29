@@ -158,6 +158,8 @@ TEST(PlanFanout, RoleGroupOfEveryNajaRole) {
   EXPECT_EQ(group("sync_reset"), "reset");
   EXPECT_EQ(group("async_set"), "set");
   EXPECT_EQ(group("sync_set"), "set");
+  EXPECT_EQ(group("async_load"), "load");
+  EXPECT_EQ(group("async_load_data"), "data");
   EXPECT_EQ(group("enable"), "enable");
   EXPECT_EQ(group("memory_write_enable"), "enable");
   EXPECT_EQ(group("scan_input"), "scan");

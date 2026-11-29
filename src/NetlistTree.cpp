@@ -611,8 +611,12 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
   const ReviewTarget review = reviewTarget(*this);
   if (ImGui::IsItemHovered()) {
     auto diagnostics = getDiagnostics();
-    if (!diagnostics.empty() || !review.threads.empty()) {
+    const bool unknownCell = isInstanceNode() &&
+                             getInstanceNode()->getBlackbox() == BlackBoxKind::Unknown;
+    if (!diagnostics.empty() || !review.threads.empty() || unknownCell) {
       ImGui::BeginTooltip();
+      if (unknownCell)
+        ImGui::TextDisabled("Unknown cell: no loaded library or source defines it");
       for (const auto* d : diagnostics) {
         ImGui::TextColored(ImColor(DiagnosisStore::colorForSeverity(d->severity)).Value,
                            "[%s] %s", toString(d->severity), d->message.c_str());
@@ -1084,12 +1088,14 @@ void NetlistTreeNode::createInstanceNode(
   bool hasPrimitives,
   bool hasInstances,
   bool hasNets,
-  bool hasSources) {
+  bool hasSources,
+  BlackBoxKind blackbox) {
   auto node = new NetlistTreeInstanceNode(
     this, name, modelName,
     childID,
     design_ref,
     hasTerms, hasPrimitives, hasInstances, hasNets, hasSources);
+  node->setBlackbox(blackbox);
   children_->push_back(node);
 }
 

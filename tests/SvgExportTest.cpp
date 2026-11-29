@@ -355,6 +355,40 @@ TEST_F(SvgExport, HideUiGlyphsDropsThePartialBoxDots) {
   EXPECT_EQ(circles(groupBody(without, q)), circles(groupBody(with, q)));
 }
 
+// An unknown cell is hatched; a pin whose direction nothing tells has a "?"
+// after its name. Neither reaches a declared cell.
+TEST_F(SvgExport, AnUnknownCellIsHatchedAndItsUnknownPinMarked) {
+  Equipotential n{ true, {}, {} };
+  n.terms.push_back(BitTerm{ "a", 0, Direction::Input, std::nullopt });
+  auto unknownPin = occ({ { 1, "u0" } }, "UBUF", "A", 0, Direction::Input, 2);
+  unknownPin.blackbox = BlackBoxKind::Unknown;
+  unknownPin.term.directionStatus = DirectionStatus::Inferred;
+  n.occurrences.push_back(unknownPin);
+  auto mystery = occ({ { 2, "m0" } }, "UMYST", "P", 0, Direction::Inout, 1);
+  mystery.blackbox = BlackBoxKind::Unknown;
+  mystery.term.directionStatus = DirectionStatus::Unknown;
+  n.occurrences.push_back(mystery);
+  n.occurrences.push_back(occ({ { 3, "g0" } }, "AND2", "A", 0, Direction::Input, 3));
+  add(n);
+  frame(3);
+  const std::string out = svg();
+  auto lines = [](const std::string& body) {
+    size_t k = 0;
+    for (size_t p = body.find("<line"); p != std::string::npos; p = body.find("<line", p + 1)) ++k;
+    return k;
+  };
+  const std::string u0 = groupBody(out, "data-id-path=\"1\"");
+  const std::string m0 = groupBody(out, "data-id-path=\"2\"");
+  const std::string g0 = groupBody(out, "data-id-path=\"3\"");
+  ASSERT_FALSE(u0.empty());
+  ASSERT_FALSE(g0.empty());
+  // The hatching: lines a box with one or two pins has none of otherwise.
+  EXPECT_GT(lines(u0), lines(g0) + 3);
+  EXPECT_NE(m0.find(">P?</text>"), std::string::npos);
+  EXPECT_EQ(u0.find("?</text>"), std::string::npos);  // inferred: no mark
+  EXPECT_EQ(g0.find("?</text>"), std::string::npos);
+}
+
 // A gate input naja models as inverted ("inverted" on its pin) is drawn
 // with a bubble before the body, in exports too, and the gate is wider by
 // the bubble's room.

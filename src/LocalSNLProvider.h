@@ -43,19 +43,25 @@ class LocalSNLProvider : public INetlistProvider {
     // Load structural Verilog.
     // `yosysSourceAttributes` decodes Yosys (* src *) attributes into source
     // origins (naja only does it when asked: nothing establishes Yosys
-    // provenance otherwise).
+    // provenance otherwise). `allowUnknownDesigns` loads an instance of a
+    // module nothing defines as a cell naja makes up (an auto black box,
+    // its pins' directions Undefined, see DirectionInference) instead of
+    // failing: off unless asked, since such a netlist draws as guesses.
     bool loadVerilog(const std::vector<std::string>& verilogFiles,
                      const std::vector<std::string>& libertyFiles,
-                     bool yosysSourceAttributes = false);
+                     bool yosysSourceAttributes = false,
+                     bool allowUnknownDesigns = false);
 
     // Load SystemVerilog via slang.
     // Each entry in sources is either a .sv/.v file or a .f/.flist file;
     // Flist entries are handed to slang's own "-f" command-file reader.
     // If topModule is non-empty, it is forced as the elaboration root (via
     // slang's "--top") instead of relying on findAndSetTop()'s heuristic.
+    // `allowUnknownDesigns` as for loadVerilog().
     bool loadSystemVerilog(const std::vector<std::string>& sources,
                            const std::string& topModule = "",
-                           const std::vector<std::string>& libertyFiles = {});
+                           const std::vector<std::string>& libertyFiles = {},
+                           bool allowUnknownDesigns = false);
 
     // Load VHDL (naja's experimental frontend; files in any order). If
     // topEntity is empty, naja infers the unique uninstantiated entity.
@@ -100,10 +106,7 @@ class LocalSNLProvider : public INetlistProvider {
 
     // Serve an already-built DB (e.g. one a test builds with the naja API);
     // its top design is the design shown.
-    void setDB(naja::NL::NLDB* db) {
-      db_ = db;
-      loadedAt_ = std::filesystem::file_time_type::clock::now();
-    }
+    void setDB(naja::NL::NLDB* db);
 
   private:
     std::function<void()>                   openCb_;

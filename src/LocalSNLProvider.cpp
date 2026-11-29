@@ -2,6 +2,7 @@
 
 #include "LocalSNLProvider.h"
 #include "Console.h"
+#include "DirectionInference.h"
 #include "Types.h"
 
 #include <nlohmann/json.hpp>
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -54,14 +56,91 @@ using namespace naja::NL;
 // Helpers
 // ---------------------------------------------------------------------------
 
-static int snlDirToInt(const SNLNetComponent::Direction& dir) {
+// What a pin's direction is on the wire: naja's, or for a pin naja left
+// Undefined (a cell a Verilog load made up for an unknown module) the one
+// DirectionInference finds, "direction_status" "inferred" -- else Inout,
+// "unknown". Mirrors wire_direction() in protocol.py.
+struct WireDirection {
+  int direction;       // 0 input, 1 output, 2 inout
+  const char* status;  // nullptr: naja's own direction
+};
+
+// The inference is computed the first time an Undefined pin is sent, for
+// the top handleRequest() set; dropped when the design changes or a viewer
+// loads the root (resetDirectionInference()).
+static const SNLDesign* g_directionTop = nullptr;
+static const SNLDesign* g_inferredTop = nullptr;
+static std::unique_ptr<DirectionInference> g_inference;
+
+static void resetDirectionInference() {
+  g_inference.reset();
+  g_inferredTop = nullptr;
+}
+
+static WireDirection wireDirection(const SNLBitTerm* bt) {
   using E = SNLNetComponent::Direction::DirectionEnum;
-  switch (static_cast<E>(dir)) {
-    case E::Input:  return 0;
-    case E::Output: return 1;
-    case E::InOut:  return 2;
-    default:        return 0;
+  switch (static_cast<E>(bt->getDirection())) {
+    case E::Input:  return {0, nullptr};
+    case E::Output: return {1, nullptr};
+    case E::InOut:  return {2, nullptr};
+    default:        break;
   }
+  if (!g_inference || g_inferredTop != g_directionTop) {
+    g_inference = std::make_unique<DirectionInference>(g_directionTop);
+    g_inferredTop = g_directionTop;
+  }
+  switch (g_inference->direction(bt)) {
+    case DirectionInference::Inferred::Input:  return {0, "inferred"};
+    case DirectionInference::Inferred::Output: return {1, "inferred"};
+    default:                                   return {2, "unknown"};
+  }
+}
+
+// A bus: its bits' direction when they all agree, else unknown.
+static WireDirection wireDirection(const SNLBusTerm* bus) {
+  std::optional<WireDirection> common;
+  for (auto* bit : bus->getBits()) {
+    const WireDirection w = wireDirection(bit);
+    if (!common) { common = w; continue; }
+    if (common->direction != w.direction || (common->status == nullptr) != (w.status == nullptr))
+      return {2, "unknown"};
+  }
+  return common.value_or(WireDirection{2, "unknown"});
+}
+
+static WireDirection wireDirection(const SNLTerm* term) {
+  if (auto* bus = dynamic_cast<const SNLBusTerm*>(term)) return wireDirection(bus);
+  return wireDirection(static_cast<const SNLBitTerm*>(term));
+}
+
+static void setDirection(json& t, const WireDirection& w) {
+  t["direction"] = w.direction;
+  if (w.status) t["direction_status"] = w.status;
+}
+
+// The Properties tab's "Direction" (direction_label() in protocol.py).
+static std::string directionLabel(const WireDirection& w) {
+  if (!w.status) return toString(Direction(w.direction));
+  if (std::string(w.status) == "unknown") return "Unknown";
+  return std::string(toString(Direction(w.direction))) + " (inferred)";
+}
+
+// Sparse "blackbox" on an instance entry: "user" for a module the design
+// declares with no contents, "unknown" for a cell no loaded library or
+// source defines (blackbox_kind() in protocol.py).
+static json& withBlackbox(json& entry, const SNLDesign* model) {
+  if (model && model->isAutoBlackBox()) entry["blackbox"] = "unknown";
+  else if (model && model->isUserBlackBox()) entry["blackbox"] = "user";
+  return entry;
+}
+
+// The Properties tab's "Type" of an instance (instance_type_label() in protocol.py).
+static const char* instanceTypeLabel(const SNLDesign* model) {
+  if (!model) return "Hierarchical";
+  if (model->isPrimitive()) return "Primitive";
+  if (model->isAutoBlackBox()) return "Unknown cell";
+  if (model->isUserBlackBox()) return "Black box";
+  return "Hierarchical";
 }
 
 static std::string designName(const SNLDesign* d) {
@@ -312,9 +391,9 @@ static void setTermRole(json& t, const Term* term) {
 static json bitTermJson(const SNLBitTerm* bt) {
   json t = {
     {"name",      termName(bt)},
-    {"child_id",  static_cast<unsigned>(bt->getID())},
-    {"direction", snlDirToInt(bt->getDirection())}
+    {"child_id",  static_cast<unsigned>(bt->getID())}
   };
+  setDirection(t, wireDirection(bt));
   if (auto* btb = dynamic_cast<const SNLBusTermBit*>(bt))
     t["bit"] = static_cast<int>(btb->getBit());
   // Only sent when set: marks a flip-flop's clock pin (see drawDffInstance).
@@ -520,6 +599,12 @@ void LocalSNLProvider::start() {
 
 void LocalSNLProvider::send(const std::string& msg) { handleRequest(msg); }
 
+void LocalSNLProvider::setDB(NLDB* db) {
+  db_ = db;
+  loadedAt_ = std::filesystem::file_time_type::clock::now();
+  resetDirectionInference();
+}
+
 // ---------------------------------------------------------------------------
 // DB management
 // ---------------------------------------------------------------------------
@@ -617,21 +702,31 @@ void LocalSNLProvider::loadLiberty(const std::vector<std::string>& libertyFiles)
   libCtor.construct(paths);
 }
 
+// After a failed Verilog/SystemVerilog load without unknown designs allowed:
+// the likeliest cause is a cell nothing defines, so say how to load anyway.
+static bool hintUnknownDesigns(bool loaded, bool allowUnknownDesigns) {
+  if (!loaded && !allowUnknownDesigns)
+    Console::Log("If the design uses cells no loaded file defines, pass --allow-unknown-designs "
+                 "(File > Open: Allow unknown cells) to load them as unknown cells");
+  return loaded;
+}
+
 bool LocalSNLProvider::loadVerilog(
     const std::vector<std::string>& verilogFiles,
     const std::vector<std::string>& libertyFiles,
-    bool yosysSourceAttributes)
+    bool yosysSourceAttributes,
+    bool allowUnknownDesigns)
 {
   Console::Log("LocalSNLProvider: loading Verilog (" +
                std::to_string(verilogFiles.size()) + " files, " +
                std::to_string(libertyFiles.size()) + " liberty)");
-  return runLoad("Loading Verilog", [&] {
+  return hintUnknownDesigns(runLoad("Loading Verilog", [&] {
     db_ = freshDB();
     loadLiberty(libertyFiles);
 
     auto* userLib = NLLibrary::create(db_, NLName("work"));
     SNLVRLConstructor::Config cfg;
-    cfg.blackboxUnknownModules_ = !libertyFiles.empty();
+    cfg.blackboxUnknownModules_ = allowUnknownDesigns;
     cfg.yosysSourceAttributes_  = yosysSourceAttributes;
     SNLVRLConstructor vrlCtor(userLib);
     vrlCtor.config_ = cfg;
@@ -641,7 +736,7 @@ bool LocalSNLProvider::loadVerilog(
 
     findAndSetTop();
     Console::Log("LocalSNLProvider: Verilog loaded");
-  });
+  }), allowUnknownDesigns);
 }
 
 // Heuristic: does this path look like a manifest/command file (as opposed to
@@ -661,11 +756,12 @@ static bool looksLikeFlist(const std::filesystem::path& p) {
 
 bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources,
                                          const std::string& topModule,
-                                         const std::vector<std::string>& libertyFiles) {
+                                         const std::vector<std::string>& libertyFiles,
+                                         bool allowUnknownDesigns) {
   Console::Log("LocalSNLProvider: loading SystemVerilog (" +
                std::to_string(sources.size()) + " source entries, " +
                std::to_string(libertyFiles.size()) + " liberty)");
-  return runLoad("Loading SystemVerilog", [&] {
+  return hintUnknownDesigns(runLoad("Loading SystemVerilog", [&] {
     db_ = freshDB();
     loadLiberty(libertyFiles);
 
@@ -701,6 +797,7 @@ bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources
     // so they reach the Log tab.
     SNLSVConstructor::ConstructOptions options;
     options.diagnosticsReportPath.reset();
+    options.blackboxUnknownModules = allowUnknownDesigns;
     svCtor.construct(paths, options);
 
     if (topModule.empty() || !setTopByName(topModule)) {
@@ -708,7 +805,7 @@ bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources
     }
     Console::Log("LocalSNLProvider: SystemVerilog loaded (" +
                  std::to_string(paths.size()) + " files)");
-  });
+  }), allowUnknownDesigns);
 }
 
 bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
@@ -749,8 +846,11 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
   }
 
   std::string request = req.value("request", "");
+  g_directionTop = db_ ? db_->getTopDesign() : nullptr;
 
   if (request == "load_root") {
+    // A viewer starting over: infer again, in case the design was edited.
+    resetDirectionInference();
     msgCb_(buildRootResponse());
   } else if (request == "load_instances" || request == "load_primitives") {
     unsigned guiId = req.value("gui_id", 0u);
@@ -884,6 +984,7 @@ std::string LocalSNLProvider::buildInstancesResponse(
         {"has_nets",       model && hasVisibleNets(model)}
       });
       withSources(children.back(), instanceHasSources(inst));
+      withBlackbox(children.back(), model);
     }
   }
 
@@ -915,10 +1016,10 @@ std::string LocalSNLProvider::buildTermsResponse(
         json t = {
           {"name",      bt->getName().getString()},
           {"child_id",  static_cast<unsigned>(bt->getID())},
-          {"direction", snlDirToInt(bt->getDirection())},
           {"msb",       static_cast<int>(bt->getMSB())},
           {"lsb",       static_cast<int>(bt->getLSB())}
         };
+        setDirection(t, wireDirection(bt));
         children.push_back(std::move(withSources(t, busHasSources(bt))));
       } else if (auto* st = dynamic_cast<SNLBitTerm*>(term)) {
         json t = bitTermJson(st);
@@ -1029,6 +1130,7 @@ static json instTermOccurrenceJson(json pathArr, const SNLInstTerm* it) {
   if (auto* model = theInst->getModel())
     entry["bit_term_count"] = model->getBitTerms().size();
   withSources(entry, instanceHasSources(theInst));
+  withBlackbox(entry, theInst->getModel());
   return entry;
 }
 
@@ -1162,7 +1264,7 @@ static json equipotentialJson(const SNLEquipotential& equi,
   json occs = json::array();
   for (const auto& occ : equi.getInstTermOccurrencesSet()) {
     auto* it = occ.getInstTerm();
-    if (sinks && it->getDirection() == SNLTerm::Direction::Input &&
+    if (sinks && wireDirection(it->getBitTerm()).direction == 0 &&
         !sinks->count(occ)) continue;
     occIndex.emplace(occ, occs.size());
     // The occurrence path is to the parent design.
@@ -1440,6 +1542,7 @@ std::string LocalSNLProvider::buildResolveInstanceResponse(const json& req) cons
     {"terms",         allBitTermsJson(design, true, instance)}
   };
   withSources(reply["instance"], instanceHasSources(instance));
+  withBlackbox(reply["instance"], design);
   return reply.dump();
 }
 
@@ -1833,12 +1936,12 @@ std::string LocalSNLProvider::buildPropertiesResponse(const json& req) const {
             auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
             if (bit) {
               emit("Name",      termName(bit));
-              emit("Direction", toString(Direction(snlDirToInt(bit->getDirection()))));
+              emit("Direction", directionLabel(wireDirection(bit)));
               emit("Bit",       std::to_string(bit->getBit()));
             }
           } else {
             emit("Name",      termName(term));
-            emit("Direction", toString(Direction(snlDirToInt(term->getDirection()))));
+            emit("Direction", directionLabel(wireDirection(term)));
             if (auto* bus = dynamic_cast<SNLBusTerm*>(term)) {
               emit("MSB", std::to_string(bus->getMSB()));
               emit("LSB", std::to_string(bus->getLSB()));
@@ -1878,7 +1981,7 @@ std::string LocalSNLProvider::buildPropertiesResponse(const json& req) const {
         emit("Name",  instanceName(instance));  // "" when anonymous
         emit("ID",    std::to_string(instance->getID()));
         emit("Model", model ? designName(model) : "");
-        emit("Type",  model && model->isPrimitive() ? "Primitive" : "Hierarchical");
+        emit("Type",  instanceTypeLabel(model));
       }
     }
   }

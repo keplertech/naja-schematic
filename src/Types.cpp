@@ -65,6 +65,7 @@ void from_json(const json& j, InstanceResponseJson& r) {
   j.at("has_terms").get_to(r.has_terms);
   j.at("has_nets").get_to(r.has_nets);
   r.has_sources = j.value("has_sources", false);
+  r.blackbox = blackBoxKindFromString(j.value("blackbox", std::string()));
 }
 
 void from_json(const json& j, InstancesResponseJson& instances) {
@@ -92,6 +93,7 @@ void from_json(const json& j, TermsResponseJson& t) {
       if (child.contains("direction") && !child["direction"].is_null()) {
         term.direction = intToDirection(child["direction"].get<int>());
       }
+      term.directionStatus = directionStatusFromString(child.value("direction_status", std::string()));
 
       if (child.contains("msb") && !child["msb"].is_null()) {
         term.msb = child["msb"].get<int>();
@@ -270,6 +272,7 @@ void from_json(const json& j, Equipotential& e) {
       if (occJson.contains("direction") && !occJson["direction"].is_null()) {
         term.direction = intToDirection(occJson["direction"].get<int>());
       }
+      term.directionStatus = directionStatusFromString(occJson.value("direction_status", std::string()));
       term.clock = occJson.value("clock", false);
       term.inverted = occJson.value("inverted", false);
       if (occJson.contains("role") && occJson["role"].is_string())
@@ -292,6 +295,7 @@ void from_json(const json& j, Equipotential& e) {
       if (occJson.contains("bit_term_count") && occJson["bit_term_count"].is_number_unsigned())
         occurrence.bit_term_count = occJson["bit_term_count"].get<size_t>();
       occurrence.has_sources   = occJson.value("has_sources", false);
+      occurrence.blackbox      = blackBoxKindFromString(occJson.value("blackbox", std::string()));
 
       e.occurrences.push_back(std::move(occurrence));
     }

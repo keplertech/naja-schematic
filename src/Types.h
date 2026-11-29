@@ -138,6 +138,29 @@ inline PrimitiveType primitiveTypeFromString(const std::string& s) {
   return PrimitiveType::Unknown;
 }
 
+// Whether a pin's direction is naja's own, or naja left it Undefined (a
+// pin of an unknown cell) and the host inferred one from the netlist or
+// found none ("direction_status": "inferred" | "unknown"; the direction
+// sent is then the inferred one, or Inout). See DirectionInference.h.
+enum class DirectionStatus { Declared, Inferred, Unknown };
+
+inline DirectionStatus directionStatusFromString(const std::string& s) {
+  if (s == "inferred") return DirectionStatus::Inferred;
+  if (s == "unknown")  return DirectionStatus::Unknown;
+  return DirectionStatus::Declared;
+}
+
+// An instance's model when it's a black box ("blackbox": "user" |
+// "unknown"): a module the design declares with no contents, or a cell no
+// loaded library or source defines (an unknown cell).
+enum class BlackBoxKind { None, User, Unknown };
+
+inline BlackBoxKind blackBoxKindFromString(const std::string& s) {
+  if (s == "user")    return BlackBoxKind::User;
+  if (s == "unknown") return BlackBoxKind::Unknown;
+  return BlackBoxKind::None;
+}
+
 struct InstanceResponseJson {
   std::string name;
   unsigned child_id;
@@ -149,6 +172,7 @@ struct InstanceResponseJson {
   bool has_terms;
   bool has_nets;
   bool has_sources = false;  // see get_sources (CLAUDE.md, "Source references")
+  BlackBoxKind blackbox = BlackBoxKind::None;
 };
 
 struct InstancesResponseJson {
@@ -213,6 +237,8 @@ struct BitTerm {
   // sent them (older hosts don't; an unconnected pin has none).
   std::optional<std::string> net;
   unsigned netId = 0;
+  // naja's direction, or inferred, or none (an unknown cell's pin).
+  DirectionStatus directionStatus = DirectionStatus::Declared;
 
   // The pin's label: displayTermName() plus "[bit]" for a bus bit.
   std::string getString() const {
@@ -313,6 +339,7 @@ struct InstTermOccurrence {
   std::optional<size_t> bit_term_count;
   // Whether the tail instance has source references (get_sources).
   bool has_sources = false;
+  BlackBoxKind blackbox = BlackBoxKind::None;  // the tail instance's model
 };
 
 struct TermResponseJson {
@@ -322,6 +349,7 @@ struct TermResponseJson {
   std::optional<int> msb;
   std::optional<int> lsb;
   bool has_sources = false;  // the term, or any bit of a bus term
+  DirectionStatus directionStatus = DirectionStatus::Declared;
 };
 
 struct TermsResponseJson {
@@ -479,6 +507,10 @@ struct Port {
     float lx = 0.0f;    // normalized local x (-0.5..0.5)
     float ly = 0.0f;    // normalized local y (-0.5..0.5)
     Direction direction = Direction::Inout; // logical direction for geometry
+    // A pin naja left Undefined (an unknown cell's): its side is the
+    // inferred direction's, or the right for an unknown one, which is
+    // marked "?" (SchematicView) -- see DirectionStatus.
+    DirectionStatus directionStatus = DirectionStatus::Declared;
     bool isInput = false; // used by renderer to pick red/green
     ImU32 color = 0;      // optional explicit color override (0 == no override)
     // True when this pin represents multiple merged bus bits rather than a
@@ -558,6 +590,9 @@ struct InstanceShape {
     // generic box. Actual input-pin count (2..N) comes from `ports` below,
     // not from this enum.
     PrimitiveType primitiveType = PrimitiveType::Unknown;
+    // A cell no loaded library or source defines (BlackBoxKind::Unknown):
+    // drawn as an unknown cell (SchematicView), its pins' sides inferred.
+    BlackBoxKind blackbox = BlackBoxKind::None;
     std::string modelName;  // "port" for a top-level port stub, else empty
     // The instance's cell model (the last of its path's model names; "" if
     // unknown), drawn under the symbol when `showModel` is set -- see

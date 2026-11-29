@@ -351,6 +351,8 @@ struct Item {
     // `path` is the instance's identity in the layout.
     InstancePath             path;
     std::vector<std::string> pathModels;
+    DirectionStatus          directionStatus = DirectionStatus::Declared;  // BitTerm's
+    BlackBoxKind             blackbox = BlackBoxKind::None;  // the instance's model
 };
 
 void buildItems(const Equipotential* eq, std::vector<Item>& drivers, std::vector<Item>& receivers);
