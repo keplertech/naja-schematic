@@ -455,11 +455,13 @@ static float portLy(int i, int n) {
 static void applySymbolGeometry(InstanceShape& inst, float extraH) {
     std::vector<std::string> left, right;
     std::vector<ScanPinGroup> leftGroups;
+    bool inputBubbles = false;
     for (const auto& p : inst.ports) {
         (p.lx < 0.f ? left : right).push_back(p.name);
         if (p.lx < 0.f) leftGroups.push_back(scanPinGroup(p.role));
+        inputBubbles = inputBubbles || (p.lx < 0.f && p.inverted);
     }
-    const SymbolGeometry g = symbolGeometry(inst.primitiveType, left, right, leftGroups);
+    const SymbolGeometry g = symbolGeometry(inst.primitiveType, left, right, leftGroups, inputBubbles);
     inst.w = g.w;
     inst.scanMux = g.scanMux;
     // Room for the bracket of an expanded bus, inside the box before its
@@ -723,6 +725,7 @@ std::vector<EquipotentialView::ExpandedPort> EquipotentialView::portsFromJson(co
         if (t.contains("bit") && !t["bit"].is_null()) ep.bit = t["bit"].get<int>();
         ep.clock   = t.value("clock", false);
         ep.role    = t.value("role", std::string());
+        ep.inverted = t.value("inverted", false);
         ep.unconnected = t.value("unconnected", false);
         ep.directionStatus = directionStatusFromString(t.value("direction_status", std::string()));
         int dirInt   = t.value("direction", 0);
@@ -1155,6 +1158,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         bool                  clock = false;
         std::string           role;
         DirectionStatus       directionStatus = DirectionStatus::Declared;
+        bool                  inverted = false;
         std::vector<unsigned> pathIds;
     };
     struct MInst {
@@ -1275,6 +1279,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     ps.clock       = item.clock;
                     ps.role        = item.role;
                     ps.directionStatus = item.directionStatus;
+                    ps.inverted    = item.inverted;
                     ps.pathIds     = item.pathIds;
                     mi.ports.push_back(std::move(ps));
                     g_portEquiByPortId[pid] = { item.pathIds, item.termChildId, item.termBit };
@@ -1493,6 +1498,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     p.clock = row.members[0]->ep->clock;
                     p.role  = row.members[0]->ep->role;
                     p.directionStatus = row.members[0]->ep->directionStatus;
+                    p.inverted = row.members[0]->ep->inverted;
                     p.color = DiagnosisStore::netColor(key, stripBusIndex(row.members[0]->ep->name));
                     if (row.isExpandedBusBit) {
                         g_expandedBusGroupByPortId[p.id] = row.groupKey;
@@ -1570,6 +1576,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     p.clock = row.members[0]->clock;
                     p.role  = row.members[0]->role;
                     p.directionStatus = row.members[0]->directionStatus;
+                    p.inverted = row.members[0]->inverted;
                     p.color = DiagnosisStore::netColor(key, stripBusIndex(row.members[0]->name));
                     if (row.isExpandedBusBit) {
                         g_expandedBusGroupByPortId[p.id] = row.groupKey;

@@ -226,6 +226,9 @@ struct BitTerm {
   Direction direction = Direction::Inout;
   std::optional<int> bit;
   bool clock = false;  // a sequential cell's clock pin (naja's isClock)
+  // A gate input with a bubble (naja's isInvertedInput: the cell is an
+  // AND/NAND/OR/NOR with this input inverted).
+  bool inverted = false;
   // naja's term role ("clock", "data_input", "async_reset", ...;
   // SNLTermRole), "" for DataOutput or none set.
   std::string role;
@@ -530,6 +533,9 @@ struct Port {
     // naja's term role ("scan_input", "scan_enable", "clock", ...; "" for a
     // data pin): places a scan flop's pins on its mux (scanPinGroup()).
     std::string role;
+    // A gate input naja models as inverted: drawn with a bubble between its
+    // tick and the gate's body (SchematicView's drawInputBubbles()).
+    bool inverted = false;
     // The host found nothing else on this pin's net (EquipotentialView::
     // markUnconnected()): drawn with a no-connect cross, never "open".
     bool unconnected = false;

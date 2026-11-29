@@ -33,7 +33,8 @@ def _create_terms(design, terms):
 _ROLES = {"clock": "Clock", "data_input": "DataInput", "data_output": "DataOutput",
           "async_reset": "AsyncReset", "async_set": "AsyncSet", "sync_reset": "SyncReset",
           "sync_set": "SyncSet", "enable": "Enable", "scan_input": "ScanInput",
-          "scan_enable": "ScanEnable", "memory_write_enable": "MemoryWriteEnable"}
+          "scan_enable": "ScanEnable", "memory_write_enable": "MemoryWriteEnable",
+          "async_load": "AsyncLoad", "async_load_data": "AsyncLoadData"}
 
 
 def build_design(spec):
@@ -87,10 +88,13 @@ def build_design(spec):
 def load_verilog_design(spec, root):
     """Load the spec'd gate-level Verilog (`spec["verilog"]`, relative to
     `root`, which is the current directory while loading so recorded paths
-    stay relative) into a DB of its own, Yosys src decoding on, unknown
+    stay relative) into a DB of its own, Yosys src decoding on, after the
+    Liberty files in `spec["liberty"]` (relative to `root`) if any, unknown
     designs allowed when `spec["allow_unknown_designs"]`; returns {design
     name: design} for the top and every model below it."""
     db = naja.NLDB.create(naja.NLUniverse.get())
+    if spec.get("liberty"):
+        db.loadLibertyPrimitives([os.path.join(root, f) for f in spec["liberty"]])
     previous = os.getcwd()
     os.chdir(root)
     try:

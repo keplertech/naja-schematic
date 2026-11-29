@@ -262,6 +262,23 @@ static PrimitiveType getPrimitiveType(const SNLDesign* model) {
   if (SNLDesignModeling::isConst1(model)) return PrimitiveType::Tie1;
   if (SNLDesignModeling::isInv(model))  return PrimitiveType::Inv;
   if (SNLDesignModeling::isBuf(model))  return PrimitiveType::Buf;
+  // AND/NAND/OR/NOR with some inputs inverted (the bubbles: "inverted" on
+  // those terms, see bitTermJson()), in the form the cell's Liberty
+  // function was written in when naja recorded one (so !(!A*!B) stays a
+  // NAND with two bubbles rather than an OR), else the truth table's
+  // fewest-bubbles form. Asked before the strict checks, which would take
+  // such a cell's plain equivalent. Two to six inputs; wider gates fall
+  // through to the strict checks below.
+  if (auto gate = SNLDesignModeling::getInvertedInputGate(model)) {
+    using Gate = SNLTruthTable::GenericType;
+    switch (gate->type) {
+      case Gate::AND:  return PrimitiveType::And;
+      case Gate::NAND: return PrimitiveType::Nand;
+      case Gate::OR:   return PrimitiveType::Or;
+      case Gate::NOR:  return PrimitiveType::Nor;
+      default: break;
+    }
+  }
   if (SNLDesignModeling::isAnd(model))  return PrimitiveType::And;
   if (SNLDesignModeling::isNand(model)) return PrimitiveType::Nand;
   if (SNLDesignModeling::isOr(model))   return PrimitiveType::Or;
@@ -354,9 +371,9 @@ static const char* termRoleName(SNLDesignModeling::SNLTermRole role) {
     case Role::MemoryWriteData:    return "memory_write_data";
     case Role::MemoryWriteEnable:  return "memory_write_enable";
     case Role::ScanInput:          return "scan_input";
+    case Role::ScanEnable:         return "scan_enable";
     case Role::AsyncLoad:          return "async_load";
     case Role::AsyncLoadData:      return "async_load_data";
-    case Role::ScanEnable:         return "scan_enable";
     default:                       return nullptr;
   }
 }
@@ -381,6 +398,8 @@ static json bitTermJson(const SNLBitTerm* bt) {
     t["bit"] = static_cast<int>(btb->getBit());
   // Only sent when set: marks a flip-flop's clock pin (see drawDffInstance).
   if (SNLDesignModeling::isClock(bt)) t["clock"] = true;
+  // Only sent when set: a gate input drawn with a bubble (getPrimitiveType()).
+  if (SNLDesignModeling::isInvertedInput(bt)) t["inverted"] = true;
   setTermRole(t, bt);
   return t;
 }

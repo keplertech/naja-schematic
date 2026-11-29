@@ -804,6 +804,20 @@ boxes with a circled operator glyph (`isOperatorSymbol()`,
 checks (`SNLDesign.isAddSub()`, `isSubtract()`, `isMultiply()`,
 `isShift()`, `isShiftRight()`, `isShiftArithmetic()`, `isDivMod()`).
 
+A gate with **inverted inputs** (a Liberty `!(!A*B)`) is sent as its base
+gate, and each inverted input term carries a sparse `"inverted": true`:
+naja's `SNLDesignModeling::getInvertedInputGate()` (AND/NAND/OR/NOR, two to
+six inputs) and `isInvertedInput()`, asked before the strict `isAnd()`...
+checks. naja keeps the form the Liberty function was written in (`!(!A*!B)`
+stays a NAND with two bubbles, not the OR its truth table equals), else
+takes the truth table's form with fewest bubbles. Never `getGatePolarity()`,
+whose choice differs between naja versions. The viewer draws a bubble
+between the pin's tick and the body (`Port::inverted`,
+`drawInputLeads()` in `SchematicView.cpp`), the gate `kInputBubbleW`
+wider (`symbolGeometry(..., inputBubbles)`). Shared cases:
+`tests/data/gate_polarity_protocol_cases.json` (a Liberty file and a
+gate-level netlist, loaded Liberty first).
+
 `load_top_view`/`top_view_response` draws the **top design as a sheet**,
 the way schematic tools present it: no box or frame for the top, its
 ports as flags on the sheet's edges (`stackPorts()`), its contents inside.

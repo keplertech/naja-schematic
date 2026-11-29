@@ -34,6 +34,7 @@ void buildItems(const Equipotential* eq,
         item.role        = occ.term.role;
         item.directionStatus = occ.term.directionStatus;
         item.blackbox    = occ.blackbox;
+        item.inverted    = occ.term.inverted;
         if (occ.term.net) item.netName = displayNetLabel(*occ.term.net, occ.term.netId);
         item.pathIds     = occ.pathIds;
         item.hasInstances = occ.has_instances;
@@ -365,7 +366,8 @@ SymbolGeometry scanFlopGeometry(const std::vector<std::string>& leftNames,
 SymbolGeometry symbolGeometry(PrimitiveType type,
                               const std::vector<std::string>& leftNames,
                               const std::vector<std::string>& rightNames,
-                              const std::vector<ScanPinGroup>& leftGroups) {
+                              const std::vector<ScanPinGroup>& leftGroups,
+                              bool inputBubbles) {
     if (type == PrimitiveType::ScanDff) return scanFlopGeometry(leftNames, rightNames, leftGroups);
     SymbolGeometry g;
     const size_t nL = leftNames.size(), nR = rightNames.size();
@@ -381,6 +383,7 @@ SymbolGeometry symbolGeometry(PrimitiveType type,
                             type == PrimitiveType::Tie1;
         const bool xorLike = type == PrimitiveType::Xor || type == PrimitiveType::Xnor;
         g.w = single ? 2.f * kPinPitch : snapUp(g.h + kGrid + (xorLike ? kGrid : 0.f), kGrid);
+        if (inputBubbles && !single) g.w += kInputBubbleW;
         return g;
     }
     // Box: pins run down from the top, names drawn inside next to them.

@@ -30,8 +30,9 @@ log = logging.getLogger("naja_schematic")
 # 0.8.3: Liberty cells preloaded for SystemVerilog and VHDL designs (--liberty
 # with any design kind).
 # 0.8.4: SNLDesign.isUserBlackBox()/isAutoBlackBox() and
-# SNLTerm.Direction.Undefined (unknown cells); the release the C++ viewer is
-# built against (thirdparty/naja).
+# SNLTerm.Direction.Undefined (unknown cells); gates with inverted inputs
+# (SNLDesign.getInvertedInputGate, isInvertedInput), in their Liberty-written
+# form; the release the C++ viewer is built against (thirdparty/naja).
 MIN_NAJAEDA_VERSION = (0, 8, 4)  # keep in step with pyproject.toml
 
 
@@ -83,11 +84,13 @@ def has_visible_primitive_instances(design):
 # multi-output cell (NLDB0's full adder, a multi-output Liberty cell) is
 # never drawn as a gate. A mux and the NLDB0 word-level operators are
 # recognized at any width (a bus mux is one NLDB0 mux2 with bus pins).
-_PRIMITIVE_TYPE_CHECKS = (
+_SINGLE_INPUT_CHECKS = (
     ("isConst0", "tie0"),
     ("isConst1", "tie1"),
     ("isInv", "inv"),
     ("isBuf", "buf"),
+)
+_GATE_CHECKS = (
     ("isAnd", "and"),
     ("isNand", "nand"),
     ("isOr", "or"),
@@ -117,7 +120,20 @@ def get_primitive_type(model):
         return "mux"
     if output_bit_count(model) != 1:
         return "unknown"
-    for check, ptype in _PRIMITIVE_TYPE_CHECKS:
+    for check, ptype in _SINGLE_INPUT_CHECKS:
+        if getattr(model, check)():
+            return ptype
+    # AND/NAND/OR/NOR with some inputs inverted (the bubbles: "inverted" on
+    # those terms, see with_clock()), in the form the cell's Liberty
+    # function was written in when naja recorded one (so !(!A*!B) stays a
+    # NAND with two bubbles rather than an OR), else the truth table's
+    # fewest-bubbles form. Asked before the strict checks, which would take
+    # such a cell's plain equivalent. Two to six inputs; wider gates fall
+    # through to the strict checks below.
+    gate = model.getInvertedInputGate()
+    if gate is not None:
+        return gate[0]
+    for check, ptype in _GATE_CHECKS:
         if getattr(model, check)():
             return ptype
     return "unknown"
@@ -166,9 +182,12 @@ def term_role(term):
 def with_clock(entry, term, inst_term=None):
     # Only sent when set: "clock" marks a flip-flop's clock pin (see
     # drawDffInstance), "role" a pin naja gives a role other than
-    # DataOutput (fanout summaries grouped by role; a scan flop's mux).
+    # DataOutput (fanout summaries grouped by role; a scan flop's mux),
+    # "inverted" a gate input drawn with a bubble (get_primitive_type()).
     if term.isClock():
         entry["clock"] = True
+    if term.isInvertedInput():
+        entry["inverted"] = True
     role = term_role(inst_term if inst_term is not None else term)
     if role is not None:
         entry["role"] = role

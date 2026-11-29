@@ -274,6 +274,7 @@ void from_json(const json& j, Equipotential& e) {
       }
       term.directionStatus = directionStatusFromString(occJson.value("direction_status", std::string()));
       term.clock = occJson.value("clock", false);
+      term.inverted = occJson.value("inverted", false);
       if (occJson.contains("role") && occJson["role"].is_string())
         term.role = occJson["role"].get<std::string>();
       if (occJson.contains("bit") && !occJson["bit"].is_null()) {

@@ -389,6 +389,41 @@ TEST_F(SvgExport, AnUnknownCellIsHatchedAndItsUnknownPinMarked) {
   EXPECT_EQ(g0.find("?</text>"), std::string::npos);
 }
 
+// A gate input naja models as inverted ("inverted" on its pin) is drawn
+// with a bubble before the body, in exports too, and the gate is wider by
+// the bubble's room.
+TEST_F(SvgExport, AnInvertedGateInputHasABubble) {
+  auto draw = [&](bool inverted) {
+    EquipotentialView::resetLayout();
+    for (auto* eq : eqs) delete eq;
+    eqs.clear();
+    Equipotential a{ true, {}, {} };
+    a.terms.push_back(BitTerm{ "a", 0, Direction::Input, std::nullopt });
+    auto pin = occ({ { 1, "u1" } }, "NAND2B", "A", 0, Direction::Input, 3);
+    pin.primitiveType = PrimitiveType::Nand;
+    pin.term.inverted = inverted;
+    a.occurrences.push_back(pin);
+    add(a);
+    frame(3);
+    float w = 0.f;
+    for (const auto& s : sv().instances)
+      if (!s.path.empty() && s.path.back().id == 1) w = s.w;
+    return std::make_pair(groupBody(svg(), "data-id-path=\"1\""), w);
+  };
+  auto circles = [](const std::string& s) {
+    size_t n = 0;
+    for (size_t p = s.find("<circle"); p != std::string::npos; p = s.find("<circle", p + 1)) ++n;
+    return n;
+  };
+  const auto [plain, plainW]     = draw(false);
+  const auto [bubbled, bubbledW] = draw(true);
+  ASSERT_GT(plainW, 0.f);
+  EXPECT_EQ(bubbledW, plainW + SchematicLayout::kInputBubbleW);
+  // The output's bubble (a NAND) in both; the input's, filled and stroked,
+  // only when inverted.
+  EXPECT_EQ(circles(bubbled), circles(plain) + 2);
+}
+
 // The PNG draws the same page: decorations make it larger.
 TEST_F(SvgExport, PngHasTheSameDecorations) {
   scene();

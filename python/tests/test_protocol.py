@@ -208,9 +208,10 @@ def test_get_primitive_type_uses_naja_modeling_not_names():
 
     output = SimpleNamespace(getDirection=lambda: naja.SNLTerm.Direction.Output)
 
-    def model(name, *true_checks, outputs=1):
+    def model(name, *true_checks, outputs=1, gate=None):
         return SimpleNamespace(getName=lambda: name,
                                getBitTerms=lambda: [output] * outputs,
+                               getInvertedInputGate=lambda: gate,
                                **{c: (lambda c=c: c in true_checks) for c in checks})
     assert protocol.get_primitive_type(None) == "unknown"
     assert protocol.get_primitive_type(model("x", "isAssign")) == "assign"
@@ -219,6 +220,10 @@ def test_get_primitive_type_uses_naja_modeling_not_names():
     assert protocol.get_primitive_type(model("OAI", "isXnor")) == "xnor"
     assert protocol.get_primitive_type(model("TIEL", "isConst0")) == "tie0"
     assert protocol.get_primitive_type(model("TIEH", "isConst1")) == "tie1"
+    # A gate with inverted inputs, in the form naja recorded: it wins over
+    # the strict check of the plain gate its truth table equals.
+    assert protocol.get_primitive_type(model("x", "isOr", gate=("nand", ["A", "B"]))) == "nand"
+    assert protocol.get_primitive_type(model("x", gate=("nor", ["B"]))) == "nor"
     # The name never matters: an unmodelled "AND2" is just a box.
     assert protocol.get_primitive_type(model("AND2_X1")) == "unknown"
     # A multi-output cell never reaches the truth-table checks (naja throws).

@@ -695,6 +695,31 @@ static float bodyRight(const ImVec2& rmax, bool negated, float scale) {
     return rmax.x - (negated ? 2.0f * kBubbleR * scale : 0.0f);
 }
 
+// Room left of a gate's body for its input bubbles (kInputBubbleW, the
+// symbol is that much wider), when one of its shown inputs has one.
+static float inputBubbleRoom(const InstanceShape& inst, float scale) {
+    for (const auto& p : inst.ports)
+        if (p.lx < 0.0f && p.inverted) return SchematicLayout::kInputBubbleW * scale;
+    return 0.0f;
+}
+
+// A gate's input leads, from each pin's anchor on the box's left edge to
+// the body's back at `backX(y)`: an inverted input's bubble touches the
+// back, the others' leads reach it.
+template <class BackX>
+static void drawInputLeads(SchematicPainter* dl, const InstanceShape& inst, const SchematicView& sv,
+                           const ImVec2& canvasPos, const ImVec2& canvasSize, BackX backX) {
+    const float r = kBubbleR * sv.transform.scale;
+    const float thickness = std::max(1.0f, 1.5f * sv.transform.scale);
+    for (const auto& p : inst.ports) {
+        if (p.lx >= 0.0f) continue;
+        const ImVec2 at = sv.worldToScreen(sv.portWorldPos(inst, p), canvasPos, canvasSize);
+        const float end = backX(at.y) - (p.inverted ? 2.0f * r : 0.0f);
+        if (end > at.x) dl->AddLine(at, ImVec2(end, at.y), pal().pinLine, thickness);
+        if (p.inverted) drawNegationBubble(dl, ImVec2(end, at.y), r, fillOf(inst, pal().instanceFill));
+    }
+}
+
 // Shared tail of every gate: selection, name, bubble, pins.
 static void finishGate(SchematicPainter* dl, const InstanceShape& inst, const SchematicView& sv,
                        const ImVec2& canvasPos, const ImVec2& canvasSize,
@@ -710,7 +735,7 @@ static void finishGate(SchematicPainter* dl, const InstanceShape& inst, const Sc
 }
 
 // AND / NAND — flat back, semicircular (bulging right) front. NAND adds a
-// negation bubble at the tip.
+// negation bubble at the tip, an inverted input one before the back.
 static void drawAndLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
                                 const SchematicView& sv,
                                 const ImVec2& canvasPos, const ImVec2& canvasSize,
@@ -719,21 +744,24 @@ static void drawAndLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
     sv.worldRectToScreen(inst.x, inst.y, inst.w, inst.h, canvasPos, canvasSize, rmin, rmax);
     float cy = (rmin.y + rmax.y) * 0.5f;
     float r  = (rmax.y - rmin.y) * 0.5f;
-    float xm = std::max(rmin.x, bodyRight(rmax, negated, sv.transform.scale) - r);
+    const float back = rmin.x + inputBubbleRoom(inst, sv.transform.scale);
+    float xm = std::max(back, bodyRight(rmax, negated, sv.transform.scale) - r);
 
     std::vector<ImVec2> pts;
-    pts.push_back(ImVec2(rmin.x, rmin.y));
+    pts.push_back(ImVec2(back, rmin.y));
     appendArcPoints(pts, ImVec2(xm, cy), r, -1.5707963f, 1.5707963f, 24);
-    pts.push_back(ImVec2(rmin.x, rmax.y));
+    pts.push_back(ImVec2(back, rmax.y));
     fillAndStrokeBody(dl, pts, fillOf(inst, pal().instanceFill), pal().ink(inst.diagOutline),
                       outlineThickness(inst, sv.transform.scale, 3.0f));
+    if (back > rmin.x) drawInputLeads(dl, inst, sv, canvasPos, canvasSize, [&](float) { return back; });
     finishGate(dl, inst, sv, canvasPos, canvasSize, rmin, rmax, negated);
 }
 
 // OR / NOR / XOR / XNOR — concave back, curved sides meeting in a point on
 // the right; NOR/XNOR add a negation bubble at the tip; XOR/XNOR add the
 // extra curved line behind the back. Input pins are extended from the box
-// edge to the concave back so they visibly reach the body.
+// edge to the concave back so they visibly reach the body; an inverted
+// input's bubble touches the back.
 static void drawOrLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
                                const SchematicView& sv,
                                const ImVec2& canvasPos, const ImVec2& canvasSize,
@@ -743,7 +771,8 @@ static void drawOrLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
     const float s  = sv.transform.scale;
     const float cy = (rmin.y + rmax.y) * 0.5f;
     const float sh = rmax.y - rmin.y;
-    const float x0 = rmin.x + (exclusive ? 8.0f * s : 0.0f);   // body back
+    const float xl = rmin.x + inputBubbleRoom(inst, s);         // the symbol's left end
+    const float x0 = xl + (exclusive ? 8.0f * s : 0.0f);       // body back
     const float x1 = bodyRight(rmax, negated, s);              // body tip
     const float sw = x1 - x0;
     const float depth = std::min(sw * 0.25f, sh * 0.2f);       // concavity of the back
@@ -763,16 +792,11 @@ static void drawOrLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
         float t = sh > 0.0f ? (y - rmin.y) / sh : 0.5f;
         return xBase + 4.0f * depth * t * (1.0f - t);
     };
-    const float thickness = std::max(1.0f, 1.5f * s);
-    for (const auto& p : inst.ports) {
-        if (p.lx >= 0.0f) continue;
-        ImVec2 at = sv.worldToScreen(sv.portWorldPos(inst, p), canvasPos, canvasSize);
-        dl->AddLine(at, ImVec2(backX(x0, at.y), at.y), pal().pinLine, thickness);
-    }
+    drawInputLeads(dl, inst, sv, canvasPos, canvasSize, [&](float y) { return backX(x0, y); });
     if (exclusive) {
         std::vector<ImVec2> arc;
-        appendQuadBezierPoints(arc, ImVec2(rmin.x, rmax.y), ImVec2(rmin.x + 2.0f * depth, cy),
-                               ImVec2(rmin.x, rmin.y), 12);
+        appendQuadBezierPoints(arc, ImVec2(xl, rmax.y), ImVec2(xl + 2.0f * depth, cy),
+                               ImVec2(xl, rmin.y), 12);
         dl->AddPolyline(arc.data(), int(arc.size()), pal().instanceLine, 1.25f, 0);
     }
     finishGate(dl, inst, sv, canvasPos, canvasSize, rmin, rmax, negated);
