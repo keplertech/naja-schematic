@@ -1477,6 +1477,106 @@ TEST(NetSegments, NothingWhenTheNetCantBeSplit) {
 }
 
 // ---------------------------------------------------------------------------
+// Closed boxes
+// ---------------------------------------------------------------------------
+namespace {
+// The net a click on box m's output Y gets: its driver g is inside m (on
+// m's net o), r reads it at the top (net y).
+Equipotential outputOfABox() {
+  Equipotential e = net({}, { pinOf({"m", "g"}, "O", 1, Direction::Output),
+                              pinOf({"r"}, "A", 0, Direction::Input) });
+  NetGraph g;
+  g.nodes = { node({}, "y"), node({"m"}, "o") };
+  g.nodes[0].occurrences = {1};
+  g.nodes[1].occurrences = {0};
+  g.edges = { portEdge(0, 1, {"m"}, "Y", 5, Direction::Output) };
+  e.graph = g;
+  return e;
+}
+
+std::map<InstancePath, InstTermOccurrence> boxes(const std::vector<std::vector<std::string>>& paths) {
+  std::map<InstancePath, InstTermOccurrence> out;
+  for (const auto& p : paths) {
+    InstTermOccurrence o = pinOf(p, "A", 0, Direction::Input);
+    o.has_instances = true;
+    out.emplace(o.path, o);
+  }
+  return out;
+}
+} // namespace
+
+TEST(ClosedBoxes, APinInsideABoxIsTheBoxsPin) {
+  const auto folded = foldIntoBoxes(outputOfABox(), boxes({ {"m"} }));
+  ASSERT_TRUE(folded);
+  ASSERT_EQ(folded->occurrences.size(), 2u);
+  EXPECT_FALSE(hasPin(*folded, P({"m", "g"}), "O"));
+  EXPECT_TRUE(hasPin(*folded, P({"r"}), "A"));
+  // m drives the net through Y, keeping the box's own fields.
+  const InstTermOccurrence& y = folded->occurrences[1];
+  EXPECT_EQ(y.path, P({"m"}));
+  EXPECT_EQ(y.term.name, "Y");
+  EXPECT_EQ(y.term.child_id, 5u);
+  EXPECT_EQ(y.term.direction, Direction::Output);
+  EXPECT_EQ(y.term.net, std::optional<std::string>("y"));
+  EXPECT_TRUE(y.has_instances);
+  // The graph has only the top: both ends on its node.
+  ASSERT_TRUE(folded->graph);
+  ASSERT_EQ(folded->graph->nodes.size(), 1u);
+  EXPECT_TRUE(folded->graph->edges.empty());
+  EXPECT_EQ(folded->graph->nodes[0].occurrences, (std::vector<size_t>{0, 1}));
+}
+
+TEST(ClosedBoxes, NothingToFoldWithoutABoxAroundAPin) {
+  EXPECT_FALSE(foldIntoBoxes(outputOfABox(), {}));
+  EXPECT_FALSE(foldIntoBoxes(outputOfABox(), boxes({ {"r"}, {"other"} })));
+  // A net with no graph: the box's pins can't be told.
+  Equipotential noGraph = outputOfABox();
+  noGraph.graph.reset();
+  EXPECT_FALSE(foldIntoBoxes(noGraph, boxes({ {"m"} })));
+}
+
+TEST(ClosedBoxes, TheOutermostBoxTakesThePin) {
+  // twoLevels(): drv at the top, into m at i, into m/s at i, to g.
+  Equipotential e = net({}, { pinOf({"drv"}, "Y", 1, Direction::Output),
+                              pinOf({"m", "s", "g"}, "A", 0, Direction::Input),
+                              pinOf({"r"}, "A", 0, Direction::Input) });
+  e.graph = twoLevels();
+  e.graph->nodes[0].occurrences = {0, 2};
+  e.graph->nodes[2].occurrences = {1};
+  const auto folded = foldIntoBoxes(e, boxes({ {"m"}, {"m", "s"} }));
+  ASSERT_TRUE(folded);
+  ASSERT_EQ(folded->occurrences.size(), 3u);
+  EXPECT_TRUE(hasPin(*folded, P({"m"}), "i"));
+  EXPECT_FALSE(hasPin(*folded, P({"m", "s"}), "i"));
+  EXPECT_FALSE(hasPin(*folded, P({"m", "s", "g"}), "A"));
+  ASSERT_EQ(folded->graph->nodes.size(), 1u);
+}
+
+TEST(ClosedBoxes, ATraceReachingInsideReachesTheBox) {
+  Equipotential e = outputOfABox();
+  e.traceIds = {3};
+  e.traceInstances[3] = { P({"m", "g"}), P({"r"}) };
+  const auto folded = foldIntoBoxes(e, boxes({ {"m"} }));
+  ASSERT_TRUE(folded);
+  EXPECT_EQ(folded->traceIds, std::vector<int>{3});
+  EXPECT_EQ(folded->traceInstances.at(3), (std::set<InstancePath>{ P({"m"}), P({"r"}) }));
+}
+
+TEST(ClosedBoxes, ANetAllInsideABoxIsLeftEmpty) {
+  // g0 drives g1, both inside m: nothing of it is outside the box.
+  Equipotential e = net({}, { pinOf({"m", "g0"}, "O", 1, Direction::Output),
+                              pinOf({"m", "g1"}, "A", 0, Direction::Input) });
+  NetGraph g;
+  g.nodes = { node({"m"}, "x") };
+  g.nodes[0].occurrences = {0, 1};
+  e.graph = g;
+  const auto folded = foldIntoBoxes(e, boxes({ {"m"} }));
+  ASSERT_TRUE(folded);
+  EXPECT_TRUE(folded->occurrences.empty());
+  EXPECT_TRUE(folded->terms.empty());
+}
+
+// ---------------------------------------------------------------------------
 // Routing with frames
 // ---------------------------------------------------------------------------
 

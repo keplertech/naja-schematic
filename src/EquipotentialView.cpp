@@ -880,12 +880,50 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // contents (SchematicLayout::openInstances()), rebuilt every frame like
     // the layout.
     static OpenedView s_openedView;
+    // A hierarchical instance drawn as a box hides what's inside it: a net
+    // reaching inside reaches its pins (SchematicLayout::foldIntoBoxes()).
+    // The boxes: every instance a net lists a pin of, and every one shown on
+    // its own -- but not one opened (drawn as its contents).
+    static std::vector<Equipotential> s_foldedNets;
+    std::vector<Equipotential*> viewNets = shownNets;
+    {
+        std::map<InstancePath, InstTermOccurrence> boxes;
+        auto note = [&](const Equipotential& eq) {
+            for (const auto& occ : eq.occurrences)
+                if (occ.path.size() >= 1 && !g_opened.count(occ.path)) boxes.emplace(occ.path, occ);
+        };
+        for (const auto* eq : shownNets) if (eq) note(*eq);
+        for (const auto& [path, oi] : g_opened) for (const auto& net : oi.nets) note(net);
+        for (const auto& [path, start] : g_startInstances) {
+            if (g_opened.count(path) || boxes.count(path)) continue;
+            InstTermOccurrence occ;
+            occ.path           = start.path;
+            occ.pathIds        = start.pathIds;
+            occ.pathModels     = start.pathModels;
+            occ.designRef      = start.designRef;
+            occ.primitiveType  = start.primitiveType;
+            occ.has_instances  = start.hasInstances;
+            occ.bit_term_count = start.ports.size();
+            occ.has_sources    = start.hasSources;
+            occ.blackbox       = start.blackbox;
+            boxes.emplace(path, std::move(occ));
+        }
+        s_foldedNets.clear();
+        s_foldedNets.reserve(shownNets.size());  // pointers into it are kept
+        for (auto*& eq : viewNets) {
+            if (!eq) continue;
+            if (auto folded = foldIntoBoxes(*eq, boxes)) {
+                s_foldedNets.push_back(std::move(*folded));
+                eq = &s_foldedNets.back();
+            }
+        }
+    }
     std::vector<Equipotential*> equipotentials;
     if (g_opened.empty()) {
-        equipotentials = shownNets;
+        equipotentials = viewNets;
         g_boundaryPins.clear();
     } else {
-        s_openedView = openInstances(std::vector<const Equipotential*>(shownNets.begin(), shownNets.end()),
+        s_openedView = openInstances(std::vector<const Equipotential*>(viewNets.begin(), viewNets.end()),
                                      g_opened);
         for (auto& net : s_openedView.nets) equipotentials.push_back(&net);
         g_boundaryPins = s_openedView.boundary;

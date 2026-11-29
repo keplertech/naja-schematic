@@ -881,6 +881,16 @@ frame of an opened instance shows "-", which closes it and every
 instance opened inside it. Over the cap nothing opens (the console says
 why).
 
+The converse: an instance drawn as a box (not opened) hides what is
+inside it. A net reaching pins inside a box -- clicking the output of a
+box whose driver is inside it, a trace going in -- reaches the box's pins
+instead, read from the net's `graph` (the port edges into the box), so
+the instance is never drawn twice, as a box and as the frame around a
+leaf in it. `SchematicLayout::foldIntoBoxes()`, applied by
+`renderSchematic()` before `openInstances()`; the boxes are every
+instance a shown net lists a pin of, plus those shown on their own, less
+the opened ones. A net with no graph is left as it is.
+
 `diagnosis_response` is different: it's a **server push**, not a reply to a
 request (a diagnosis run finishes on its own schedule), and it *annotates*
 the already-loaded netlist rather than loading anything:
@@ -1485,6 +1495,8 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
     and frame pins (see `"graph"` under Wire protocol).
   - `openInstances()`: the nets drawn once instances are opened (see
     `load_instance_view` under Wire protocol).
+  - `foldIntoBoxes()`: a net's pins inside a box drawn closed, moved
+    onto the box's pins (see `load_instance_view` under Wire protocol).
   - Fanout: `layeredPlacement(..., maxSinkRows)` deals a column's sinks
     (nodes driving nothing placed) into a grid of columns, each its own
     level, with a band of rows per driver (a sink's nearest one): every

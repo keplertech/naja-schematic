@@ -443,6 +443,25 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
                          const std::map<InstancePath, OpenedInstance>& opened);
 
 // ---------------------------------------------------------------------------
+// Closed boxes. A hierarchical instance drawn as a box (not opened) hides
+// what's inside it: a net reaching pins inside it reaches the box's own pins
+// instead, or the instance would be drawn twice -- as the box, and as the
+// frame around the leaf inside (clicking the output of a box whose driver is
+// inside it). `boxes` are the instances drawn as boxes, each with an
+// occurrence of it to copy its fields from (its term is replaced).
+//
+// The pins inside the outermost box holding them are dropped, and the box's
+// pins the net crosses (the port edges of its graph into the box) take their
+// place, on the graph node outside it; the graph loses the nodes inside.
+// A trace reaching a pin inside reaches the box. Without a graph the box's
+// pins can't be told, and the net is left as it is. nullopt: nothing inside
+// a box, the net is drawn as it is; a net left with under two ends is
+// returned empty (nothing to draw).
+// ---------------------------------------------------------------------------
+std::optional<Equipotential> foldIntoBoxes(const Equipotential& eq,
+                                           const std::map<InstancePath, InstTermOccurrence>& boxes);
+
+// ---------------------------------------------------------------------------
 // Fanout summaries (ViewOptions max_sinks/group_by). A net with more
 // instance sinks than `maxSinks` draws the first ones, and the rest are
 // gathered into groups, one summary box each ("DFF x812"), wired from the

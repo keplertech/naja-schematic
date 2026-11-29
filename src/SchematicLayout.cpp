@@ -180,6 +180,82 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
 }
 
 // ---------------------------------------------------------------------------
+// Closed boxes
+// ---------------------------------------------------------------------------
+std::optional<Equipotential> foldIntoBoxes(const Equipotential& eq,
+                                           const std::map<InstancePath, InstTermOccurrence>& boxes) {
+    if (boxes.empty() || !eq.graph) return std::nullopt;
+    // The outermost box `path` is in (`self`: or is), nullptr when none.
+    auto boxOf = [&](const InstancePath& path, bool self) -> const InstancePath* {
+        InstancePath prefix;
+        for (size_t k = 0; k + (self ? 0 : 1) < path.size(); ++k) {
+            prefix.push_back(path[k]);
+            if (auto it = boxes.find(prefix); it != boxes.end()) return &it->first;
+        }
+        return nullptr;
+    };
+    bool any = false;
+    for (const auto& occ : eq.occurrences) any = any || boxOf(occ.path, false);
+    if (!any) return std::nullopt;
+
+    const NetGraph& graph = *eq.graph;
+    Equipotential out = eq;
+    out.occurrences.clear();
+    out.graph = NetGraph{};
+    std::vector<long> occMap(eq.occurrences.size(), -1);
+    for (size_t i = 0; i < eq.occurrences.size(); ++i) {
+        if (boxOf(eq.occurrences[i].path, false)) continue;
+        occMap[i] = long(out.occurrences.size());
+        out.occurrences.push_back(eq.occurrences[i]);
+    }
+    // A node is inside a box when its design is the box's or below it.
+    std::vector<long> nodeMap(graph.nodes.size(), -1);
+    for (size_t n = 0; n < graph.nodes.size(); ++n) {
+        if (boxOf(graph.nodes[n].path, true)) continue;
+        nodeMap[n] = long(out.graph->nodes.size());
+        NetGraphNode node = graph.nodes[n];
+        node.occurrences.clear();
+        for (size_t o : graph.nodes[n].occurrences)
+            if (occMap[o] >= 0) node.occurrences.push_back(size_t(occMap[o]));
+        out.graph->nodes.push_back(std::move(node));
+    }
+    std::set<PinKey> added;
+    for (const auto& e : graph.edges) {
+        const long from = nodeMap[e.from], to = nodeMap[e.to];
+        if (from >= 0 && to >= 0) {
+            NetGraphEdge kept = e;
+            kept.from = size_t(from);
+            kept.to   = size_t(to);
+            out.graph->edges.push_back(std::move(kept));
+            continue;
+        }
+        // Into a box from outside it: the box's pin, on the outer node.
+        auto box = boxes.find(e.path);
+        if (!e.port || from < 0 || box == boxes.end()) continue;
+        if (!added.insert(pinKey(e.path, e.pin)).second) continue;
+        InstTermOccurrence occ = box->second;
+        occ.term = e.pin;
+        if (const std::string& net = graph.nodes[e.from].net; !net.empty()) occ.term.net = net;
+        out.graph->nodes[size_t(from)].occurrences.push_back(out.occurrences.size());
+        out.occurrences.push_back(std::move(occ));
+    }
+    // A trace reaching a pin inside reaches the box.
+    for (auto& [id, insts] : out.traceInstances) {
+        std::set<InstancePath> folded;
+        for (const auto& p : insts) {
+            const InstancePath* box = boxOf(p, false);
+            folded.insert(box ? *box : p);
+        }
+        insts = std::move(folded);
+    }
+    if (out.terms.size() + out.occurrences.size() < 2) {
+        out.terms.clear();
+        out.occurrences.clear();
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
 // Symbols
 // ---------------------------------------------------------------------------
 namespace {
