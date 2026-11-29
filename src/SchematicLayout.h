@@ -115,6 +115,11 @@ ScanPinGroup scanPinGroup(const std::string& role);
 // True for the types drawn as a gate symbol rather than a box.
 bool isGateSymbol(PrimitiveType type);
 
+// Room a gate leaves on its left, between the pin ticks and its body, when
+// an input is drawn with a bubble (Port::inverted): its body is that much
+// wider, so the gate keeps its shape.
+inline constexpr float kInputBubbleW = kGrid;
+
 // A gate with more than one right-side pin can't be drawn as its symbol and
 // falls back to a box.
 //
@@ -124,10 +129,14 @@ bool isGateSymbol(PrimitiveType type);
 // into the mux's bottom, then the rest, whose leads run past the mux to the
 // flop. The mux always spans at least two pin rows, so it reads as a mux
 // even while only one of its inputs is shown.
+//
+// `inputBubbles`: a gate with an inverted input shown is kInputBubbleW
+// wider, the room its bubbles take before the body (pins don't move).
 SymbolGeometry symbolGeometry(PrimitiveType type,
                               const std::vector<std::string>& leftNames,
                               const std::vector<std::string>& rightNames,
-                              const std::vector<ScanPinGroup>& leftGroups = {});
+                              const std::vector<ScanPinGroup>& leftGroups = {},
+                              bool inputBubbles = false);
 
 // A mux is a box whose right side is narrowed to a trapezoid: its inputs run
 // down from the top (the select pin, last, at the bottom), its outputs are
@@ -324,6 +333,7 @@ struct Item {
     std::optional<int>     termBit;
     bool                   clock = false;  // a sequential cell's clock pin
     std::string            role;           // naja's term role, "" = data (BitTerm::role)
+    bool                   inverted = false;  // a gate input with a bubble (BitTerm::inverted)
     // The pin's net at its own level, for display (displayNetLabel()); ""
     // when the host didn't say (older hosts) or the pin is unconnected.
     std::string            netName;

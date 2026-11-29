@@ -24,13 +24,18 @@
       {"name": "SIFF", "terms": [["D", "input"], ["SI", "input"], ["CK", "input"],
                                  ["Q", "output"]],
        "roles": {"SI": "scan_input"},
-       "clock_arcs": {"clock": "CK", "inputs": ["D", "SI"], "outputs": ["Q"]}}
+       "clock_arcs": {"clock": "CK", "inputs": ["D", "SI"], "outputs": ["Q"]}},
+      {"name": "ALFF", "terms": [["D", "input"], ["L", "input"], ["LD", "input"],
+                                 ["CK", "input"], ["Q", "output"]],
+       "roles": {"D": "data_input", "L": "async_load", "LD": "async_load_data",
+                 "CK": "clock", "Q": "data_output"}}
     ],
     "designs": [
       {"name": "top",
        "terms": [["a", "input"]],
        "instances": [["drv", "DRV"], ["f_ck", "FF"], ["f_r", "FF"], ["f_s", "FF"],
-                     ["f_e", "FF"], ["f_d", "FF"], ["f_scan", "SFF"], ["f_si", "SIFF"]],
+                     ["f_e", "FF"], ["f_d", "FF"], ["f_scan", "SFF"], ["f_si", "SIFF"],
+                     ["f_al", "ALFF"]],
        "nets": [{"name": "a", "term": "a", "pins": [[0, "A"]]},
                 {"name": "n", "pins": [[0, "Y"], [1, "CK"], [2, "R"], [3, "S"],
                                        [4, "E"], [5, "D"]]}]}
@@ -74,6 +79,14 @@
     {"name": "a scan input alone, with no scan enable, is a plain flop",
      "request": {"request": "resolve_instance", "id_path": [7]},
      "expect": [{"response": "instance_resolved", "found": true,
-                 "instance": {"primitive_type": "dff"}}]}
+                 "instance": {"primitive_type": "dff"}}]},
+    {"name": "an asynchronous load and its data carry their roles",
+     "request": {"request": "resolve_instance", "id_path": [8]},
+     "expect": [{"response": "instance_resolved", "found": true,
+                 "instance": {"terms": [{"name": "D", "role": "data_input"},
+                                        {"name": "L", "role": "async_load"},
+                                        {"name": "LD", "role": "async_load_data"},
+                                        {"name": "CK", "role": "clock"},
+                                        {"name": "Q", "role": "$absent"}]}}]}
   ]
 }

@@ -264,6 +264,25 @@ TEST(Symbols, EveryPinAndSizeIsOnTheGrid) {
     }
 }
 
+TEST(Symbols, AGateWithAnInputBubbleIsWiderAndItsPinsStay) {
+  for (auto type : {PrimitiveType::And, PrimitiveType::Nand, PrimitiveType::Or,
+                    PrimitiveType::Nor}) {
+    for (size_t n = 2; n <= 6; ++n) {
+      std::vector<std::string> in(n, "A");
+      auto plain   = symbolGeometry(type, in, {"Y"});
+      auto bubbled = symbolGeometry(type, in, {"Y"}, {}, /*inputBubbles=*/true);
+      EXPECT_EQ(bubbled.w, plain.w + kInputBubbleW) << int(type) << " x" << n;
+      EXPECT_TRUE(onGrid(bubbled.w));
+      EXPECT_EQ(bubbled.h, plain.h);
+      EXPECT_EQ(bubbled.leftY, plain.leftY);
+      EXPECT_EQ(bubbled.rightY, plain.rightY);
+    }
+  }
+  // A box (a gate with two outputs falls back to one) has no bubbles.
+  EXPECT_EQ(symbolGeometry(PrimitiveType::Nand, {"A", "B"}, {"Y", "Z"}, {}, true).w,
+            symbolGeometry(PrimitiveType::Nand, {"A", "B"}, {"Y", "Z"}).w);
+}
+
 TEST(Symbols, BufferIsASmallSquare) {
   auto g = symbolGeometry(PrimitiveType::Inv, {"A"}, {"ZN"});
   EXPECT_EQ(g.w, g.h);

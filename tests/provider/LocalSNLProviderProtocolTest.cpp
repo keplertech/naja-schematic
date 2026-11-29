@@ -1,7 +1,7 @@
 // LocalSNLProvider against the wire-protocol cases shared with protocol.py
-// (tests/data/anonymous_protocol_cases.json and source_protocol_cases.json,
-// also run by python/tests/test_anonymous_instances.py and
-// test_source_references.py): both backends must give the same answers,
+// (tests/data/*_protocol_cases.json, also run by python/tests: e.g.
+// test_anonymous_instances.py, test_source_references.py,
+// test_gate_polarity.py): both backends must give the same answers,
 // notably for anonymous instances addressed by id_path and for source
 // references.
 #include "LocalSNLProvider.h"
@@ -30,6 +30,7 @@
 #include "SNLRTLInfos.h"
 #include "SNLScalarNet.h"
 #include "SNLScalarTerm.h"
+#include "SNLLibertyConstructor.h"
 #include "SNLVRLConstructor.h"
 #include "NajaVersion.h"
 
@@ -57,6 +58,7 @@ SNLDesignModeling::SNLTermRole termRole(const std::string& name) {
     {"async_reset", Role::AsyncReset}, {"async_set", Role::AsyncSet},
     {"sync_reset", Role::SyncReset}, {"sync_set", Role::SyncSet}, {"enable", Role::Enable},
     {"scan_input", Role::ScanInput}, {"scan_enable", Role::ScanEnable},
+    {"async_load", Role::AsyncLoad}, {"async_load_data", Role::AsyncLoadData},
     {"memory_write_enable", Role::MemoryWriteEnable}};
   return roles.at(name);
 }
@@ -78,6 +80,13 @@ void createTerms(SNLDesign* d, const json& terms) {
 // top and every model below it by name.
 std::map<std::string, SNLDesign*> loadVerilogDesign(NLDB* db, const json& spec,
                                                     const std::filesystem::path& root) {
+  // "liberty": the cell library, loaded first (as the CLIs do).
+  if (spec.contains("liberty")) {
+    auto* prims = NLLibrary::create(db, NLLibrary::Type::Primitives, NLName("case_prims"));
+    std::vector<std::filesystem::path> paths;
+    for (const auto& f : spec["liberty"]) paths.push_back(root / f.get<std::string>());
+    SNLLibertyConstructor(prims).construct(paths);
+  }
   auto* lib = NLLibrary::create(db, NLName("case_work"));
   SNLVRLConstructor ctor(lib);
   ctor.config_.yosysSourceAttributes_ = true;
@@ -326,6 +335,14 @@ class CrossingAssignProtocol : public ::testing::Test {
 
 CaseSuite* CrossingAssignProtocol::suite_ = nullptr;
 
+class GatePolarityProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("gate_polarity_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* GatePolarityProtocol::suite_ = nullptr;
+
 } // namespace
 
 TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
@@ -353,6 +370,12 @@ TEST_F(CrossingAssignProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 
 // Term roles (group_by "role"): role_protocol_cases.json.
 TEST_F(RoleProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// Gates with inverted inputs, in their Liberty-written form:
+// gate_polarity_protocol_cases.json.
+TEST_F(GatePolarityProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
 }
 
