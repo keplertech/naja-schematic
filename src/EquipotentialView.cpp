@@ -724,6 +724,7 @@ std::vector<EquipotentialView::ExpandedPort> EquipotentialView::portsFromJson(co
         ep.clock   = t.value("clock", false);
         ep.role    = t.value("role", std::string());
         ep.unconnected = t.value("unconnected", false);
+        ep.directionStatus = directionStatusFromString(t.value("direction_status", std::string()));
         int dirInt   = t.value("direction", 0);
         ep.direction = dirInt == 1 ? Direction::Output
                      : dirInt == 2 ? Direction::Inout : Direction::Input;
@@ -747,6 +748,7 @@ EquipotentialView::startInstanceFromResolved(const json& reply) {
     if (start.path.empty()) return std::nullopt;
     if (inst.contains("design_ref")) start.designRef = inst["design_ref"].get<DesignRef>();
     start.primitiveType = primitiveTypeFromString(inst.value("primitive_type", std::string("unknown")));
+    start.blackbox = blackBoxKindFromString(inst.value("blackbox", std::string()));
     start.hasInstances = inst.value("has_instances", false);
     start.hasSources = inst.value("has_sources", false);
     start.ports = portsFromJson(inst.value("terms", json::array()));
@@ -1152,12 +1154,14 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::optional<int>    termBit;
         bool                  clock = false;
         std::string           role;
+        DirectionStatus       directionStatus = DirectionStatus::Declared;
         std::vector<unsigned> pathIds;
     };
     struct MInst {
         bool                  initialized = false;
         DesignRef             designRef{};
         PrimitiveType         primitiveType = PrimitiveType::Unknown;
+        BlackBoxKind          blackbox = BlackBoxKind::None;
         bool                  hasInstances = false;
         std::optional<size_t> bitTermCount;
         bool                     hasSources = false;
@@ -1246,6 +1250,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     mi.initialized   = true;
                     mi.designRef     = item.designRef;
                     mi.primitiveType = item.primitiveType;
+                    mi.blackbox      = item.blackbox;
                     mi.hasInstances  = item.hasInstances;
                     mi.bitTermCount  = item.bitTermCount;
                     mi.hasSources    = item.hasSources;
@@ -1269,6 +1274,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     ps.termBit     = item.termBit;
                     ps.clock       = item.clock;
                     ps.role        = item.role;
+                    ps.directionStatus = item.directionStatus;
                     ps.pathIds     = item.pathIds;
                     mi.ports.push_back(std::move(ps));
                     g_portEquiByPortId[pid] = { item.pathIds, item.termChildId, item.termBit };
@@ -1299,6 +1305,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         mi.initialized  = true;
         mi.designRef    = start.designRef;
         mi.primitiveType = start.primitiveType;
+        mi.blackbox     = start.blackbox;
         mi.hasInstances = start.hasInstances;
         mi.bitTermCount = start.ports.size();
         mi.hasSources   = start.hasSources;
@@ -1376,6 +1383,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         inst.path      = key;
         inst.name      = displayPath(key);
         inst.primitiveType = mi.primitiveType;
+        inst.blackbox  = mi.blackbox;
         inst.diagOutline = DiagnosisStore::instanceColor(key);
         applyInstanceStyle(inst);
         // A gate two visible traces go through: where they converge -- not
@@ -1484,6 +1492,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     p.name = row.members[0]->ep->name;
                     p.clock = row.members[0]->ep->clock;
                     p.role  = row.members[0]->ep->role;
+                    p.directionStatus = row.members[0]->ep->directionStatus;
                     p.color = DiagnosisStore::netColor(key, stripBusIndex(row.members[0]->ep->name));
                     if (row.isExpandedBusBit) {
                         g_expandedBusGroupByPortId[p.id] = row.groupKey;
@@ -1560,6 +1569,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     p.name = row.members[0]->name;
                     p.clock = row.members[0]->clock;
                     p.role  = row.members[0]->role;
+                    p.directionStatus = row.members[0]->directionStatus;
                     p.color = DiagnosisStore::netColor(key, stripBusIndex(row.members[0]->name));
                     if (row.isExpandedBusBit) {
                         g_expandedBusGroupByPortId[p.id] = row.groupKey;
@@ -2648,6 +2658,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 case -1: ImGui::TextDisabled("Double-click: merge the bits back into one bus pin"); break;
                 default: break;
             }
+            if (port->directionStatus == DirectionStatus::Inferred)
+                ImGui::TextDisabled("Direction inferred from the netlist (an unknown cell's pin)");
+            else if (port->directionStatus == DirectionStatus::Unknown)
+                ImGui::TextDisabled("Direction unknown (an unknown cell's pin)");
             if (g_portEquiByPortId.count(port->id))
                 ImGui::TextDisabled("Right-click: Trace to Driver (add to view)");
             ImGui::EndTooltip();
@@ -2694,8 +2708,13 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             const bool showHint = inst.partialInterface && ImGui::GetTime() - g_hintSince > 0.6;
             auto diagnostics = DiagnosisStore::instanceDiagnostics(it->second.path);
             const auto& traceIds = traceIdsByInstance[it->second.path];
-            if (!diagnostics.empty() || showHint || traceIds.size() >= 2) {
+            const bool unknownCell = inst.blackbox == BlackBoxKind::Unknown;
+            if (!diagnostics.empty() || showHint || traceIds.size() >= 2 || unknownCell) {
                 ImGui::BeginTooltip();
+                if (unknownCell) {
+                    ImGui::TextUnformatted("Unknown cell: no loaded library or source defines it");
+                    ImGui::TextDisabled("Its pins' directions are inferred from the netlist; traces stop here");
+                }
                 for (const auto* d : diagnostics) {
                     ImGui::TextColored(ImColor(DiagnosisStore::colorForSeverity(d->severity)).Value,
                                        "[%s] %s", toString(d->severity), d->message.c_str());

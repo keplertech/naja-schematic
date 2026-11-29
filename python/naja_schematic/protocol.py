@@ -28,9 +28,11 @@ log = logging.getLogger("naja_schematic")
 # 0.8.2: load progress (the loaders' progress= callback, LoadProgress in
 # server.py).
 # 0.8.3: Liberty cells preloaded for SystemVerilog and VHDL designs (--liberty
-# with any design kind); the release the C++ viewer is built against
-# (thirdparty/naja).
-MIN_NAJAEDA_VERSION = (0, 8, 3)  # keep in step with pyproject.toml
+# with any design kind).
+# 0.8.4: SNLDesign.isUserBlackBox()/isAutoBlackBox() and
+# SNLTerm.Direction.Undefined (unknown cells); the release the C++ viewer is
+# built against (thirdparty/naja).
+MIN_NAJAEDA_VERSION = (0, 8, 4)  # keep in step with pyproject.toml
 
 
 def check_najaeda_version():
@@ -139,7 +141,7 @@ _TERM_ROLE_NAMES = {
     "MemoryReadAddress": "memory_read_address", "MemoryReadData": "memory_read_data",
     "MemoryWriteAddress": "memory_write_address", "MemoryWriteData": "memory_write_data",
     "MemoryWriteEnable": "memory_write_enable", "ScanInput": "scan_input",
-    "ScanEnable": "scan_enable",
+    "ScanEnable": "scan_enable", "AsyncLoad": "async_load", "AsyncLoadData": "async_load_data",
     # DataOutput and Other (unset): no "role".
 }
 
@@ -277,6 +279,7 @@ def serialize_model(model, child_id, name, instance=None):
         "has_instances": model.hasNonPrimitiveInstances(),
         "has_nets": has_nets(model),
     }
+    with_blackbox(result, model)
     return with_sources(result, has_sources(instance if instance is not None else model,
                                             model if instance is not None else None))
 
@@ -290,8 +293,199 @@ def direction_to_int(direction):
 
 def direction_to_string(direction):
     # Matches Types.h's toString(Direction) on the C++ side (LocalSNLProvider
-    # uses the same enum ordering via snlDirToInt/Direction).
+    # uses the same enum ordering via wireDirection()/Direction).
     return ["Input", "Output", "Inout"][direction_to_int(direction)]
+
+
+def _is_undefined(direction):
+    return direction == naja.SNLTerm.Direction.Undefined
+
+
+def _design_key(design):
+    return (design.getDB().getID(), design.getLibrary().getID(), design.getID())
+
+
+def _bit_term_key(term):
+    bit = term.getBit() if isinstance(term, naja.SNLBusTermBit) else None
+    return (_design_key(term.getDesign()), term.getID(), bit)
+
+
+def infer_unknown_directions(top):
+    """Directions for the pins naja left Undefined (the cells a Verilog load
+    makes up for modules it doesn't know), inferred from how the netlist
+    connects them: {bit term key: "input" | "output" | None (conflict)}.
+    The same rules as src/DirectionInference.h, which explains them; shared
+    cases in tests/data/unknown_cell_protocol_cases.json."""
+    decided = {}
+    if top is None:
+        return decided
+    designs, seen, pending = [], set(), [top]
+    while pending:
+        design = pending.pop()
+        key = _design_key(design)
+        if key in seen:
+            continue
+        seen.add(key)
+        if design.isPrimitive() or design.isBlackBox():
+            continue
+        designs.append(design)
+        pending.extend(inst.getModel() for inst in design.getInstances())
+
+    nets = [net for design in designs for net in design.getBitNets()
+            if any(_is_undefined(it.getBitTerm().getDirection()) for it in net.getInstTerms())]
+    if not nets:
+        return decided
+
+    def known(term):
+        direction = term.getDirection()
+        if not _is_undefined(direction):
+            return direction
+        inferred = decided.get(_bit_term_key(term))
+        if inferred == "input":
+            return naja.SNLTerm.Direction.Input
+        if inferred == "output":
+            return naja.SNLTerm.Direction.Output
+        return None
+
+    # Every pass reads only what the passes before it decided.
+    while True:
+        votes = {}  # key -> [input, output]
+        for net in nets:
+            drivers = 1 if net.isConstant0() or net.isConstant1() else 0
+            readers = 0
+            inout = False
+            unknown = []
+            for component in net.getComponents():
+                if isinstance(component, naja.SNLInstTerm):
+                    term = component.getBitTerm()
+                    direction = known(term)
+                    if direction == naja.SNLTerm.Direction.Output:
+                        drivers += 1
+                    elif direction == naja.SNLTerm.Direction.Input:
+                        readers += 1
+                    elif direction == naja.SNLTerm.Direction.InOut:
+                        inout = True
+                    else:
+                        unknown.append(_bit_term_key(term))
+                else:
+                    # The net's design's own port, seen from inside.
+                    direction = component.getDirection()
+                    if direction == naja.SNLTerm.Direction.Input:
+                        drivers += 1
+                    elif direction == naja.SNLTerm.Direction.Output:
+                        readers += 1
+                    else:
+                        inout = True
+            if not unknown:
+                continue
+            if drivers:
+                for key in unknown:
+                    votes.setdefault(key, [False, False])[0] = True
+            elif not inout and readers and len(unknown) == 1:
+                votes.setdefault(unknown[0], [False, False])[1] = True
+        learned = False
+        for key, (is_input, is_output) in votes.items():
+            if key in decided:
+                continue  # a conflict, for good
+            decided[key] = None if is_input and is_output else "input" if is_input else "output"
+            learned = learned or not (is_input and is_output)
+        if not learned:
+            return decided
+
+
+# The inference for the current top, computed the first time an Undefined
+# pin is sent; dropped on every load_root (a viewer starting over, maybe on
+# an edited design).
+_inference = {"top": None, "decided": None}
+
+
+def reset_direction_inference():
+    _inference["top"] = None
+    _inference["decided"] = None
+
+
+def _inferred(term):
+    top = naja.NLUniverse.get().getTopDesign()
+    key = _design_key(top) if top is not None else None
+    if _inference["decided"] is None or _inference["top"] != key:
+        _inference["decided"] = infer_unknown_directions(top)
+        _inference["top"] = key
+    return _inference["decided"].get(_bit_term_key(term))
+
+
+def wire_direction(term):
+    """A term's direction on the wire, as (direction int, status): naja's
+    own with status None; for a pin naja left Undefined, the inferred one
+    with "inferred", else Inout with "unknown". A bus: its bits' when they
+    all agree. Mirrors wireDirection() in LocalSNLProvider.cpp."""
+    if isinstance(term, naja.SNLBusTerm):
+        common = None
+        for bit in term.getBits():
+            w = wire_direction(bit)
+            if common is None:
+                common = w
+            elif common[0] != w[0] or (common[1] is None) != (w[1] is None):
+                return (2, "unknown")
+        return common or (2, "unknown")
+    direction = term.getDirection()
+    if not _is_undefined(direction):
+        return (direction_to_int(direction), None)
+    inferred = _inferred(term)
+    if inferred == "input":
+        return (0, "inferred")
+    if inferred == "output":
+        return (1, "inferred")
+    return (2, "unknown")
+
+
+def with_direction(entry, term):
+    # "direction", plus "direction_status" only for a pin naja left Undefined.
+    direction, status = wire_direction(term)
+    entry["direction"] = direction
+    if status:
+        entry["direction_status"] = status
+    return entry
+
+
+def direction_label(term):
+    # The Properties tab's "Direction" (directionLabel() in LocalSNLProvider.cpp).
+    direction, status = wire_direction(term)
+    if status == "unknown":
+        return "Unknown"
+    name = ["Input", "Output", "Inout"][direction]
+    return f"{name} (inferred)" if status else name
+
+
+def blackbox_kind(model):
+    """"user" for a module the design declares with no contents, "unknown"
+    for a cell no loaded library or source defines, None otherwise."""
+    if model is None:
+        return None
+    if model.isAutoBlackBox():
+        return "unknown"
+    if model.isUserBlackBox():
+        return "user"
+    return None
+
+
+def with_blackbox(entry, model):
+    # Sparse "blackbox" on an instance entry (withBlackbox() in LocalSNLProvider.cpp).
+    kind = blackbox_kind(model)
+    if kind:
+        entry["blackbox"] = kind
+    return entry
+
+
+def instance_type_label(model):
+    # The Properties tab's "Type" (instanceTypeLabel() in LocalSNLProvider.cpp).
+    if model is not None and model.isPrimitive():
+        return "Primitive"
+    kind = blackbox_kind(model)
+    if kind == "unknown":
+        return "Unknown cell"
+    if kind == "user":
+        return "Black box"
+    return "Hierarchical"
 
 
 def _is_instance_id(value):
@@ -427,14 +621,13 @@ def inst_term_json(parent_path, inst_term):
     inst_model = instance.getModel()
     has_instances = (inst_model.hasNonPrimitiveInstances() or
                      has_visible_primitive_instances(inst_model))
-    return with_sources(with_clock({
+    return with_blackbox(with_sources(with_clock(with_direction({
         "path": path,
         # "child_id", like every other term entry and LocalSNLProvider:
         # the viewer sends it back to name this pin (pin clicks, traces,
         # review anchors).
         "child_id": term.getID(),
         "name": term.getName(),
-        "direction": direction_to_int(term.getDirection()),
         "bit": term.getBit() if isinstance(term, naja.SNLBusTermBit) else None,
         "design_ref": {
             "db_id": inst_model.getDB().getID(),
@@ -449,18 +642,17 @@ def inst_term_json(parent_path, inst_term):
         # Net on this inst term inside the instance's parent design: the
         # schematic names a wire tree by its driver's net.
         **net_fields(inst_term.getNet()),
-    }, term, inst_term), has_sources(instance, inst_model))
+    }, term), term, inst_term), has_sources(instance, inst_model)), inst_model)
 
 
 def bit_term_json(term):
     # A top-level port as an equipotential "terms" entry.
-    return {
+    return with_direction({
         "name": term.getName(),
         "child_id": term.getID(),
-        "direction": direction_to_int(term.getDirection()),
         "bit": term.getBit() if isinstance(term, naja.SNLBusTermBit) else None,
         **net_fields(term.getNet()),
-    }
+    }, term)
 
 
 def equipotential_to_json(equipotential, sinks=None):
@@ -476,7 +668,7 @@ def equipotential_to_json(equipotential, sinks=None):
     for occ in equipotential.getInstTermOccurrences():
         instTerm = occ.getInstTerm()
         if (sinks is not None
-                and instTerm.getDirection() == naja.SNLTerm.Direction.Input
+                and wire_direction(instTerm.getBitTerm())[0] == 0
                 and occurrence_key(occ) not in sinks):
             continue
         occurrence_index[occurrence_key(occ)] = len(occurrences)
@@ -571,13 +763,12 @@ def graph_json(equipotential, occurrence_index, term_index):
         if port:
             inst_term = crossing.getInstTerm()
             term = inst_term.getBitTerm()
-            pin = {
+            pin = with_direction({
                 "name": term.getName(),
                 "child_id": term.getID(),
-                "direction": direction_to_int(term.getDirection()),
                 "path": [_path_entry(inst) for inst in crossing.getPath().getInstances()]
                         + [_path_entry(inst_term.getInstance())],
-            }
+            }, term)
             if isinstance(term, naja.SNLBusTermBit):
                 pin["bit"] = term.getBit()
             entry["pin"] = pin
@@ -669,6 +860,8 @@ def server_info():
 
 def _handle_load_root(u, request):
     log.debug("load_root request")
+    # A viewer starting over: infer again, in case the design was edited.
+    reset_direction_inference()
     top = u.getTopDesign()
     if not top:
         return _error("root_response")
@@ -732,13 +925,12 @@ def _handle_design_request(u, request):
         terms = []
         for term in design.getTerms():
             is_bus = isinstance(term, naja.SNLBusTerm)
-            terms.append(with_sources({
+            terms.append(with_sources(with_direction({
                 "name": term.getName(),
                 "child_id": term.getID(),
-                "direction": direction_to_int(term.getDirection()),
                 "msb": term.getMSB() if is_bus else None,
                 "lsb": term.getLSB() if is_bus else None,
-            }, bus_has_sources(term, term.getBits()) if is_bus else has_sources(term)))
+            }, term), bus_has_sources(term, term.getBits()) if is_bus else has_sources(term)))
         return [{"response": "terms_response", "gui_id": gui_id, "children": terms}]
 
     # load_nets
@@ -853,18 +1045,16 @@ def bit_terms_json(design, connectivity=False, instance=None):
             for b in range(lo, hi + 1):
                 bit_term = term.getBusTermBit(b)
                 if bit_term:
-                    terms.append(mark(with_clock({
+                    terms.append(mark(with_clock(with_direction({
                         "name": f"{term.getName()}[{b}]",
                         "child_id": bit_term.getID(),
-                        "direction": direction_to_int(bit_term.getDirection()),
                         "bit": b,
-                    }, bit_term), bit_term))
+                    }, bit_term), bit_term), bit_term))
         else:
-            terms.append(mark(with_clock({
+            terms.append(mark(with_clock(with_direction({
                 "name": term.getName(),
                 "child_id": term.getID(),
-                "direction": direction_to_int(term.getDirection()),
-            }, term), term))
+            }, term), term), term))
     return terms
 
 
@@ -932,6 +1122,7 @@ def _handle_resolve_instance(u, request):
         "terms": bit_terms_json(design, True, chain[-1]),
     }
     with_sources(reply["instance"], has_sources(chain[-1], design))
+    with_blackbox(reply["instance"], design)
     return [reply]
 
 
@@ -1281,13 +1472,13 @@ def _handle_get_properties(u, request):
                         if bit is not None:
                             properties = [
                                 {"name": "Name", "value": bit.getName()},
-                                {"name": "Direction", "value": direction_to_string(bit.getDirection())},
+                                {"name": "Direction", "value": direction_label(bit)},
                                 {"name": "Bit", "value": str(bit.getBit())},
                             ]
                     else:
                         properties = [
                             {"name": "Name", "value": term.getName()},
-                            {"name": "Direction", "value": direction_to_string(term.getDirection())},
+                            {"name": "Direction", "value": direction_label(term)},
                         ]
                         if isinstance(term, naja.SNLBusTerm):
                             properties.append({"name": "MSB", "value": str(term.getMSB())})
@@ -1329,7 +1520,7 @@ def _handle_get_properties(u, request):
                     {"name": "Name", "value": instance.getName()},  # "" when anonymous
                     {"name": "ID", "value": str(instance.getID())},
                     {"name": "Model", "value": model.getName() if model else ""},
-                    {"name": "Type", "value": "Primitive" if model and model.isPrimitive() else "Hierarchical"},
+                    {"name": "Type", "value": instance_type_label(model)},
                 ]
 
     return [{

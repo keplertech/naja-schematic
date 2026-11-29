@@ -23,6 +23,7 @@ class EquipotentialView {
       // The host found nothing else on its net ("unconnected": true): drawn
       // with the no-connect cross at once (markUnconnected()).
       bool                 unconnected = false;
+      DirectionStatus      directionStatus = DirectionStatus::Declared;
     };
 
     // One instance to draw on its own, with its full interface and no net
@@ -33,6 +34,7 @@ class EquipotentialView {
       std::vector<std::string> pathModels;  // matching model names
       DesignRef                designRef{}; // the instance's model
       PrimitiveType            primitiveType = PrimitiveType::Unknown;
+      BlackBoxKind             blackbox = BlackBoxKind::None;
       bool                     hasInstances = false;
       bool                     hasSources = false;
       std::vector<ExpandedPort> ports;      // every pin, bus bits expanded

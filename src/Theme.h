@@ -51,6 +51,8 @@ struct SchematicPalette {
     ImU32 frameTint     = IM_COL32(110, 125, 175, 0);
     ImU32 frameLine     = IM_COL32(70, 80, 115, 220);
     ImU32 frameLabel    = IM_COL32(35, 40, 60, 235);
+    // The hatching over an unknown cell (a cell nothing loaded defines).
+    ImU32 unknownHatch  = IM_COL32(35, 35, 38, 70);
     ImU32 wire          = kPaperWireColor;
     ImU32 convergence   = kPaperConvergenceColor;
     // Export decorations (title, caption, legend labels).

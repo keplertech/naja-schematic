@@ -476,3 +476,37 @@ TEST(GeometryHelpers, CanShowHierToggleRequiresChildrenAndMinSize) {
   inst.w = 39.0f;
   EXPECT_FALSE(canShowHierToggle(inst));
 }
+
+// An unknown cell's pins: the direction sent is the inferred one (or Inout),
+// "direction_status" says which; "blackbox" names the kind of black box.
+TEST(UnknownCells, OccurrencesCarryDirectionStatusAndBlackBoxKind) {
+  json j = json::parse(R"({"terms": [{"name": "a", "child_id": 0, "direction": 0}],
+    "occurrences": [
+      {"path": [["u0", 0, "UBUF"]], "name": "X", "child_id": 1, "direction": 1,
+       "direction_status": "inferred", "blackbox": "unknown"},
+      {"path": [["m0", 7, "UMYST"]], "name": "P", "child_id": 0, "direction": 2,
+       "direction_status": "unknown", "blackbox": "unknown"},
+      {"path": [["bb", 5, "UBB"]], "name": "a", "child_id": 0, "direction": 0,
+       "blackbox": "user"}]})");
+  Equipotential e = j.get<Equipotential>();
+  EXPECT_EQ(e.terms[0].directionStatus, DirectionStatus::Declared);
+  ASSERT_EQ(e.occurrences.size(), 3u);
+  EXPECT_EQ(e.occurrences[0].term.direction, Direction::Output);
+  EXPECT_EQ(e.occurrences[0].term.directionStatus, DirectionStatus::Inferred);
+  EXPECT_EQ(e.occurrences[0].blackbox, BlackBoxKind::Unknown);
+  EXPECT_EQ(e.occurrences[1].term.direction, Direction::Inout);
+  EXPECT_EQ(e.occurrences[1].term.directionStatus, DirectionStatus::Unknown);
+  EXPECT_EQ(e.occurrences[2].term.directionStatus, DirectionStatus::Declared);
+  EXPECT_EQ(e.occurrences[2].blackbox, BlackBoxKind::User);
+}
+
+TEST(UnknownCells, InstanceEntriesCarryTheBlackBoxKind) {
+  json j = {
+    {"design_ref", {{"db_id", 1}, {"library_id", 2}, {"design_id", 3}}},
+    {"has_primitives", false}, {"has_instances", false},
+    {"has_terms", true}, {"has_nets", false}, {"blackbox", "unknown"},
+  };
+  EXPECT_EQ(j.get<InstanceResponseJson>().blackbox, BlackBoxKind::Unknown);
+  j.erase("blackbox");
+  EXPECT_EQ(j.get<InstanceResponseJson>().blackbox, BlackBoxKind::None);
+}

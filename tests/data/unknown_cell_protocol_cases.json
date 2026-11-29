@@ -1,0 +1,460 @@
+{
+  "comment": [
+    "Unknown cells and pin directions inferred from the netlist, the same from",
+    "both backends: run by python/tests/test_unknown_cells.py against",
+    "protocol.py and by tests/provider/LocalSNLProviderProtocolTest.cpp",
+    "against LocalSNLProvider. Same format as source_protocol_cases.json: the",
+    "runners load `design.verilog` from `source_root` with naja's Verilog",
+    "loader, unknown designs allowed (`allow_unknown_designs`), so the cells",
+    "unknown_cells/design.v doesn't define become auto black boxes whose pins",
+    "naja leaves Undefined. The inference (src/DirectionInference.h) gives",
+    "them a direction, sent with \"direction_status\": \"inferred\", or none,",
+    "sent as inout with \"unknown\"; instance entries carry \"blackbox\":",
+    "\"unknown\" or \"user\". \"$absent\": the key must not be there."
+  ],
+  "source_root": "unknown_cells",
+  "design": {
+    "verilog": "design.v",
+    "top": "top",
+    "allow_unknown_designs": true
+  },
+  "cases": [
+    {
+      "name": "a cell no file defines is an unknown cell; its pins take the directions inferred from the netlist",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "u0"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "unknown",
+            "terms": [
+              {
+                "name": "A",
+                "direction": 0,
+                "direction_status": "inferred"
+              },
+              {
+                "name": "X",
+                "direction": 1,
+                "direction_status": "inferred"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a chain of unknown cells resolves from the known pins inward",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "f0"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "unknown",
+            "terms": [
+              {
+                "name": "D",
+                "direction": 0,
+                "direction_status": "inferred"
+              },
+              {
+                "name": "CK",
+                "direction": 0,
+                "direction_status": "inferred"
+              },
+              {
+                "name": "Q",
+                "direction": 1,
+                "direction_status": "inferred"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an output inferred from a lone pin read by an output port",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "g0"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "unknown",
+            "terms": [
+              {
+                "name": "A",
+                "direction": 0,
+                "direction_status": "inferred"
+              },
+              {
+                "name": "B",
+                "direction": 0,
+                "direction_status": "inferred"
+              },
+              {
+                "name": "Y",
+                "direction": 1,
+                "direction_status": "inferred"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "instances that disagree leave the pin unknown, sent as inout",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "m0"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "unknown",
+            "terms": [
+              {
+                "name": "P",
+                "direction": 2,
+                "direction_status": "unknown"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "inside a module, its own ports drive and read its nets",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "s0",
+          "u_in"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "unknown",
+            "terms": [
+              {
+                "name": "A",
+                "direction": 0,
+                "direction_status": "inferred"
+              },
+              {
+                "name": "X",
+                "direction": 1,
+                "direction_status": "inferred"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a user black box keeps its declared directions",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "bb"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "user",
+            "terms": [
+              {
+                "name": "a",
+                "direction": 0,
+                "direction_status": "$absent"
+              },
+              {
+                "name": "y",
+                "direction": 1,
+                "direction_status": "$absent"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a module with contents is no black box",
+      "request": {
+        "request": "resolve_instance",
+        "path": [
+          "s0"
+        ]
+      },
+      "expect": [
+        {
+          "response": "instance_resolved",
+          "found": true,
+          "instance": {
+            "blackbox": "$absent",
+            "terms": [
+              {
+                "name": "i",
+                "direction": 0,
+                "direction_status": "$absent"
+              },
+              {
+                "name": "o",
+                "direction": 1,
+                "direction_status": "$absent"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "instance entries say which kind of black box",
+      "request": {
+        "request": "load_instances",
+        "design_ref": "$design:top",
+        "gui_id": 1
+      },
+      "expect": [
+        {
+          "response": "instances_response",
+          "gui_id": 1,
+          "children": [
+            {
+              "name": "u0",
+              "blackbox": "unknown"
+            },
+            {
+              "name": "u1",
+              "blackbox": "unknown"
+            },
+            {
+              "name": "f0",
+              "blackbox": "unknown"
+            },
+            {
+              "name": "g0",
+              "blackbox": "unknown"
+            },
+            {
+              "name": "g1",
+              "blackbox": "unknown"
+            },
+            {
+              "name": "bb",
+              "blackbox": "user"
+            },
+            {
+              "name": "s0",
+              "blackbox": "$absent"
+            },
+            {
+              "name": "m0",
+              "blackbox": "unknown"
+            },
+            {
+              "name": "m1",
+              "blackbox": "unknown"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an unknown cell's properties",
+      "request": {
+        "request": "get_properties",
+        "kind": "instance",
+        "path": [
+          "u0"
+        ]
+      },
+      "expect": [
+        {
+          "response": "properties_response",
+          "properties": [
+            {
+              "name": "Name",
+              "value": "u0"
+            },
+            {
+              "name": "ID",
+              "value": "0"
+            },
+            {
+              "name": "Model",
+              "value": "UBUF"
+            },
+            {
+              "name": "Type",
+              "value": "Unknown cell"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a user black box's properties",
+      "request": {
+        "request": "get_properties",
+        "kind": "instance",
+        "path": [
+          "bb"
+        ]
+      },
+      "expect": [
+        {
+          "response": "properties_response",
+          "properties": [
+            {
+              "name": "Name",
+              "value": "bb"
+            },
+            {
+              "name": "ID",
+              "value": "5"
+            },
+            {
+              "name": "Model",
+              "value": "UBB"
+            },
+            {
+              "name": "Type",
+              "value": "Black box"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an inferred pin's direction property says so",
+      "request": {
+        "request": "get_properties",
+        "kind": "term",
+        "path": [
+          "u0"
+        ],
+        "terminal": "X"
+      },
+      "expect": [
+        {
+          "response": "properties_response",
+          "properties": [
+            {
+              "name": "Name",
+              "value": "X"
+            },
+            {
+              "name": "Direction",
+              "value": "Output (inferred)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an unknown pin's direction property says so",
+      "request": {
+        "request": "get_properties",
+        "kind": "term",
+        "path": [
+          "m0"
+        ],
+        "terminal": "P"
+      },
+      "expect": [
+        {
+          "response": "properties_response",
+          "properties": [
+            {
+              "name": "Name",
+              "value": "P"
+            },
+            {
+              "name": "Direction",
+              "value": "Unknown"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "equipotential occurrences carry the inferred direction and the cell kind",
+      "request": {
+        "request": "load_equipotential",
+        "path": [],
+        "term_id": 0
+      },
+      "expect": [
+        {
+          "response": "equipotential_response",
+          "terms": [
+            {
+              "name": "a",
+              "direction": 0,
+              "direction_status": "$absent"
+            }
+          ],
+          "occurrences": [
+            {
+              "path": [
+                [
+                  "u0",
+                  0,
+                  "UBUF"
+                ]
+              ],
+              "name": "A",
+              "direction": 0,
+              "direction_status": "inferred",
+              "blackbox": "unknown"
+            },
+            {
+              "path": [
+                [
+                  "m0",
+                  7,
+                  "UMYST"
+                ]
+              ],
+              "name": "P",
+              "direction": 2,
+              "direction_status": "unknown",
+              "blackbox": "unknown"
+            }
+          ]
+        }
+      ],
+      "unordered": [
+        "occurrences"
+      ]
+    }
+  ]
+}

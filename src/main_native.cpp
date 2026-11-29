@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
   // CLI usage: naja-schematic-standalone [<design>...] [--liberty <path>]... [--diagnosis <path>]
   //                                     [--style <path>] [--ui-scale S] [--theme classic|light|dark]
   //                                     [--source-root <dir>]... [--source-map FROM=TO]...
-  //                                     [--yosys-src] [--top <name>]
+  //                                     [--yosys-src] [--allow-unknown-designs] [--top <name>]
   //                                     [--instance-label name|model|both]
   //                                     [--sink-rows N] [--max-sinks N]
   //                                     [--group-by model|hierarchy|role|pin] [--no-convergence-outline]
@@ -55,6 +55,9 @@ int main(int argc, char* argv[]) {
   // on nets, instances and pins; see StyleStore.h), kept in --export too;
   // --yosys-src (.v only) decodes Yosys (* src *) attributes into source
   // origins, so Show Sources leads from a gate back to its RTL;
+  // --allow-unknown-designs (.v and .sv) loads an instance of a cell no file
+  // defines as an unknown cell (pin directions inferred from the netlist,
+  // see DirectionInference.h) instead of failing the load;
   // --source-map FROM=TO (repeatable) rewrites source paths recorded on
   // another machine (e.g. a synthesis server's) to start with TO instead;
   // --source-root adds a directory relative source file references (Show
@@ -81,6 +84,7 @@ int main(int argc, char* argv[]) {
   std::optional<ThemeId> themeArg;  // --theme
   std::vector<std::string> libertyPaths;
   bool yosysSrc = false;
+  bool allowUnknown = false;  // --allow-unknown-designs
   HeadlessExportOptions exportOptions;
   bool exporting = false;
   std::string recordScript;  // --record: a scripted video (DemoRecorder)
@@ -160,6 +164,8 @@ int main(int argc, char* argv[]) {
       top = argv[++i];
     } else if (arg == "--yosys-src") {
       yosysSrc = true;
+    } else if (arg == "--allow-unknown-designs" || arg == "--allow_unknown_designs") {
+      allowUnknown = true;
     } else if (arg == "--source-map" && i + 1 < argc) {
       const std::string map = argv[++i];
       const auto eq = map.find('=');
@@ -199,14 +205,18 @@ int main(int argc, char* argv[]) {
   std::string loadTitle;
   if (!designPath.empty()) {
     std::string ext = extension(designPath);
+    if (ext != "v" && ext != "sv" && allowUnknown) {
+      std::cerr << "--allow-unknown-designs is only supported for .v and .sv designs\n";
+      return 1;
+    }
     if (ext == "sv") {
       if (yosysSrc) {
         std::cerr << "--yosys-src is only supported for .v designs\n";
         return 1;
       }
       loadTitle = "Loading SystemVerilog";
-      loadDesign = [designPath, top, libertyPaths](LocalSNLProvider& p) {
-        return p.loadSystemVerilog({designPath}, top, libertyPaths);
+      loadDesign = [designPath, top, libertyPaths, allowUnknown](LocalSNLProvider& p) {
+        return p.loadSystemVerilog({designPath}, top, libertyPaths, allowUnknown);
       };
     } else if (isVHDL(designPath)) {
       if (yosysSrc) {
@@ -219,8 +229,8 @@ int main(int argc, char* argv[]) {
       };
     } else if (ext == "v") {
       loadTitle = "Loading Verilog";
-      loadDesign = [designPath, libertyPaths, yosysSrc](LocalSNLProvider& p) {
-        return p.loadVerilog({designPath}, libertyPaths, yosysSrc);
+      loadDesign = [designPath, libertyPaths, yosysSrc, allowUnknown](LocalSNLProvider& p) {
+        return p.loadVerilog({designPath}, libertyPaths, yosysSrc, allowUnknown);
       };
     } else {
       loadTitle = "Loading naja-if";  // assume an SNL directory

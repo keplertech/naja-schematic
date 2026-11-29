@@ -74,13 +74,15 @@ void createTerms(SNLDesign* d, const json& terms) {
 
 // Loads the spec'd gate-level Verilog (same as load_verilog_design() on the
 // Python side): from `root` as the current directory, so recorded paths
-// stay relative, Yosys src decoding on, into a DB of its own. Returns the
-// top and every model below it by name.
+// stay relative, Yosys src decoding on, unknown designs allowed when the
+// spec says "allow_unknown_designs", into a DB of its own. Returns the top
+// and every model below it by name.
 std::map<std::string, SNLDesign*> loadVerilogDesign(NLDB* db, const json& spec,
                                                     const std::filesystem::path& root) {
   auto* lib = NLLibrary::create(db, NLName("case_work"));
   SNLVRLConstructor ctor(lib);
   ctor.config_.yosysSourceAttributes_ = true;
+  ctor.config_.blackboxUnknownModules_ = spec.value("allow_unknown_designs", false);
   auto previous = std::filesystem::current_path();
   std::filesystem::current_path(root);
   ctor.construct(std::vector<std::filesystem::path>{spec["verilog"].get<std::string>()});
@@ -326,6 +328,14 @@ class CrossingAssignProtocol : public ::testing::Test {
 
 CaseSuite* CrossingAssignProtocol::suite_ = nullptr;
 
+class UnknownCellProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("unknown_cell_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* UnknownCellProtocol::suite_ = nullptr;
+
 } // namespace
 
 TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
@@ -348,6 +358,12 @@ TEST_F(CrossingProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 }
 
 TEST_F(CrossingAssignProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// Unknown cells, and pin directions inferred from the netlist:
+// unknown_cell_protocol_cases.json.
+TEST_F(UnknownCellProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
 }
 

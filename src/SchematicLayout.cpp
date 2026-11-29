@@ -32,6 +32,8 @@ void buildItems(const Equipotential* eq,
         item.termBit     = occ.term.bit;
         item.clock       = occ.term.clock;
         item.role        = occ.term.role;
+        item.directionStatus = occ.term.directionStatus;
+        item.blackbox    = occ.blackbox;
         if (occ.term.net) item.netName = displayNetLabel(*occ.term.net, occ.term.netId);
         item.pathIds     = occ.pathIds;
         item.hasInstances = occ.has_instances;
@@ -1345,6 +1347,7 @@ std::string fanoutRoleGroup(const Item& r) {
     if (role == "clock" || (role.empty() && r.clock))       return "clock";
     if (role == "async_reset" || role == "sync_reset")     return "reset";
     if (role == "async_set" || role == "sync_set")         return "set";
+    if (role == "async_load")                              return "load";
     if (role == "enable" || role == "memory_write_enable") return "enable";
     if (role == "scan_input" || role == "scan_enable")     return "scan";
     if (role == "memory_read_address" || role == "memory_write_address") return "address";

@@ -210,7 +210,7 @@ void setupProvider(AppState& state) {
         parent->createInstanceNode(
           instance.name, instance.model_name, instance.child_id, instance.design_ref,
           instance.has_terms, instance.has_primitives, instance.has_instances, instance.has_nets,
-          instance.has_sources);
+          instance.has_sources, instance.blackbox);
       }
     } else if (resp == "terms_response") {
       TermsResponseJson data = j.get<TermsResponseJson>();

@@ -87,13 +87,15 @@ def build_design(spec):
 def load_verilog_design(spec, root):
     """Load the spec'd gate-level Verilog (`spec["verilog"]`, relative to
     `root`, which is the current directory while loading so recorded paths
-    stay relative) into a DB of its own, Yosys src decoding on; returns
-    {design name: design} for the top and every model below it."""
+    stay relative) into a DB of its own, Yosys src decoding on, unknown
+    designs allowed when `spec["allow_unknown_designs"]`; returns {design
+    name: design} for the top and every model below it."""
     db = naja.NLDB.create(naja.NLUniverse.get())
     previous = os.getcwd()
     os.chdir(root)
     try:
-        db.loadGateLevelVerilog([spec["verilog"]], yosys_source_attributes=True)
+        db.loadGateLevelVerilog([spec["verilog"]], yosys_source_attributes=True,
+                                blackbox_unknown_modules=spec.get("allow_unknown_designs", False))
     finally:
         os.chdir(previous)
     top = next(d for lib in db.getLibraries() for d in lib.getSNLDesigns()

@@ -208,7 +208,8 @@ class NetlistTreeNode {
       bool hasPrimitives,
       bool hasInstances,
       bool hasNets,
-      bool hasSources = false);
+      bool hasSources = false,
+      BlackBoxKind blackbox = BlackBoxKind::None);
     void createChildren();
     bool hasChildren() const { return children_ != nullptr; }
     virtual NetlistTreeInstanceNode* getInstanceNode() const;
@@ -350,7 +351,11 @@ class NetlistTreeInstanceNode : public NetlistTreeNode {
     virtual bool isInstanceNode() const override { return true; }
     const std::string& getName() const { return name_; }
     const std::string& getModelName() const { return modelName_; }
+    // An unknown cell (a cell nothing loaded defines) says so in its tooltip.
+    BlackBoxKind getBlackbox() const { return blackbox_; }
+    void setBlackbox(BlackBoxKind kind) { blackbox_ = kind; }
   private:
+    BlackBoxKind blackbox_      {BlackBoxKind::None};
     bool        isRoot_         {false};
     std::string name_           {};
     std::string modelName_      {};

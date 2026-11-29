@@ -694,8 +694,11 @@ def add_design_arguments(parser):
                              "an importable module name, whose load(db) is called on the "
                              "design's NLDB before the design is loaded (like najaeda's "
                              "primitives.xilinx)")
-    parser.add_argument("--allow_unknown_designs", action="store_true",
-                        help="Allow unknown designs when loading the design.")
+    parser.add_argument("--allow-unknown-designs", "--allow_unknown_designs",
+                        dest="allow_unknown_designs", action="store_true",
+                        help="Load an instance of a module nothing defines as an unknown cell "
+                             "(pin directions inferred from the netlist) instead of failing "
+                             "(--verilog and SystemVerilog)")
     parser.add_argument("--liberty", nargs="*",
                         help="Liberty files defining the primitive cells, loaded before the "
                              "design (any kind), whose instances of them bind to them")

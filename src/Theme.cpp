@@ -23,6 +23,7 @@ SchematicPalette darkSchematic() {
     p.frameTint     = IM_COL32(120, 140, 210, 0);
     p.frameLine     = IM_COL32(125, 140, 190, 220);
     p.frameLabel    = IM_COL32(185, 195, 228, 235);
+    p.unknownHatch  = IM_COL32(200, 204, 212, 80);
     p.wire          = IM_COL32(140, 145, 152, 255);
     p.convergence   = IM_COL32(235, 235, 235, 255);
     p.title         = IM_COL32(235, 235, 240, 255);

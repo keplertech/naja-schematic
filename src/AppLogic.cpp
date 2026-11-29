@@ -322,6 +322,8 @@ bool appFrame(AppState& state) {
   static char vrlFilesBuf[8192]   = {};
   static char vrlLibertyBuf[4096] = {};
   static bool vrlYosysSrc         = false;
+  static bool vrlAllowUnknown     = false;
+  static bool svAllowUnknown      = false;
   static char svFilesBuf[8192]    = {};
   static char svTopBuf[256]       = {};
   static bool vhdlDialogOpen      = false;
@@ -453,6 +455,16 @@ bool appFrame(AppState& state) {
     if (right <= ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - st.WindowPadding.x) ImGui::SameLine();
   };
 
+  // The Open dialogs' opt-in for cells nothing defines (LocalSNLProvider's
+  // allowUnknownDesigns); `id` keeps each dialog's checkbox apart.
+  auto allowUnknownCheckbox = [](const char* id, bool& value) {
+    ImGui::Checkbox((std::string("Allow unknown cells") + id).c_str(), &value);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Load an instance of a cell no file defines as an unknown\n"
+                        "cell instead of failing: its pin directions are only\n"
+                        "inferred from the netlist, and traces stop at it");
+  };
+
   // Helper: split a text buffer into non-empty trimmed lines
   auto splitLines = [](const char* buf) {
     std::vector<std::string> out;
@@ -530,12 +542,13 @@ bool appFrame(AppState& state) {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("For a Yosys-synthesized netlist: Show Sources then also\n"
                         "lists the RTL each gate came from");
+    allowUnknownCheckbox("##vrl", vrlAllowUnknown);
     ImGui::Spacing();
     if (ImGui::Button("Open", ImVec2(buttonWidth(),0)) && vrlFilesBuf[0]) {
       startDesignLoad(state, "Loading Verilog",
                       [files = splitLines(vrlFilesBuf), liberty = splitLines(vrlLibertyBuf),
-                       yosysSrc = vrlYosysSrc](LocalSNLProvider& p) {
-                        return p.loadVerilog(files, liberty, yosysSrc);
+                       yosysSrc = vrlYosysSrc, allowUnknown = vrlAllowUnknown](LocalSNLProvider& p) {
+                        return p.loadVerilog(files, liberty, yosysSrc, allowUnknown);
                       });
       ImGui::CloseCurrentPopup();
     }
@@ -565,10 +578,13 @@ bool appFrame(AppState& state) {
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##svtop", svTopBuf, sizeof(svTopBuf));
     ImGui::Spacing();
+    allowUnknownCheckbox("##sv", svAllowUnknown);
+    ImGui::Spacing();
     if (ImGui::Button("Open", ImVec2(buttonWidth(),0)) && svFilesBuf[0]) {
       startDesignLoad(state, "Loading SystemVerilog",
-                      [files = splitLines(svFilesBuf), top = std::string(svTopBuf)](LocalSNLProvider& p) {
-                        return p.loadSystemVerilog(files, top);
+                      [files = splitLines(svFilesBuf), top = std::string(svTopBuf),
+                       allowUnknown = svAllowUnknown](LocalSNLProvider& p) {
+                        return p.loadSystemVerilog(files, top, {}, allowUnknown);
                       });
       ImGui::CloseCurrentPopup();
     }

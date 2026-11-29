@@ -108,9 +108,14 @@ Core modules), a color theme (`--theme classic|light|dark`, default
 relative source file references in (`--source-root <dir>`, repeatable; see
 "Source references" under Wire protocol), path prefixes to rewrite for
 files recorded on another machine (`--source-map FROM=TO`, repeatable),
-and `--yosys-src` (`.v` only:
+`--yosys-src` (`.v` only:
 decode Yosys `(* src *)` attributes into source origins; also a checkbox in
-File > Open Verilog...) — any order, all optional:
+File > Open Verilog...), and `--allow-unknown-designs` (`.v`/`.sv`, also
+spelled `--allow_unknown_designs`: load an instance of a cell nothing
+defines as an unknown cell instead of failing -- see "Unknown cells" under
+Wire protocol; off by default, also a checkbox in File > Open Verilog/
+SystemVerilog...; a failed load without it logs how to use it) — any
+order, all optional:
 
 ```bash
 ../naja-schematic-build/native-debug/naja-schematic-standalone [path/to/netlist] [--liberty path/to/cells.lib]... [--diagnosis path/to/diagnosis.json] [--source-root dir]... [--source-map FROM=TO]... [--yosys-src]
@@ -253,7 +258,8 @@ primitives built in Python, like kepler-formal's `py_tech_files`. Allowed with e
 instances of its cells bind to them (as natively).
 `--top` applies to SystemVerilog and VHDL, `--define`/`-D` only to
 SystemVerilog, and `--yosys-src` only to `--verilog`.
-`--allow_unknown_designs` maps to the loaders' `blackbox_unknown_modules`.
+`--allow-unknown-designs` (or `--allow_unknown_designs`) maps to the
+loaders' `blackbox_unknown_modules` (see "Unknown cells" under Wire protocol).
 
 Note the flag shapes are *not* symmetric with the native CLI above: the
 server takes `--verilog <path>` (singular) + `--liberty <path>...` (one flag,
@@ -486,6 +492,32 @@ for a label already ending in `[bit]`) and `<net #id>` (`displayNetName()`)
 -- distinct from an instance's `<#id>`. Display only, never parsed: terms
 and nets are addressed by id. A gate symbol's bus pin draws only its range
 (`[1:0]`); the full name is in its tooltip.
+
+**Unknown cells.** With unknown designs allowed (off by default in both
+hosts), naja loads an instance of a module nothing defines as an *auto
+black box*: its pins exist, their directions are `Undefined` (except one
+tied to a constant, which naja sets to Input). Both backends then infer a
+direction per cell term from the netlist -- `DirectionInference`
+(`src/DirectionInference.h`, which states the rules) and
+`infer_unknown_directions()` in `protocol.py`, computed the first time
+such a pin is sent and dropped on every `load_root` -- never from a name.
+On the wire, `"direction"` is always the *effective* side, so layout and
+older viewers need nothing new: naja's own, else the inferred one with a
+sparse `"direction_status": "inferred"`, else Inout (right side) with
+`"unknown"` (`wireDirection()`/`wire_direction()`; a bus term: its bits'
+when they agree). A trace's partial net drops readers by that effective
+direction too. Instance entries (tree children, equipotential occurrences,
+`instance_resolved`'s `instance`) carry a sparse `"blackbox"`: `"unknown"`
+for an auto black box, `"user"` for a module the design declares with no
+contents (`withBlackbox()`/`with_blackbox()`, through naja's
+`isAutoBlackBox()`/`isUserBlackBox()`, bound in najaeda 0.8.4).
+Properties' Type says "Unknown cell"/"Black box", a pin's Direction e.g.
+"Output (inferred)" or "Unknown". The viewer hatches an unknown cell's box
+(`drawUnknownHatch()`, `SchematicPalette::unknownHatch`), puts a `?` after
+an unknown-direction pin's name, and says so in the box, pin and tree
+tooltips (`DirectionStatus`, `BlackBoxKind` in `Types.h`). Shared cases:
+`tests/data/unknown_cell_protocol_cases.json` (on
+`tests/data/unknown_cells/design.v`).
 
 The C++ viewer follows the same rule internally: an instance's identity is
 an `InstancePath` (`std::vector<InstanceRef>`, `Types.h`), each segment an
@@ -945,12 +977,12 @@ deduplicated, nothing for an unlabeled or faint wire;
 `export_png()` take them as keywords too (`protocol.EXPORT_DECORATIONS`);
 CLIs: `--title`, `--caption`, `--legend`, `--hide-ui-glyphs`.
 `group_by: "role"` groups sinks by the receiving pin's naja role
-(`fanoutRoleGroup()`: "clock", "reset", "set", "enable", "scan",
+(`fanoutRoleGroup()`: "clock", "reset", "set", "load", "enable", "scan",
 "address", else "data"), read from the sparse `"role"` on term and
 occurrence entries: naja's `SNLDesignModeling::getTermRole()` in snake
 case (`"clock"`, `"async_reset"`, `"enable"`, `"memory_write_enable"`,
-...), sent for every role but DataOutput and Other (unset); `"data_input"`
-groups as "data",
+`"async_load"`, ...), sent for every role but DataOutput and Other
+(unset); `"data_input"` and `"async_load_data"` group as "data",
 from the `SNLInstTerm` on occurrences (parameter-driven roles) --
 `termRoleName()`/`setTermRole()` in `LocalSNLProvider.cpp`,
 `term_role()`/`with_clock()` in `protocol.py`, kept in step (shared
@@ -1276,6 +1308,10 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   following new lines while scrolled to the bottom. The tab reads
   "Log (n)" for errors since it was last shown, and comes forward when a
   design load fails (`AppState::focusLogTab`).
+- **`DirectionInference`** (native) — directions for the pins naja left
+  `Undefined` (unknown cells), inferred from connectivity; see "Unknown
+  cells" under Wire protocol. Mirrored by `infer_unknown_directions()` in
+  `protocol.py`.
 - **`DesignLoader`** (native) — runs one `LocalSNLProvider` load on a
   worker thread so the window keeps drawing: `startDesignLoad()` in
   `AppLogic.cpp` (File > Open and a design given on the command line; the
