@@ -184,6 +184,14 @@ def is_anonymous_constant_net(net):
             and not isinstance(net, naja.SNLBusNet)
             and (net.isConstant0() or net.isConstant1()))
 
+def is_port_net(net):
+    # Every bit on a term of its design: a port's net, which the selection
+    # panel lists as the port rather than again as a net. A bus with only
+    # some bits on ports isn't one (its other bits are internal). Mirrors
+    # isPortNet() in LocalSNLProvider.cpp.
+    bits = net.getBits() if isinstance(net, naja.SNLBusNet) else [net]
+    return all(any(True for _ in bit.getBitTerms()) for bit in bits)
+
 def has_nets(design):
     # No hasNets() convenience binding (unlike hasTerms()/hasNonPrimitiveInstances());
     # short-circuit on the first visible net rather than materializing the whole list.
@@ -739,6 +747,8 @@ def _handle_design_request(u, request):
         if is_anonymous_constant_net(net):
             continue
         entry = {"name": net.getName(), "net_id": net.getID()}
+        if is_port_net(net):
+            entry["port"] = True
         if isinstance(net, naja.SNLBusNet):
             entry["msb"] = net.getMSB()
             entry["lsb"] = net.getLSB()

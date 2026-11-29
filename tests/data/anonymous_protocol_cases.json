@@ -47,6 +47,13 @@
        {"name": "", "child_id": 1, "model_name": "LEAF"},
        {"name": "u_leaf", "child_id": 2, "model_name": "LEAF"}]}]},
 
+    {"name": "a net on a port of its design says so, an internal one doesn't",
+     "request": {"request": "load_nets", "design_ref": "$design:mid", "gui_id": 6},
+     "expect": [{"response": "nets_response", "gui_id": 6, "children": [
+       {"name": "i", "port": true},
+       {"name": "o", "port": true},
+       {"name": "w", "port": "$absent"}]}]},
+
     {"name": "resolve the first anonymous sibling by id_path",
      "request": {"request": "resolve_instance", "id_path": [0]},
      "expect": [{"response": "instance_resolved", "found": true, "path": [""], "id_path": [0],

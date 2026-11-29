@@ -1,6 +1,7 @@
 #include "NetlistTree.h"
 
 #include <algorithm>
+#include <cctype>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -331,7 +332,6 @@ void NetlistTree::advanceReveal() {
       panelView_ = RevealView{};
       if (leaf != row) panelView_.forceOpen.insert(row->guiID_);
       panelView_.scrollTo = leaf->guiID_;
-      panelFocus_ = revealLeaf_->kind;
     }
   }
   for (auto* n : toOpen) treeView_.forceOpen.insert(n->guiID_);
@@ -413,52 +413,140 @@ void NetlistTree::renderSelectionPanel() {
       ImGui::TextDisabled("(%s)", inst->getModelName().c_str());
     }
   }
-  // The top's terms are its ports, an instance's its pins. A fixed tab ID,
-  // so the tab stays selected as the label changes.
-  const char* termsTab = inst->isRoot() ? "Ports###Terms" : "Pins###Terms";
-  if (ImGui::BeginTabBar("##SelectionTabs")) {
-    for (auto kind : {RevealLeaf::Kind::Term, RevealLeaf::Kind::Net}) {
-      ImGuiTabItemFlags flags = panelFocus_ == kind ? ImGuiTabItemFlags_SetSelected : 0;
-      if (ImGui::BeginTabItem(kind == RevealLeaf::Kind::Term ? termsTab : "Nets", nullptr, flags)) {
-        ImGui::BeginChild("##Rows", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
-        pushRowColors();
-        renderPanelRows(inst, kind);
-        ImGui::PopStyleColor(2);
-        ImGui::EndChild();
-        ImGui::EndTabItem();
-      }
+  renderPanelFilters();
+  ImGui::BeginChild("##Rows", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
+  pushRowColors();
+  renderPanelRows(inst);
+  ImGui::PopStyleColor(2);
+  ImGui::EndChild();
+}
+
+bool NetlistTree::nameMatches(const std::string& name, const std::string& pattern) {
+  if (pattern.empty()) return true;
+  auto lower = [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); };
+  if (pattern.find_first_of("*?") == std::string::npos) {
+    auto it = std::search(name.begin(), name.end(), pattern.begin(), pattern.end(),
+                          [&](char a, char b) { return lower(a) == lower(b); });
+    return it != name.end();
+  }
+  // Glob over the whole name: the classic greedy match, backtracking to
+  // the last '*'.
+  size_t n = 0, p = 0, star = std::string::npos, mark = 0;
+  while (n < name.size()) {
+    if (p < pattern.size() && (pattern[p] == '?' || lower(pattern[p]) == lower(name[n]))) {
+      ++n; ++p;
+    } else if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      mark = n;
+    } else if (star != std::string::npos) {
+      p = star + 1;
+      n = ++mark;
+    } else {
+      return false;
     }
-    panelFocus_.reset();
-    ImGui::EndTabBar();
+  }
+  while (p < pattern.size() && pattern[p] == '*') ++p;
+  return p == pattern.size();
+}
+
+void NetlistTree::renderPanelFilters() {
+  const ImGuiStyle& style = ImGui::GetStyle();
+  char buffer[256];
+  const size_t n = std::min(panelFilter.size(), sizeof(buffer) - 1);
+  panelFilter.copy(buffer, n);
+  buffer[n] = '\0';
+  ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 8.f,
+                                   ImGui::GetContentRegionAvail().x));
+  if (ImGui::InputTextWithHint("##SignalFilter", "Filter by name (* and ? wildcards)", buffer,
+                               sizeof(buffer)))
+    panelFilter = buffer;
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Shows the signals whose name contains this text, case-insensitive;\n"
+                      "with * or ?, the names the whole pattern matches (\"*_q\", \"d?\")");
+  struct Toggle { const char* label; bool* shown; const char* tip; };
+  const Toggle toggles[] = {
+    {NetlistTreeTermNode::directionGlyph(Direction::Input), &panelShowInputs, "Inputs"},
+    {NetlistTreeTermNode::directionGlyph(Direction::Output), &panelShowOutputs, "Outputs"},
+    {NetlistTreeTermNode::directionGlyph(Direction::Inout), &panelShowInouts, "Inouts"},
+    {"Internal", &panelShowInternal, "Internal nets: the nets on no port"},
+  };
+  bool first = true;
+  for (const auto& t : toggles) {
+    // A label is a glyph and a word: "<- Inputs".
+    std::string label = t.label;
+    if (t.shown != &panelShowInternal) label += std::string(" ") + t.tip;
+    label += std::string("##") + t.tip;
+    const float width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x +
+                        ImGui::CalcTextSize(label.c_str(), nullptr, true).x;
+    if (!first) {
+      // On this line while it fits, else wrapped.
+      ImGui::SameLine();
+      if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+    }
+    first = false;
+    ImGui::Checkbox(label.c_str(), t.shown);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.tip);
   }
 }
 
-void NetlistTree::renderPanelRows(NetlistTreeNode* instance, RevealLeaf::Kind kind) {
-  const bool isTerm = kind == RevealLeaf::Kind::Term;
-  const auto type = isTerm ? NetlistTreeGroupNode::Type::Terms : NetlistTreeGroupNode::Type::Nets;
+void NetlistTree::renderPanelRows(NetlistTreeNode* instance) {
   instance->expand();  // an instance node's groups are created locally
-  NetlistTreeNode* group = nullptr;
+  NetlistTreeNode* terms = nullptr;
+  NetlistTreeNode* nets = nullptr;
   for (auto* child : *instance->children_) {
     auto* g = dynamic_cast<NetlistTreeGroupNode*>(child);
-    if (g && g->getType() == type) { group = g; break; }
+    if (!g) continue;
+    if (g->getType() == NetlistTreeGroupNode::Type::Terms) terms = g;
+    if (g->getType() == NetlistTreeGroupNode::Type::Nets) nets = g;
   }
-  if (!group) {
-    ImGui::TextDisabled(!isTerm ? "No nets." : instance->isRoot() ? "No ports." : "No pins.");
-    return;
-  }
-  if (!group->children_) {
+  bool loading = false;
+  for (auto* group : {terms, nets}) {
+    if (!group || group->children_) continue;
     if (!group->hasRequestedChildren_) {
       group->hasRequestedChildren_ = true;
       group->sendLoadRequest();
     }
+    loading = true;
+  }
+  // The row a leaf reveal ended on (a bus bit: its bus), drawn whatever
+  // the filters say.
+  NetlistTreeNode* revealed = highlightedNode();
+  if (revealed && revealed->isBusBit()) revealed = revealed->getParent();
+  auto matches = [](const NetlistTreeNode* row) {
+    const std::string name = row->isBitNet() || row->isBusNet() ? row->getNetBaseName()
+                                                                : row->getTermBaseName();
+    return nameMatches(name.empty() ? row->getLabel() : name, panelFilter);
+  };
+  std::vector<NetlistTreeNode*> rows;
+  size_t total = 0;
+  if (terms && terms->children_) {
+    for (auto* row : *terms->children_) {
+      ++total;
+      bool shown = false;
+      if (auto* term = dynamic_cast<NetlistTreeTermNode*>(row)) {
+        switch (term->getDirection()) {
+          case Direction::Input:  shown = panelShowInputs; break;
+          case Direction::Output: shown = panelShowOutputs; break;
+          case Direction::Inout:  shown = panelShowInouts; break;
+        }
+      }
+      if ((shown && matches(row)) || row == revealed) rows.push_back(row);
+    }
+  }
+  if (nets && nets->children_) {
+    for (auto* row : *nets->children_) {
+      auto* net = dynamic_cast<NetlistTreeNetNode*>(row);
+      if (net && net->isPort() && row != revealed) continue;  // listed as its port
+      ++total;
+      if ((panelShowInternal && matches(row)) || row == revealed) rows.push_back(row);
+    }
+  }
+  if (!rows.empty()) renderRows(rows, panelView_);
+  if (loading) {
     ImGui::TextDisabled("Loading...");
-    return;
+  } else if (rows.empty()) {
+    ImGui::TextDisabled(total == 0 ? "No signals." : "No signal matches the filters.");
   }
-  if (group->children_->empty()) {
-    ImGui::TextDisabled(!isTerm ? "No nets." : instance->isRoot() ? "No ports." : "No pins.");
-    return;
-  }
-  renderRows(*group->children_, panelView_);
 }
 
 void NetlistTreeNode::render(NetlistTree::RevealView& view) {
@@ -486,7 +574,10 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
   const float rowX = window->DC.CursorPos.x;
   const float maxX = window->DC.CursorMaxPos.x;
   window->DC.CursorMaxPos.x = rowX;
-  auto isOpen = ImGui::TreeNodeEx((void*)(intptr_t)guiID_, flags, "%s", getLabel().c_str());
+  const char* glyph = rowGlyph();
+  auto isOpen = glyph ? ImGui::TreeNodeEx((void*)(intptr_t)guiID_, flags, "%s %s", glyph,
+                                          getLabel().c_str())
+                      : ImGui::TreeNodeEx((void*)(intptr_t)guiID_, flags, "%s", getLabel().c_str());
   if (getColor() != 0) {
     ImGui::PopStyleColor();
   }
@@ -823,6 +914,15 @@ std::string NetlistTreeTermNode::getLabel() const {
   return name;
 }
 
+const char* NetlistTreeTermNode::directionGlyph(Direction direction) {
+  switch (direction) {
+    case Direction::Input:  return "\xe2\x86\x90";  // U+2190
+    case Direction::Output: return "\xe2\x86\x92";  // U+2192
+    case Direction::Inout:  return "\xe2\x86\x94";  // U+2194
+  }
+  return "";
+}
+
 ImU32 NetlistTreeTermNode::getColor() const {
   switch (direction_) {
     case Direction::Input:
@@ -852,9 +952,10 @@ NetlistTreeNetNode::NetlistTreeNetNode(
   std::optional<int> msb,
   std::optional<int> lsb,
   bool hasSources,
-  std::optional<unsigned> netID):
+  std::optional<unsigned> netID,
+  bool isPort):
   NetlistTreeNode(parent), name_(name), msb_(msb), lsb_(lsb), hasSources_(hasSources),
-  netID_(netID) {
+  netID_(netID), isPort_(isPort) {
   if (not msb_.has_value() or not lsb_.has_value()) { //scalar
     children_ = new Children();
   }
@@ -949,9 +1050,10 @@ void NetlistTreeNode::createNetNode(
   std::optional<int> msb,
   std::optional<int> lsb,
   bool hasSources,
-  std::optional<unsigned> netID) {
+  std::optional<unsigned> netID,
+  bool isPort) {
   //this should be a group node of type Nets
-  children_->push_back(new NetlistTreeNetNode(this, name, msb, lsb, hasSources, netID));
+  children_->push_back(new NetlistTreeNetNode(this, name, msb, lsb, hasSources, netID, isPort));
 }
 
 void NetlistTreeNode::createInstanceNode(

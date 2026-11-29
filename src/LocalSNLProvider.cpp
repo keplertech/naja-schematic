@@ -225,6 +225,20 @@ static bool isAnonymousConstantNet(const SNLNet* n) {
          not dynamic_cast<const SNLBusNet*>(n);
 }
 
+// A net every bit of which is on a term of its design: a port's net, which
+// the selection panel lists as the port rather than again as a net. A bus
+// with only some bits on ports isn't one (its other bits are internal).
+// Mirrors protocol.py's is_port_net().
+static bool isPortNet(const SNLNet* n) {
+  if (auto* bus = dynamic_cast<const SNLBusNet*>(n)) {
+    for (auto* bit : bus->getBits())
+      if (bit->getBitTerms().empty()) return false;
+    return true;
+  }
+  auto* bit = dynamic_cast<const SNLBitNet*>(n);
+  return bit && !bit->getBitTerms().empty();
+}
+
 static bool hasVisibleNets(const SNLDesign* d) {
   for (auto* net : d->getNets()) {
     if (!isAnonymousConstantNet(net)) return true;
@@ -924,9 +938,11 @@ std::string LocalSNLProvider::buildNetsResponse(
           {"msb",  static_cast<int>(bn->getMSB())},
           {"lsb",  static_cast<int>(bn->getLSB())}
         };
+        if (isPortNet(bn)) n["port"] = true;
         children.push_back(std::move(withSources(n, busHasSources(bn))));
       } else if (auto* bit = dynamic_cast<SNLBitNet*>(net)) {
         json n = {{"name", bit->getName().getString()}, {"net_id", bit->getID()}};
+        if (isPortNet(bit)) n["port"] = true;
         children.push_back(std::move(withSources(n, hasSources(bit))));
       }
     }

@@ -241,7 +241,7 @@ void setupProvider(AppState& state) {
       }
       parent->createChildren();
       for (auto& net : data.children) {
-        parent->createNetNode(net.name, net.msb, net.lsb, net.has_sources, net.net_id);
+        parent->createNetNode(net.name, net.msb, net.lsb, net.has_sources, net.net_id, net.port);
       }
     } else if (resp == "equipotential_response") {
       // A trace_id (echoed from a tree "Show Equipotential" or a host's
