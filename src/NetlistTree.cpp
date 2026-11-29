@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -451,42 +452,60 @@ bool NetlistTree::nameMatches(const std::string& name, const std::string& patter
 
 void NetlistTree::renderPanelFilters() {
   const ImGuiStyle& style = ImGui::GetStyle();
+  // The "Show" dropdown, as the tree's: what's checked, "All" or "None".
+  struct Kind { const char* name; bool* shown; const char* glyph; const char* tip; };
+  const Kind kinds[] = {
+    {"Inputs", &panelShowInputs, NetlistTreeTermNode::directionGlyph(Direction::Input),
+     "Input pins (the top's input ports)"},
+    {"Outputs", &panelShowOutputs, NetlistTreeTermNode::directionGlyph(Direction::Output),
+     "Output pins (the top's output ports)"},
+    {"Inouts", &panelShowInouts, NetlistTreeTermNode::directionGlyph(Direction::Inout),
+     "Inout pins (the top's inout ports)"},
+    {"Internal", &panelShowInternal, nullptr,
+     "Internal nets: the nets on no port (a port's net is its port)"},
+  };
+  std::string preview;
+  size_t checked = 0;
+  for (const auto& k : kinds)
+    if (*k.shown) {
+      preview += (preview.empty() ? "" : ", ") + std::string(k.name);
+      ++checked;
+    }
+  if (checked == std::size(kinds)) preview = "All";
+  else if (checked == 0) preview = "None";
+  const float comboWidth = ImGui::CalcTextSize(preview.c_str()).x + ImGui::GetFrameHeight() +
+                           2.f * style.FramePadding.x;
+
+  // The name filter takes the rest of the line.
   char buffer[256];
   const size_t n = std::min(panelFilter.size(), sizeof(buffer) - 1);
   panelFilter.copy(buffer, n);
   buffer[n] = '\0';
-  ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 8.f,
-                                   ImGui::GetContentRegionAvail().x));
-  if (ImGui::InputTextWithHint("##SignalFilter", "Filter by name (* and ? wildcards)", buffer,
+  ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 6.f,
+                                   ImGui::GetContentRegionAvail().x - comboWidth -
+                                       style.ItemSpacing.x));
+  if (ImGui::InputTextWithHint("##SignalFilter", "Filter (* ? wildcards)", buffer,
                                sizeof(buffer)))
     panelFilter = buffer;
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("Shows the signals whose name contains this text, case-insensitive;\n"
                       "with * or ?, the names the whole pattern matches (\"*_q\", \"d?\")");
-  struct Toggle { const char* label; bool* shown; const char* tip; };
-  const Toggle toggles[] = {
-    {NetlistTreeTermNode::directionGlyph(Direction::Input), &panelShowInputs, "Inputs"},
-    {NetlistTreeTermNode::directionGlyph(Direction::Output), &panelShowOutputs, "Outputs"},
-    {NetlistTreeTermNode::directionGlyph(Direction::Inout), &panelShowInouts, "Inouts"},
-    {"Internal", &panelShowInternal, "Internal nets: the nets on no port"},
-  };
-  bool first = true;
-  for (const auto& t : toggles) {
-    // A label is a glyph and a word: "<- Inputs".
-    std::string label = t.label;
-    if (t.shown != &panelShowInternal) label += std::string(" ") + t.tip;
-    label += std::string("##") + t.tip;
-    const float width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x +
-                        ImGui::CalcTextSize(label.c_str(), nullptr, true).x;
-    if (!first) {
-      // On this line while it fits, else wrapped.
-      ImGui::SameLine();
-      if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(comboWidth);
+  if (ImGui::BeginCombo("##SignalShow", preview.c_str())) {
+    // The menu stays open, to set several together.
+    ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+    for (const auto& k : kinds) {
+      const std::string label = k.glyph ? std::string(k.glyph) + " " + k.name : k.name;
+      ImGui::MenuItem(label.c_str(), nullptr, k.shown);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", k.tip);
     }
-    first = false;
-    ImGui::Checkbox(label.c_str(), t.shown);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.tip);
+    ImGui::PopItemFlag();
+    ImGui::EndCombo();
   }
+  if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##SignalShow"))
+    ImGui::SetTooltip("Which signals the list shows");
 }
 
 void NetlistTree::renderPanelRows(NetlistTreeNode* instance) {

@@ -1226,8 +1226,8 @@ so it isn't listed twice. Rows are the tree's own term/net nodes, drawn
 by the same `NetlistTreeNode::render()`, so their menus, badges and
 colors are the tree's. Above them, a name filter (`panelFilter`,
 `nameMatches()`: a case-insensitive substring, or a glob with `*`/`?`)
-and Inputs/Outputs/Inouts/Internal checkboxes (`panelShow*`, static so a
-reload keeps them). The tree and the panel each keep their own reveal
+and a Show dropdown like the tree's, checking Inputs/Outputs/Inouts/
+Internal (`panelShow*`, static so a reload keeps them). The tree and the panel each keep their own reveal
 state (`RevealView`: rows to open, row to scroll to); the row a leaf
 reveal (review Go To) ends on is drawn in the panel whatever the filters,
 a port's net included. Tests: `SelectionPanel` and `PanelFilter` in

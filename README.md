@@ -317,8 +317,8 @@ are one list: its pins (the top's ports), each with an arrow for its
 direction (`←` input, `→` output, `↔` inout: the side of a box it's
 drawn on), then its internal nets, the nets on no port. A filter box
 above it keeps the names containing what you type (`*` and `?` for a
-pattern over the whole name, `*_q`), and checkboxes show or hide inputs,
-outputs, inouts and internal nets. In the design tree, or in this list,
+pattern over the whole name, `*_q`), and the **Show** dropdown next to
+it checks which of inputs, outputs, inouts and internal nets are listed. In the design tree, or in this list,
 right-click a row (an instance, a pin or a net) for its menu. The
 **Show** dropdown at the tree's top right checks what the tree lists under
 each instance: by default only instances and primitives; check **Pins**

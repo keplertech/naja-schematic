@@ -159,7 +159,8 @@ class NetlistTree {
     };
     RevealView              treeView_;
     RevealView              panelView_;
-    // The selection panel's filter row (pattern, direction checkboxes).
+    // The selection panel's filter row: the name pattern and a "Show"
+    // dropdown checking Inputs, Outputs, Inouts and Internal.
     static void renderPanelFilters();
     // The selection panel's rows for `instance`: its pins, then its
     // internal nets, filtered.
