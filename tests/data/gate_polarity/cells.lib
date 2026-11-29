@@ -1,0 +1,39 @@
+/* Gates with inverted inputs, written in the form they are drawn in. */
+library(polarity_cells) {
+  cell(G0) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(Y) { direction : output; function : "!(!A*B)"; }
+  }
+  cell(G1) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(Y) { direction : output; function : "!(A+!B)"; }
+  }
+  cell(G2) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(Y) { direction : output; function : "!(!A*!B)"; }
+  }
+  cell(G3) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(Y) { direction : output; function : "A*B"; }
+  }
+  cell(G4) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(C) { direction : input; }
+    pin(Y) { direction : output; function : "A'*B*!C"; }
+  }
+  cell(G5) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(C) { direction : input; }
+    pin(Y) { direction : output; function : "(A*B)+C"; }
+  }
+  cell(G6) {
+    pin(A) { direction : input; }
+    pin(Y) { direction : output; function : "!A"; }
+  }
+}
