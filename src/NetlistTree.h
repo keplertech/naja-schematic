@@ -379,6 +379,9 @@ class NetlistTreeGroupNode : public NetlistTreeNode {
     NetlistTreeGroupNode(NetlistTreeNode* parent, Type type);
 
     Type getType() const { return type_; }
+    // Drawn without a row of its own: its children (the sub-instances)
+    // are drawn straight under the instance, after its other groups.
+    bool isInline() const { return type_ == Type::Instances; }
     virtual std::string getLabel() const override;
     virtual void sendLoadRequest() const override;
     virtual bool isLeaf() const override {

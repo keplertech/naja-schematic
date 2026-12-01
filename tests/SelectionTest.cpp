@@ -436,10 +436,8 @@ TEST_F(TreeReveal, ContextMenuClickDoesNotSelectTheRowUnderIt) {
 
   SelectionStore::clear();
   frame();
-  click(at(0, 4.f), ImGuiMouseButton_Left);   // open "top"
-  // Its groups: Terms, Primitives, Instances. Open Instances (on its arrow,
-  // one indent in): that loads it.
-  click(at(3, ImGui::GetStyle().IndentSpacing + 5.f), ImGuiMouseButton_Left);
+  click(at(0, 4.f), ImGuiMouseButton_Left);   // open "top": loads its instances
+  // Its rows: Ports, Primitives, then the instances, with no group row.
   auto load = take("load_instances");
   ASSERT_EQ(load.size(), 1u);
   answer(load[0]["gui_id"].get<unsigned>(),
@@ -448,9 +446,9 @@ TEST_F(TreeReveal, ContextMenuClickDoesNotSelectTheRowUnderIt) {
   SelectionStore::clear();
   provider.sent.clear();
 
-  click(at(4, 60.f), ImGuiMouseButton_Right);  // u0's context menu
+  click(at(3, 60.f), ImGuiMouseButton_Right);  // u0's context menu
   // Its first entry ("Show in Schematic") lies over the next row, u1's.
-  click(ImVec2(at(4, 60.f).x + 30.f, at(5, 0.f).y), ImGuiMouseButton_Left);
+  click(ImVec2(at(3, 60.f).x + 30.f, at(4, 0.f).y), ImGuiMouseButton_Left);
 
   auto resolve = take("resolve_instance");
   ASSERT_EQ(resolve.size(), 1u);
@@ -821,25 +819,59 @@ TEST_F(TreeReveal, HiddenPinsAndNetsAreNotDrawnInTheTree) {
   ASSERT_FALSE(netTree.isRevealPending());
   NetlistTreeNode* u1 = netTree.findInstance(InstancePath{{1, "u1"}});
   ASSERT_NE(u1, nullptr);
-  // top, Ports, Nets, Instances, u1.
-  EXPECT_EQ(netTree.rowsDrawnForTesting(), 5u);
+  // top, Ports, Nets, u1: no Instances row.
+  EXPECT_EQ(netTree.rowsDrawnForTesting(), 4u);
   EXPECT_FALSE(u1->isLeaf());
 
   NetlistTree::showTermsInTree = false;
   frame();
-  EXPECT_EQ(netTree.rowsDrawnForTesting(), 4u);  // no Ports
+  EXPECT_EQ(netTree.rowsDrawnForTesting(), 3u);  // no Ports
   EXPECT_FALSE(u1->isLeaf());
   NetlistTree::showNetsInTree = false;
   frame();
-  EXPECT_EQ(netTree.rowsDrawnForTesting(), 3u);  // top, Instances, u1
+  EXPECT_EQ(netTree.rowsDrawnForTesting(), 2u);  // top, u1
   EXPECT_TRUE(u1->isLeaf());                     // nothing left under it
   EXPECT_FALSE(netTree.getRoot()->isLeaf());
 
   // Shown again: as before.
   NetlistTree::showTermsInTree = NetlistTree::showNetsInTree = true;
   frame();
-  EXPECT_EQ(netTree.rowsDrawnForTesting(), 5u);
+  EXPECT_EQ(netTree.rowsDrawnForTesting(), 4u);
 
+  SelectionStore::clear();
+  ImGui::DestroyContext();
+}
+
+// An instance's sub-instances are drawn straight under it, after its
+// groups, with no "Instances" row between: opening it loads them, and a
+// level of the hierarchy is one indent deeper.
+TEST_F(TreeReveal, SubInstancesAreDrawnUnderTheirParent) {
+  ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(800.f, 600.f);
+  io.DeltaTime   = 1.f / 60.f;
+  io.IniFilename = nullptr;
+  unsigned char* px; int w, h;
+  io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+  auto frame = [&] {
+    ImGui::NewFrame();
+    ImGui::Begin("Tree");
+    tree.render();
+    ImGui::End();
+    ImGui::Render();
+  };
+  SelectionStore::clear();
+  tree.reveal(InstancePath{{11, "u1"}});
+  tree.advanceReveal();
+  answer(take("load_instances")[0]["gui_id"], {{"u1", 11, true}, {"u2", 12, false}});
+  answer(take("load_primitives")[0]["gui_id"], {{"r", 13, false}});
+  tree.advanceReveal();
+  frame();
+  frame();
+  // top, Primitives (closed), u1, u2.
+  EXPECT_EQ(tree.rowsDrawnForTesting(), 4u);
+  // The reveal ends on u1 without opening it: nothing under it is loaded.
+  EXPECT_TRUE(take("load_instances").empty());
   SelectionStore::clear();
   ImGui::DestroyContext();
 }
@@ -905,9 +937,9 @@ TEST_F(TreeReveal, HiddenPrimitivesLeaveTheModuleHierarchy) {
   ASSERT_NE(tree.findInstance(InstancePath{{11, "u1"}, {20, "g"}}), nullptr);
   frame();
   frame();
-  // top, its Instances, u1, where the reveal stopped (not opened: g is
-  // hidden); no Primitives group, so no r.
-  EXPECT_EQ(tree.rowsDrawnForTesting(), 3u);
+  // top and u1, where the reveal stopped (not opened: g is hidden); no
+  // Primitives group, so no r.
+  EXPECT_EQ(tree.rowsDrawnForTesting(), 2u);
 
   // A module holding only primitives: a leaf in the tree.
   NetlistTreeNode* u1 = tree.findInstance(InstancePath{{11, "u1"}});
