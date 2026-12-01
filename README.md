@@ -74,8 +74,9 @@ your own tool).
 - **Design tree**, loaded lazily so large netlists open fast: instances,
   ports, nets and bus bits. The panel below it lists the selected
   instance's pins and nets (the top's ports and nets when nothing is
-  selected). By default the tree shows the hierarchy alone (instances and
-  primitives); its **Show** menu (top right) adds each instance's pins
+  selected). By default the tree shows the hierarchy alone: under each
+  instance, a Primitives group and then its sub-instances, one indent
+  deeper per level; its **Show** menu (top right) adds each instance's pins
   and nets to it, or takes the primitives out to leave the module
   hierarchy alone.
 - **Show Sources**: where an instance, pin or net is declared and, for

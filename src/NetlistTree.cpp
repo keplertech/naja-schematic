@@ -268,7 +268,9 @@ void NetlistTree::advanceReveal() {
       return;
     }
     if (!treeStop) {
-      if (showsInTree(*via)) {
+      if (via->isInline()) {
+        toOpen.push_back(node);
+      } else if (showsInTree(*via)) {
         toOpen.push_back(node);
         toOpen.push_back(via);
       } else {
@@ -728,18 +730,35 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
   rowWidth_ = window->DC.CursorMaxPos.x - rowX;
   window->DC.CursorMaxPos.x = std::max(maxX, window->DC.CursorMaxPos.x);
   if (isOpen and not isLeaf()) {
-    if (children_ != nullptr) {
-      if (isInstanceNode() && !(NetlistTree::showTermsInTree && NetlistTree::showNetsInTree &&
-                                NetlistTree::showPrimitivesInTree)) {
-        Children shown;
-        for (auto* child : *children_) {
-          auto* g = dynamic_cast<NetlistTreeGroupNode*>(child);
-          if (!g || NetlistTree::showsInTree(*g)) shown.push_back(child);
+    if (children_ != nullptr && isInstanceNode()) {
+      // The groups the Show menu keeps, then the sub-instances themselves:
+      // the Instances group has no row of its own, so each level of the
+      // hierarchy is one indent deeper, not two.
+      Children shown;
+      bool loading = false;
+      for (auto* child : *children_) {
+        auto* g = dynamic_cast<NetlistTreeGroupNode*>(child);
+        if (g && g->isInline()) {
+          if (g->children_) {
+            shown.insert(shown.end(), g->children_->begin(), g->children_->end());
+          } else {
+            loading = true;
+            if (!g->hasRequestedChildren_) {
+              g->hasRequestedChildren_ = true;
+              g->sendLoadRequest();
+            }
+          }
+        } else if (!g || NetlistTree::showsInTree(*g)) {
+          shown.push_back(child);
         }
-        NetlistTree::renderRows(shown, view);
-      } else {
-        NetlistTree::renderRows(*children_, view);
       }
+      NetlistTree::renderRows(shown, view);
+      if (loading) {
+        ImGui::TreeNodeEx("Loading...", ImGuiTreeNodeFlags_Leaf);
+        ImGui::TreePop();
+      }
+    } else if (children_ != nullptr) {
+      NetlistTree::renderRows(*children_, view);
     } else {
       auto flags = ImGuiTreeNodeFlags_Leaf;
       ImGui::TreeNodeEx("Loading...", flags);
