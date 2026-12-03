@@ -4,6 +4,10 @@
 // mode, e.g. the naja_schematic Jupyter widget), otherwise through
 // WebSocketProvider, at Module.najaWsUrl if set (the naja-schematic server's
 // own page sets it) or ws://localhost:8081/ws.
+//
+// Built with NAJA_SCHEMATIC_WASM_NAJA, naja is linked in instead and there's
+// no host at all: LocalSNLProvider answers in the page, on the design the
+// page names in Module.najaDesign (see loadPageDesign()).
 #ifdef __EMSCRIPTEN__
 
 #include <cstdlib>
@@ -23,6 +27,10 @@
 #include "JsBridgeProvider.h"
 #include "WebSocketProvider.h"
 #include "Console.h"
+#ifdef NAJA_SCHEMATIC_WASM_NAJA
+#include <nlohmann/json.hpp>
+#include "LocalSNLProvider.h"
+#endif
 
 static AppState g_state;
 
@@ -45,6 +53,64 @@ EM_JS(char*, naja_ws_url, (), {
   const url = Module['najaWsUrl'];
   return url ? stringToNewUTF8(url) : 0;
 });
+
+#ifdef NAJA_SCHEMATIC_WASM_NAJA
+// Caller frees; nullptr when the page set no Module.najaDesign.
+EM_JS(char*, naja_page_design, (), {
+  const design = Module['najaDesign'];
+  return design ? stringToNewUTF8(JSON.stringify(design)) : 0;
+});
+
+static std::vector<std::string> stringList(const nlohmann::json& j, const char* key) {
+  std::vector<std::string> out;
+  if (j.contains(key)) {
+    const auto& v = j[key];
+    if (v.is_string()) out.push_back(v.get<std::string>());
+    else for (const auto& e : v) out.push_back(e.get<std::string>());
+  }
+  return out;
+}
+
+// The design the page names, its files already in the module's file system
+// (see wasm_files_pre.js): {"verilog": path, "systemverilog": [paths],
+// "vhdl": [paths], "liberty": [paths], "top": name, "allow_unknown_designs":
+// bool}, one design kind, as the native command line takes them. Loaded
+// before the first frame: a page has nothing to show until it's there, and
+// the browser has no thread to load it on.
+static void loadPageDesign(LocalSNLProvider& provider) {
+  char* text = naja_page_design();
+  if (!text) {
+    Console::Log("No design: the page sets none (Module.najaDesign)");
+    return;
+  }
+  nlohmann::json design;
+  try {
+    design = nlohmann::json::parse(text);
+  } catch (const std::exception& e) {
+    Console::Error(std::string("Module.najaDesign: ") + e.what());
+  }
+  free(text);
+  if (!design.is_object()) return;
+  try {
+    const auto liberty = stringList(design, "liberty");
+    const std::string top = design.value("top", "");
+    const bool allowUnknown = design.value("allow_unknown_designs", false);
+    const auto verilog = stringList(design, "verilog");
+    const auto sv = stringList(design, "systemverilog");
+    const auto vhdl = stringList(design, "vhdl");
+    if (!verilog.empty())
+      provider.loadVerilog(verilog, liberty, design.value("yosys_src", false), allowUnknown);
+    else if (!sv.empty())
+      provider.loadSystemVerilog(sv, top, liberty, allowUnknown);
+    else if (!vhdl.empty())
+      provider.loadVHDL(vhdl, top, liberty);
+    else
+      Console::Error("Module.najaDesign names no verilog, systemverilog or vhdl files");
+  } catch (const std::exception& e) {
+    Console::Error(std::string("Module.najaDesign: ") + e.what());
+  }
+}
+#endif
 
 static std::string webSocketUrl() {
   std::string url = "ws://localhost:8081/ws";
@@ -116,12 +182,18 @@ int main() {
   ImGui_ImplOpenGL3_Init("#version 300 es");
 
   g_state.guiData  = new GUIData();
+#ifdef NAJA_SCHEMATIC_WASM_NAJA
+  auto* local = new LocalSNLProvider();
+  loadPageDesign(*local);
+  g_state.provider = local;
+#else
   // Wrapped so replies for a design the host has since replaced are dropped
   // and requests carry the design generation they were made for.
   if (JsBridgeProvider::available())
     g_state.provider = new GenerationProvider(new JsBridgeProvider());
   else
     g_state.provider = new GenerationProvider(new WebSocketProvider(webSocketUrl()));
+#endif
 
   g_state.showTopOnLoad = true;
   try {

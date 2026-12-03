@@ -1,5 +1,4 @@
 #pragma once
-#ifndef __EMSCRIPTEN__
 
 #include "INetlistProvider.h"
 #include "NajaProgress.h"
@@ -14,7 +13,8 @@ namespace naja::NL {
   class NLDB;
 }
 
-// INetlistProvider for standalone desktop mode.
+// INetlistProvider answering in-process: the native app, and the browser
+// build that links naja (NAJA_SCHEMATIC_WASM_NAJA).
 // Backs the tree with naja SNL objects loaded directly in-process.
 class LocalSNLProvider : public INetlistProvider {
   public:
@@ -159,5 +159,3 @@ class LocalSNLProvider : public INetlistProvider {
     std::string buildResolveInstanceResponse(const nlohmann::json& req) const;
     std::string buildTopViewResponse(const nlohmann::json& req) const;
 };
-
-#endif // __EMSCRIPTEN__

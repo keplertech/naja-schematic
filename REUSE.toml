@@ -167,6 +167,7 @@ path = [
   "src/main_native.cpp",
   "src/main_render.cpp",
   "src/main_wasm.cpp",
+  "src/wasm_files_pre.js",
   "tests/DiagnosisStoreTest.cpp",
   "tests/ConsoleTest.cpp",
   "tests/EquipotentialViewTest.cpp",

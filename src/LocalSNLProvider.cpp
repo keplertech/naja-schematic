@@ -1,5 +1,3 @@
-#ifndef __EMSCRIPTEN__
-
 #include "LocalSNLProvider.h"
 #include "Console.h"
 #include "DirectionInference.h"
@@ -46,7 +44,10 @@
 #include "VHDLConstructor.h"
 #include "SNLLibertyConstructor.h"
 // naja serialization
+// naja-if (Cap'n Proto) isn't part of naja's WebAssembly build.
+#ifndef __EMSCRIPTEN__
 #include "SNLCapnP.h"
+#endif
 #include "NajaVersion.h"
 
 using json = nlohmann::json;
@@ -681,6 +682,10 @@ bool LocalSNLProvider::runLoad(const std::string& what, const std::function<void
 
 bool LocalSNLProvider::loadSNL(const std::string& path) {
   Console::Log("LocalSNLProvider: loading SNL from " + path);
+#ifdef __EMSCRIPTEN__
+  Console::Error("Loading naja-if: not available in the browser");
+  return false;
+#else
   return runLoad("Loading naja-if", [&] {
     SNLCapnP::LoadingConfiguration config;
     config.progress = progress_;
@@ -691,6 +696,7 @@ bool LocalSNLProvider::loadSNL(const std::string& path) {
       findAndSetTop();
     Console::Log("LocalSNLProvider: SNL loaded");
   });
+#endif
 }
 
 void LocalSNLProvider::loadLiberty(const std::vector<std::string>& libertyFiles) {
@@ -1992,5 +1998,3 @@ std::string LocalSNLProvider::buildPropertiesResponse(const json& req) const {
     {"properties", properties}
   }.dump();
 }
-
-#endif // __EMSCRIPTEN__
