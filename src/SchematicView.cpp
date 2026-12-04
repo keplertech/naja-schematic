@@ -30,11 +30,13 @@ inline float clampf(float v, float lo, float hi) {
 // no label); above a cap it stops growing so heavy zoom-in doesn't blow up
 // glyphs into blurry blocks.
 //
-// Pin ticks and wires follow the same shrink-then-vanish policy instead of
-// being held at an artificial minimum pixel size forever: at extreme
-// zoom-out they fade out of existence just like their labels already do,
-// rather than persisting as a fixed-size clutter of ticks/lines under
-// illegible text.
+// Wires and pin ticks never vanish: they are the connectivity, and boxes
+// left floating with no wire between them read as a broken drawing. A wire
+// thinner than a pixel is held at a 1 px hairline whose ink fades with its
+// true width (kMinPlainWireInk at most), so a far-out view reads as a light
+// web under the boxes rather than a black mass; a tick just shrinks with
+// the zoom. Only the decorations on them (open-pin circles, bus slashes,
+// junction dots, labels) vanish when too small to read.
 // ---------------------------------------------------------------------------
 constexpr float kInstanceLabelBaseSize = SchematicLayout::kNameFontSize; // world-space "1x zoom" size
 constexpr float kPortLabelBaseSize     = 11.0f;
@@ -47,10 +49,12 @@ constexpr float kMaxLabelFontSize      = 30.0f;
 constexpr float kPortTickBaseLen  = SchematicLayout::kPinTick; // world-space "1x zoom" tick length
 constexpr float kMinPortTickLen   = 2.5f;
 constexpr float kWireBaseThickness = 2.0f; // world-space "1x zoom" wire thickness
-constexpr float kMinWireThickness  = 0.75f;
-// A highlighted wire (a trace's, a style's or a diagnosis' color) is the
-// point of the drawing: it never fades out, held at this width instead.
-constexpr float kMinHighlightedWirePx = 1.0f;
+// Below a pixel, a wire is drawn this wide (see above).
+constexpr float kMinWirePx = 1.0f;
+// The least a plain hairline keeps of its ink's alpha, however far out. A
+// highlighted wire (a trace's, a style's or a diagnosis' color) is the
+// point of the drawing: it keeps all of it.
+constexpr float kMinPlainWireInk = 0.35f;
 
 // Junction dot: a filled circle marks a real electrical branch
 // (one driver pin feeding more than one receiver) -- two wires that merely
@@ -141,14 +145,27 @@ float zoomedSizeOrHidden(float baseSize, float scale, float minPx) {
     return sz < minPx ? 0.0f : sz;
 }
 
-// A wire's width on screen: plain wires fade out with the labels, colored
-// ones are held at kMinHighlightedWirePx. A wire drawn faint (only hidden
-// traces show it) isn't highlighted.
-float wireThickness(float baseSize, float scale, ImU32 color, bool striped) {
+// How a wire is stroked on screen: never under kMinWirePx wide. A plain
+// wire thinner than that keeps only the share of its ink its true width
+// covers (down to kMinPlainWireInk); a highlighted one keeps it all. A wire
+// drawn faint (only hidden traces show it) isn't highlighted.
+struct WireStroke {
+    float thickness;
+    float ink;  // multiplies the alpha of the wire's colors
+};
+WireStroke wireStroke(float baseSize, float scale, ImU32 color, bool striped) {
+    const float px = baseSize * scale;
+    if (px >= kMinWirePx) return { px, 1.0f };
     const bool opaque = ((color >> IM_COL32_A_SHIFT) & 0xFF) == 0xFF;
     const bool highlighted = striped || (opaque && color != kPaperWireColor);
-    if (highlighted) return std::max(baseSize * scale, kMinHighlightedWirePx);
-    return zoomedSizeOrHidden(baseSize, scale, kMinWireThickness);
+    return { kMinWirePx, highlighted ? 1.0f : std::max(px / kMinWirePx, kMinPlainWireInk) };
+}
+
+// `c` with its alpha scaled by `ink`.
+ImU32 withInk(ImU32 c, float ink) {
+    if (ink >= 1.0f) return c;
+    const unsigned a = unsigned(((c >> IM_COL32_A_SHIFT) & 0xFF) * ink + 0.5f);
+    return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
 }
 
 // Picks black or white text (by relative luminance) so a label stays legible
@@ -361,8 +378,10 @@ static void drawPorts(SchematicPainter* dl, const InstanceShape& inst,
                       bool namesInside) {
     if (namesInside) drawBusBrackets(dl, inst, sv, canvasPos, canvasSize);
     for (const auto& p : inst.ports) {
-        float tickLen = zoomedSizeOrHidden(kPortTickBaseLen, sv.transform.scale, kMinPortTickLen);
-        if (tickLen <= 0.0f) continue; // too small to matter at this zoom -- same fade policy as labels
+        // A tick shrinks with the zoom but never vanishes: it joins the
+        // wire to the box. What's drawn on it needs room to read.
+        const float tickLen = kPortTickBaseLen * sv.transform.scale;
+        const bool  tickGlyphs = tickLen >= kMinPortTickLen;
 
         ImVec2 worldP  = sv.portWorldPos(inst, p);
         ImVec2 screenP = sv.worldToScreen(worldP, canvasPos, canvasSize);
@@ -389,14 +408,14 @@ static void drawPorts(SchematicPainter* dl, const InstanceShape& inst,
         // An open pin (net not in the view yet) ends in a hollow circle, a
         // loading one in a filled circle: "click here to see more" without
         // needing color for the resting state.
-        if (p.open && !sv.hideUiGlyphs) {
+        if (p.open && !sv.hideUiGlyphs && tickGlyphs) {
             float r = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
             ImVec2 c(tickEnd.x + (isLeft ? -r : r), tickEnd.y);
             dl->AddCircleFilled(c, r, pending ? portColor : pal().canvas);
             dl->AddCircle(c, r, portColor, 0, std::max(1.0f, tickThickness * 0.8f));
         }
         // Not connected: the schematic no-connect cross on the stub's end.
-        if (p.unconnected) {
+        if (p.unconnected && tickGlyphs) {
             float r = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
             ImVec2 c(tickEnd.x + (isLeft ? -r : r), tickEnd.y);
             dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), portColor, tickThickness);
@@ -404,7 +423,7 @@ static void drawPorts(SchematicPainter* dl, const InstanceShape& inst,
         }
         // A merged bus pin gets the classic diagonal bus slash across its
         // tick instead of a plain line, in addition to its "[hi:lo]" label.
-        if (p.isBus) {
+        if (p.isBus && tickGlyphs) {
             ImVec2 mid = ImVec2((screenP.x + tickEnd.x) * 0.5f, screenP.y);
             float slashLen = std::max(4.0f, tickLen * 0.6f);
             dl->AddLine(ImVec2(mid.x, mid.y + slashLen * 0.5f),
@@ -1338,15 +1357,14 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
     float srcSide = (srcPort->lx >= 0.0f) ? 1.0f : -1.0f;
     float dstSide = (dstPort->lx >= 0.0f) ? 1.0f : -1.0f;
 
-    // A plain wire too thin to matter at this zoom fades out, like labels
-    // and pin dots; a highlighted one stays (wireThickness()).
-    float thickness = wireThickness(net.width > 0.0f ? net.width : kWireBaseThickness,
-                                    transform.scale, net.color, false);
-    if (thickness <= 0.0f) return;
+    // Held at a hairline when thinner than a pixel (wireStroke()).
+    const WireStroke stroke = wireStroke(net.width > 0.0f ? net.width : kWireBaseThickness,
+                                         transform.scale, net.color, false);
+    float thickness = stroke.thickness;
     if (net.isBus) thickness *= 2.0f;
 
     const float stub = std::max(12.0f, 18.0f * transform.scale);
-    ImU32 col = pal().ink(net.color);
+    ImU32 col = withInk(pal().ink(net.color), stroke.ink);
 
     // Depart/arrive with a short stub so the wire leaves the box orthogonally.
     ImVec2 p0 = srcScreen;
@@ -1361,7 +1379,7 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
 
     // Draw segments individually to keep thickness consistent at joints.
     for (size_t i = 0; i + 1 < points.size(); ++i) {
-        dl->AddLine(points[i], points[i + 1], IM_COL32(0,0,0,80), thickness + 2.0f);
+        dl->AddLine(points[i], points[i + 1], withInk(IM_COL32(0,0,0,80), stroke.ink), thickness + 2.0f);
         dl->AddLine(points[i], points[i + 1], col, thickness);
     }
 
@@ -1415,10 +1433,12 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
 
 void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
                               const ImVec2& canvasPos, const ImVec2& canvasSize) const {
-    float thickness = wireThickness(route.width > 0.0f ? route.width : kWireBaseThickness,
-                                    transform.scale, route.color, route.stripeColors.size() >= 2);
-    if (thickness <= 0.0f) return;
+    // Held at a hairline when thinner than a pixel (wireStroke()).
+    const WireStroke stroke = wireStroke(route.width > 0.0f ? route.width : kWireBaseThickness,
+                                         transform.scale, route.color, route.stripeColors.size() >= 2);
+    float thickness = stroke.thickness;
     if (route.isBus) thickness *= 2.0f;
+    const ImU32 ink = withInk(pal().ink(route.color), stroke.ink);
     // The selected net: a halo in the selection color under its wires and
     // junction dots, so its own (trace, diagnosis) colors still show.
     if (route.selected) {
@@ -1446,11 +1466,11 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
     };
     // A point's color: the stripe of the horizontal axis (corner caps and
     // junction dots, where segments of both orientations meet).
-    auto colorAt = [&](ImVec2 w) { return striped ? stripeAt(w.x) : pal().ink(route.color); };
+    auto colorAt = [&](ImVec2 w) { return striped ? stripeAt(w.x) : ink; };
     for (const auto& seg : route.segments) {
         if (!striped && !dashed) {
             dl->AddLine(worldToScreen(seg.a, canvasPos, canvasSize),
-                        worldToScreen(seg.b, canvasPos, canvasSize), pal().ink(route.color), thickness);
+                        worldToScreen(seg.b, canvasPos, canvasSize), ink, thickness);
             continue;
         }
         const bool horiz = std::abs(seg.a.y - seg.b.y) < 0.5f;
@@ -1470,7 +1490,7 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
             }
             const float mid = 0.5f * (t + next);
             if (!inGap(mid))
-                dl->AddLine(at(t), at(next), striped ? stripeAt(mid) : pal().ink(route.color), thickness);
+                dl->AddLine(at(t), at(next), striped ? stripeAt(mid) : ink, thickness);
             t = next;
         }
     }

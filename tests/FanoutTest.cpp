@@ -451,10 +451,10 @@ TEST_F(FanoutView, DrawsASummaryAndExpandsItOnClick) {
 namespace {
 // Keeps the lines drawn; draws nothing else.
 struct LinePainter : SchematicPainter {
-  struct Line { ImVec2 a, b; ImU32 col; };
+  struct Line { ImVec2 a, b; ImU32 col; float thickness; };
   std::vector<Line> lines;
   std::vector<ImVec2> rects;  // filled rects' centers (a route's corner caps)
-  void AddLine(const ImVec2& a, const ImVec2& b, ImU32 col, float) override { lines.push_back({ a, b, col }); }
+  void AddLine(const ImVec2& a, const ImVec2& b, ImU32 col, float t) override { lines.push_back({ a, b, col, t }); }
   void AddPolyline(const ImVec2*, int, ImU32, float, ImDrawFlags) override {}
   void AddConvexPolyFilled(const ImVec2*, int, ImU32) override {}
   void AddConcavePolyFilled(const ImVec2*, int, ImU32) override {}
@@ -493,28 +493,46 @@ std::pair<float, float> span(const LinePainter::Line& l) {
 }
 } // namespace
 
-// Zoomed far out, a plain wire fades out with the labels, but a highlighted
-// one (a trace's color, or striped by two traces) stays, at least 1 px wide;
-// one drawn faint (only hidden traces show it) fades out like a plain one.
-TEST(WireZoom, HighlightedWiresNeverFadeOut) {
+// Zoomed far out, no wire vanishes (boxes left with nothing between them
+// read as a broken drawing): each is held at a 1 px hairline. A plain one
+// keeps the share of its ink its true width covers, never under 35%; a
+// highlighted one (a trace's color, or striped by two traces) keeps it all.
+TEST(WireZoom, WiresNeverVanish) {
+  auto alpha = [](ImU32 c) { return (c >> IM_COL32_A_SHIFT) & 0xFF; };
   SchematicView::NetRoute route;
   route.segments = { { ImVec2(0.f, 50.f), ImVec2(100.f, 50.f) } };
   const float farOut = 0.2f;  // a 2-unit wire: 0.4 px
-  EXPECT_EQ(drawn(route, farOut).lines.size(), 0u);
-  EXPECT_EQ(drawn(route, 1.0f).lines.size(), 1u);
+
+  const auto near = drawn(route, 1.0f);
+  ASSERT_EQ(near.lines.size(), 1u);
+  EXPECT_FLOAT_EQ(near.lines[0].thickness, 2.0f);
+  EXPECT_EQ(alpha(near.lines[0].col), 255u);
+
+  const auto plain = drawn(route, farOut);
+  ASSERT_EQ(plain.lines.size(), 1u);
+  EXPECT_FLOAT_EQ(plain.lines[0].thickness, 1.0f);
+  EXPECT_NEAR(float(alpha(plain.lines[0].col)), 0.4f * 255.f, 1.0f);
+  const auto veryFar = drawn(route, 0.01f);
+  ASSERT_EQ(veryFar.lines.size(), 1u);
+  EXPECT_NEAR(float(alpha(veryFar.lines[0].col)), 0.35f * 255.f, 1.0f);
 
   SchematicView::NetRoute traced = route;
   traced.color = IM_COL32(74, 168, 255, 255);
-  EXPECT_EQ(drawn(traced, farOut).lines.size(), 1u);
+  const auto t = drawn(traced, farOut);
+  ASSERT_EQ(t.lines.size(), 1u);
+  EXPECT_FLOAT_EQ(t.lines[0].thickness, 1.0f);
+  EXPECT_EQ(t.lines[0].col, traced.color);
 
   SchematicView::NetRoute striped = route;
   striped.color = IM_COL32(20, 20, 20, 255);
   striped.stripeColors = { IM_COL32(74, 168, 255, 255), IM_COL32(255, 160, 0, 255) };
-  EXPECT_FALSE(drawn(striped, farOut).lines.empty());
+  const auto st = drawn(striped, farOut);
+  ASSERT_FALSE(st.lines.empty());
+  EXPECT_EQ(alpha(st.lines[0].col), 255u);
 
   SchematicView::NetRoute faint = route;
   faint.color = IM_COL32(150, 150, 150, 55);
-  EXPECT_EQ(drawn(faint, farOut).lines.size(), 0u);
+  EXPECT_EQ(drawn(faint, farOut).lines.size(), 1u);
 }
 
 // Dashes are 6 on, 4 off, anchored to world coordinates (not to where a
