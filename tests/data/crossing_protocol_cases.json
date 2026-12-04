@@ -733,7 +733,14 @@
         "edges": []
        }
       }
-     ]
+     ],
+     "start": {
+      "path": [
+       2
+      ],
+      "term_id": 0,
+      "bit": null
+     }
     }
    ]
   },
@@ -872,6 +879,68 @@
           }
          }
         ]
+       }
+      }
+     ],
+     "start": {
+      "path": [
+       1,
+       0,
+       0
+      ],
+      "term_id": 0,
+      "bit": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "a trace from a box's pin that reaches nothing in it: only the drivers, and the pin echoed",
+   "request": {
+    "request": "trace_driver",
+    "path": [
+     3
+    ],
+    "term_id": 0,
+    "trace_id": 3
+   },
+   "expect": [
+    {
+     "response": "trace_driver_response",
+     "start": {
+      "path": [
+       3
+      ],
+      "term_id": 0,
+      "bit": null
+     },
+     "equipotentials": [
+      {
+       "occurrences": [
+        {
+         "path": [
+          [
+           "drv",
+           0,
+           "DRV"
+          ]
+         ],
+         "name": "Y"
+        }
+       ],
+       "graph": {
+        "nodes": [
+         {
+          "path": [],
+          "net": "n",
+          "bit": "$absent",
+          "occurrences": [
+           0
+          ],
+          "terms": []
+         }
+        ],
+        "edges": []
        }
       }
      ]

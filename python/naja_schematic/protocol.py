@@ -1020,6 +1020,10 @@ def _handle_trace_driver(u, request):
     # Echoed so the viewer knows which of its traces the nets are for.
     if "trace_id" in request:
         reply["trace_id"] = request["trace_id"]
+    # So is the pin traced from, as for load_equipotential: a box's pin
+    # isn't a leaf, so its net lists it nowhere, and the viewer adds it to
+    # the first net. Same as LocalSNLProvider.cpp.
+    reply["start"] = {"path": path_ids, "term_id": term_id, "bit": request.get("bit", None)}
     return [reply]
 
 

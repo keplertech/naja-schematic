@@ -992,6 +992,70 @@ TEST_F(OpenInstance, TheReplyHandlerWiresAnUnusedInputItWasAskedAbout) {
   delete gui.netlist_;
 }
 
+TEST_F(OpenInstance, ATraceFromABoxInputReachesTheBox) {
+  // Trace to Driver from u2.A: the cone's first net lists its driver, the
+  // top port t, and no pin in u2 -- a trace lists leaf pins only, the pin
+  // it entered through included, and u2.A isn't one (used inside u2 or not).
+  // The reply echoes the pin, and the handler adds it.
+  GUIData gui;
+  AppState state;
+  state.guiData  = &gui;
+  state.provider = &provider;
+  setupProvider(state);
+  EquipotentialView::showInstance(unusedInputsBox());
+  frame(3);
+  TraceStore::clear();
+  const int t = TraceStore::begin("u2/A");
+  auto reply = nlohmann::json::parse(R"({
+    "response": "trace_driver_response", "truncated": false,
+    "start": {"path": [2], "term_id": 20, "bit": null},
+    "equipotentials": [
+      {"terms": [{"name": "t", "child_id": 0, "direction": 0, "net": "t", "net_id": 0}],
+       "occurrences": [],
+       "graph": {"nodes": [{"path": [], "net": "t", "net_id": 0, "occurrences": [], "terms": [0]}],
+                 "edges": []}}]
+  })");
+  reply["trace_id"] = t;
+  provider.deliver(reply.dump());
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  const Equipotential& eq = *gui.equipotentials_[0];
+  ASSERT_EQ(eq.occurrences.size(), 1u);
+  EXPECT_EQ(eq.occurrences[0].path, kU2);
+  EXPECT_EQ(eq.occurrences[0].term.child_id, 20u);
+  ASSERT_TRUE(eq.graph.has_value());
+  EXPECT_EQ(eq.graph->nodes[0].occurrences, (std::vector<size_t>{0}));
+  // The box is on the trace: it's a gate the trace reached.
+  ASSERT_TRUE(eq.traceInstances.count(t));
+  EXPECT_TRUE(eq.traceInstances.at(t).count(kU2));
+  for (int i = 0; i < 3; ++i) {
+    unsigned char* px; int w, h;
+    ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    ImGui::NewFrame();
+    ImGui::Begin("Schematic");
+    EquipotentialView::renderSchematic(gui.equipotentials_);
+    ImGui::End();
+    ImGui::Render();
+  }
+  ASSERT_NE(pin(kU2, "A"), nullptr);
+  EXPECT_FALSE(pin(kU2, "A")->open);
+  const InstanceShape* u2 = shape(kU2);
+  ASSERT_NE(u2, nullptr);
+  bool toBox = false;
+  for (const auto& n : sv().nets) toBox = toBox || n.dstInstance == u2->id;
+  EXPECT_TRUE(toBox);
+  // An older host's reply, with no "start": the net as it came.
+  auto older = reply;
+  older.erase("start");
+  older["trace_id"] = TraceStore::begin("u2/A again");
+  gui.clearEquipotentials();
+  provider.deliver(older.dump());
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  EXPECT_TRUE(gui.equipotentials_[0]->occurrences.empty());
+  SelectionStore::setListener({});
+  gui.clearEquipotentials();
+  delete gui.netlist_;
+}
+
 TEST_F(OpenInstance, AnUnusedBusBitOfABoxIsWiredAsThatBit) {
   EquipotentialView::showInstance(unusedInputsBox());
   frame(3);
