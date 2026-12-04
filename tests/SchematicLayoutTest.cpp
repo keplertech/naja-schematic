@@ -767,6 +767,57 @@ TEST(RouteNets, AlignedPinsGetAStraightWire) {
   EXPECT_TRUE(r[0].junctions.empty());
 }
 
+// The cache routes only when an input changes, and gives what routeNets()
+// gives for the same inputs.
+TEST(RouteNets, TheCacheRoutesAgainOnlyWhenAnInputChanges) {
+  auto same = [](const std::vector<RoutedNet>& x, const std::vector<RoutedNet>& y) {
+    if (x.size() != y.size()) return false;
+    for (size_t i = 0; i < x.size(); ++i) {
+      if (x[i].segments.size() != y[i].segments.size() || x[i].junctions.size() != y[i].junctions.size() ||
+          x[i].home != y[i].home)
+        return false;
+      for (size_t k = 0; k < x[i].segments.size(); ++k)
+        if (x[i].segments[k].a.x != y[i].segments[k].a.x || x[i].segments[k].a.y != y[i].segments[k].a.y ||
+            x[i].segments[k].b.x != y[i].segments[k].b.x || x[i].segments[k].b.y != y[i].segments[k].b.y)
+          return false;
+    }
+    return true;
+  };
+  RouteNet a{{{40.f, 20.f}, true}, {{{100.f, 120.f}, false}}};
+  RouteNet b{{{40.f, 60.f}, true}, {{{100.f, 160.f}, false}}};
+  const std::vector<RouteRect> keepOut = {{50.f, 30.f, 70.f, 40.f}};
+  const std::vector<RouteRegion> regions = {{{-10.f, -10.f, 150.f, 210.f}, false}};
+  RouteCache cache;
+  EXPECT_TRUE(same(cache.route({a, b}, kTwoColumns, keepOut, regions), routeNets({a, b}, kTwoColumns, keepOut, regions)));
+  EXPECT_EQ(cache.routings(), 1u);
+  cache.route({a, b}, kTwoColumns, keepOut, regions);
+  EXPECT_EQ(cache.routings(), 1u);  // unchanged: reused
+
+  // Any input changing routes again: a pin, the obstacles, keep-out areas,
+  // the regions.
+  RouteNet moved = b;
+  moved.receivers[0].at.y = 150.f;
+  EXPECT_TRUE(same(cache.route({a, moved}, kTwoColumns, keepOut, regions),
+                   routeNets({a, moved}, kTwoColumns, keepOut, regions)));
+  EXPECT_EQ(cache.routings(), 2u);
+  std::vector<RouteRect> boxes = kTwoColumns;
+  boxes[1].y1 = 220.f;
+  cache.route({a, moved}, boxes, keepOut, regions);
+  EXPECT_EQ(cache.routings(), 3u);
+  cache.route({a, moved}, boxes, {}, regions);
+  EXPECT_EQ(cache.routings(), 4u);
+  cache.route({a, moved}, boxes, {}, {});
+  EXPECT_EQ(cache.routings(), 5u);
+  RouteNet confined = a;
+  confined.confined = true;
+  cache.route({confined, moved}, boxes, {}, {});
+  EXPECT_EQ(cache.routings(), 6u);
+
+  cache.clear();
+  cache.route({confined, moved}, boxes, {}, {});
+  EXPECT_EQ(cache.routings(), 7u);
+}
+
 TEST(RouteNets, AFanOutIsOneTrunkWithAJunctionAtEachBranch) {
   RouteNet net{{{40.f, 50.f}, true},
                {{{100.f, 10.f}, false}, {{100.f, 50.f}, false}, {{100.f, 90.f}, false}, {{100.f, 130.f}, false}}};
