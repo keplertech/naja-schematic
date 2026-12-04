@@ -1,7 +1,8 @@
 # Live demo
 
 A static site where the viewer, built with naja linked in, loads and
-explores a gate-level netlist entirely in the browser: no server, no host.
+explores a design entirely in the browser, a gate-level netlist or
+SystemVerilog RTL: no server, no host.
 `.github/workflows/pages.yml` builds it and publishes it to GitHub Pages
 from `main`.
 
@@ -22,8 +23,12 @@ from `main`.
 - `check_site.py SITE_DIR`: fails unless every design has its notice and
   loads in headless Chrome with its expected top, its start trace drawn
   and no console error.
-- `designs/`: the netlists and their cell library, gzip-compressed. naja
-  reads them as they are.
+- `designs/`: the gate-level netlist and its cell library, gzip-compressed
+  (naja reads them as they are), and `ibex/`, an RTL design: its sources
+  and headers at their paths in the upstream repository, and `ibex.f`, the
+  file list slang reads (`+define+SYNTHESIS`, include directories, the
+  sources), naming them where `demo.js` puts them in the viewer's file
+  system (`/demo/ibex/...`).
 
 To try it locally:
 
@@ -38,16 +43,24 @@ python3 -m http.server -d ../naja-schematic-build/site 8080
 
 ## The designs
 
-Both are open-source RISC-V cores, synthesized from their RTL to the
-SkyWater 130 nm high-density standard cells
-(`sky130_fd_sc_hd__tt_025C_1v80`, Apache-2.0), with an open-source
+Two open-source RISC-V cores.
+
+**tinyRocket** (`tinyrocket.v.gz`, top `RocketTile`, ~20,300 cells;
+BSD-3-Clause (Berkeley) and Apache-2.0 (SiFive)): a gate-level netlist,
+synthesized from its RTL to the SkyWater 130 nm high-density standard
+cells (`sky130_fd_sc_hd__tt_025C_1v80`, Apache-2.0) with an open-source
 synthesis flow: flattened logic within each module, the hierarchy kept,
 constants tied by `conb_1` cells. Memories are kept as modules with ports
 and no contents.
 
-| File | Top | Cells | RTL license |
-| --- | --- | --- | --- |
-| `tinyrocket.v.gz` | `RocketTile` | ~20,300 | BSD-3-Clause (Berkeley) and Apache-2.0 (SiFive) |
-| `black_parrot.v.gz` | `black_parrot` | ~146,600 | BSD-3-Clause (University of Washington) |
+**Ibex** (`ibex/`, top `ibex_top`): SystemVerilog RTL from
+[lowRISC/ibex](https://github.com/lowRISC/ibex) at `743aa1ac`, unchanged:
+the files `ibex_top` needs in its default configuration (the core, the
+`prim` library it uses, two stream cells) and the headers they include,
+with the project's `NOTICE`. Apache-2.0 (lowRISC contributors, ETH Zurich
+and University of Bologna, Microsoft), the two stream cells SHL-0.51 (ETH
+Zurich and University of Bologna). naja elaborates it in the page (slang),
+in about three seconds. To update it, copy the same files from a newer
+checkout and check `ibex.f` still names them all.
 
 `REUSE.toml` records each file's copyright holders and license.
