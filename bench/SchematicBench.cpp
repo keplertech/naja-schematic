@@ -6,7 +6,9 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "EquipotentialView.h"
@@ -96,7 +98,10 @@ struct Fixture {
         EquipotentialView::resetLayout();
         for (auto& n : makeSheet(gates)) view.state().guiData->addEquipotential(new Equipotential(std::move(n)));
     }
-    ~Fixture() { EquipotentialView::resetLayout(); }
+    ~Fixture() {
+        EquipotentialView::setCameraRect(std::nullopt);
+        EquipotentialView::resetLayout();
+    }
 
     // Every gate drawn: the work the benchmark is meant to measure is there.
     bool complete(unsigned gates) const {
@@ -132,6 +137,26 @@ void BM_RedrawSheet(benchmark::State& state) {
     state.SetItemsProcessed(int64_t(state.iterations()) * gates);
 }
 
+// A frame of the same sheet zoomed in on a sixth of its width and height
+// at its center: what a frame costs while reading part of a large sheet.
+void BM_RedrawZoomedIn(benchmark::State& state) {
+    const unsigned gates = unsigned(state.range(0));
+    Fixture f(gates);
+    f.view.settle(4);
+    ImVec2 lo, hi;
+    if (!f.complete(gates) || !EquipotentialView::schematicForTesting().computeWorldBounds(lo, hi)) {
+        state.SkipWithError("the sheet isn't all drawn");
+        return;
+    }
+    const ImVec2 c((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f);
+    const ImVec2 half((hi.x - lo.x) / 12.0f, (hi.y - lo.y) / 12.0f);
+    EquipotentialView::setCameraRect(std::make_pair(ImVec2(c.x - half.x, c.y - half.y),
+                                                    ImVec2(c.x + half.x, c.y + half.y)));
+    f.view.settle(2);
+    for (auto _ : state) f.view.settle(1);
+    state.SetItemsProcessed(int64_t(state.iterations()) * gates);
+}
+
 // File > Export Schematic as SVG on a sheet already shown.
 void BM_ExportSvg(benchmark::State& state) {
     const unsigned gates = unsigned(state.range(0));
@@ -153,6 +178,7 @@ void BM_ExportSvg(benchmark::State& state) {
 // (kMaxTopViewInstances); 1000: past it, where it should go next.
 BENCHMARK(BM_LayOutSheet)->Arg(250)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RedrawSheet)->Arg(250)->Arg(1000)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_RedrawZoomedIn)->Arg(250)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ExportSvg)->Arg(250)->Arg(1000)->Unit(benchmark::kMillisecond);
 
 BENCHMARK_MAIN();
