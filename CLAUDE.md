@@ -257,7 +257,9 @@ to set `Module.najaFiles`/`najaDesign` from its design list.
 unless every design loads with its expected top and no console error --
 add a design to both `demo.js` and its `EXPECTED_TOPS`. The designs in
 `demo/designs/` are gzip-compressed (naja reads them as they are), each
-with its upstream copyright and license in `REUSE.toml`.
+with its upstream copyright and license in `REUSE.toml`, which
+`build_site.py` turns into the site's `designs/NOTICE.txt` (plus the
+license texts it names): never hand-write that notice.
 
 Otherwise the WASM app doesn't link naja — it talks to a netlist server over a
 WebSocket instead. Start the server first, optionally with `--verilog <path>`

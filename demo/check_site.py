@@ -7,8 +7,8 @@ Serves SITE_DIR (made by build_site.py) on a local port and opens each
 design's viewer page in headless Chrome (Playwright, with the installed
 Chrome: `pip install playwright`, no browser download). A design passes once
 the viewer logs that its netlist is loaded and names its expected top, with
-no error logged (naja's warnings are not errors); this exits non-zero if any
-design fails.
+no error logged (naja's warnings are not errors). Exits non-zero if any
+design fails, or if a design file has no notice in designs/NOTICE.txt.
 """
 
 import functools
@@ -92,6 +92,13 @@ def main(argv: list[str]) -> int:
         print(f"demo.js lists {json.dumps(designs)}, this check expects "
               f"{json.dumps(sorted(EXPECTED_TOPS))}: update EXPECTED_TOPS",
               file=sys.stderr)
+        return 1
+    notice = site_dir / "designs" / "NOTICE.txt"
+    notice_text = notice.read_text(encoding="utf-8") if notice.exists() else ""
+    unnoticed = [path.name for path in sorted((site_dir / "designs").glob("*.gz"))
+                 if f"\n{path.name}\n" not in f"\n{notice_text}"]
+    if unnoticed:
+        print(f"{notice}: no notice for {', '.join(unnoticed)}", file=sys.stderr)
         return 1
     server = serve(site_dir)
     base_url = f"http://127.0.0.1:{server.server_address[1]}"

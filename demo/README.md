@@ -10,7 +10,11 @@ from `main`.
   (`viewer.html?design=<id>`): it sets `Module.najaFiles` and
   `Module.najaDesign` (see "WASM target" in the top `README.md`).
 - `build_site.py BUILD_DIR SITE_DIR`: assembles the site from a WASM build
-  configured with `-DNAJA_SCHEMATIC_WASM_NAJA=ON`.
+  configured with `-DNAJA_SCHEMATIC_WASM_NAJA=ON`. The site carries the
+  designs' notices: `designs/NOTICE.txt`, written from `REUSE.toml`, and
+  the license texts it names.
+- `check_site.py SITE_DIR`: fails unless every design has its notice and
+  loads in headless Chrome with its expected top and no console error.
 - `designs/`: the netlists and their cell library, gzip-compressed. naja
   reads them as they are.
 
