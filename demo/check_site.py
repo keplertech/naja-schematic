@@ -6,9 +6,10 @@
 Serves SITE_DIR (made by assemble_site.py) on a local port and opens each
 design's viewer page in headless Chrome (Playwright, with the installed
 Chrome: `pip install playwright`, no browser download). A design passes once
-the viewer logs that its netlist is loaded and names its expected top, with
-no error logged (naja's warnings are not errors). Exits non-zero if any
-design fails, or if a design file has no notice in designs/NOTICE.txt.
+the viewer logs that its netlist is loaded, names its expected top and
+answers its start trace (demo.js) with some nets, with no error logged
+(naja's warnings are not errors). Exits non-zero if any design fails, or if
+a design file has no notice in designs/NOTICE.txt.
 """
 
 import functools
@@ -28,6 +29,8 @@ EXPECTED_TOPS = {
     "black_parrot": "black_parrot",
 }
 LOAD_TIMEOUT_S = 240
+# How the viewer logs each message it gets.
+RECEIVED = "Message received: "
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -40,6 +43,21 @@ def serve(site_dir: Path) -> http.server.ThreadingHTTPServer:
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def start_nets(lines: list[str]) -> int:
+    """The nets of the start trace's reply, as the viewer logs it (0 until
+    it's there)."""
+    for line in lines:
+        if not line.startswith(RECEIVED):
+            continue
+        try:
+            message = json.loads(line[len(RECEIVED):])
+        except ValueError:
+            continue
+        if message.get("response") == "trace_driver_response":
+            return len(message.get("equipotentials", []))
+    return 0
 
 
 def check_design(browser, base_url: str, design: str, top: str) -> bool:
@@ -65,7 +83,7 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
     ok = False
     while not errors and time.monotonic() - start < LOAD_TIMEOUT_S:
         if "LocalSNLProvider: Verilog loaded" in lines and any(
-                loaded.match(line) for line in lines):
+                loaded.match(line) for line in lines) and start_nets(lines):
             # A few frames more: drawing the design must not fail either.
             page.wait_for_timeout(2000)
             ok = not errors
@@ -74,7 +92,8 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
     elapsed = time.monotonic() - start
     page.close()
     status = "ok" if ok else "FAILED"
-    print(f"{design}: {status} in {elapsed:.1f} s (expected top {top})")
+    print(f"{design}: {status} in {elapsed:.1f} s (expected top {top}, "
+          f"start trace of {start_nets(lines)} nets)")
     if not ok:
         for line in lines:
             print(f"  {line}")

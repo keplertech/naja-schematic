@@ -7,14 +7,21 @@ from `main`.
 
 - `index.html`: the landing page, listing the designs.
 - `demo.js`: the designs, and the one the viewer page loads
-  (`viewer.html?design=<id>`): it sets `Module.najaFiles` and
-  `Module.najaDesign` (see "WASM target" in the top `README.md`).
+  (`viewer.html?design=<id>`). Run before the viewer's script, it sets
+  `Module.najaFiles` (the files to fetch: path in the viewer's file system
+  -> URL), `Module.najaDesign` (how to load them, and `trace`: the pins
+  whose fan-in cones the viewer draws first) and `Module.najaLayout` (the
+  panel split), and says in the page's footer what the first view shows.
+  Each design opens on a start trace: a cone of a few dozen nets across a
+  few modules reads well in a browser window, the top sheet of a real
+  design doesn't.
 - `assemble_site.py BUILD_DIR SITE_DIR`: assembles the site from a WASM build
   configured with `-DNAJA_SCHEMATIC_WASM_NAJA=ON`. The site carries the
   designs' notices: `designs/NOTICE.txt`, written from `REUSE.toml`, and
   the license texts it names.
 - `check_site.py SITE_DIR`: fails unless every design has its notice and
-  loads in headless Chrome with its expected top and no console error.
+  loads in headless Chrome with its expected top, its start trace drawn
+  and no console error.
 - `designs/`: the netlists and their cell library, gzip-compressed. naja
   reads them as they are.
 

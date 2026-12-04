@@ -1327,6 +1327,17 @@ static SNLOccurrence resolveStartOccurrence(SNLDesign* topDesign,
 
 bool LocalSNLProvider::hasDesign() const { return db_ && db_->getTopDesign(); }
 
+std::string LocalSNLProvider::termLabel(const json& spec) {
+  std::string out;
+  const json& path = spec.contains("id_path") ? spec["id_path"] : spec.value("path", json::array());
+  for (const auto& seg : path)
+    out += (seg.is_string() ? seg.get<std::string>() : "<#" + seg.dump() + ">") + "/";
+  if (!out.empty()) out.back() = '.';
+  out += spec.value("terminal", "");
+  if (spec.contains("bit")) out += "[" + spec["bit"].dump() + "]";
+  return out;
+}
+
 std::optional<json> LocalSNLProvider::termRequest(const json& spec, std::string& error) const {
   auto* topDesign = db_ ? db_->getTopDesign() : nullptr;
   if (!topDesign) { error = "no design loaded"; return std::nullopt; }

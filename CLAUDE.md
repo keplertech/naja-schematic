@@ -237,9 +237,16 @@ The page names the design before the script loads: `Module.najaFiles`
 (in-memory file system path -> URL, fetched before `main()` by
 `src/wasm_files_pre.js`) and `Module.najaDesign`
 (`{"verilog"|"systemverilog"|"vhdl": paths, "liberty": [paths], "top",
-"allow_unknown_designs", "yosys_src"}`, `loadPageDesign()` in
-`main_wasm.cpp`), loaded synchronously before the first frame (no
-`DesignLoader`: no threads in a page without cross-origin isolation).
+"allow_unknown_designs", "yosys_src", "trace", "equipotential"}`,
+`loadPageDesign()` in `main_wasm.cpp`), loaded synchronously before the
+first frame (no `DesignLoader`: no threads in a page without cross-origin
+isolation). `trace`/`equipotential` are the first view, drawn instead of
+the top sheet (`showPageStart()`): lists of pins as the native
+`--trace`/`--equipotential` take them, resolved by
+`LocalSNLProvider::termRequest()`, each a colored trace; one that doesn't
+resolve logs an error. Any WASM page may also set `Module.najaLayout`
+(`{"schematic_share", "left_width"}`, the panel split, as a demo
+recording's keys; `applyPageLayout()`).
 `LocalSNLProvider::loadSNL()` refuses there. File > Open Verilog/
 SystemVerilog/VHDL... are the native dialogs (`NAJA_SCHEMATIC_HAS_NAJA` in
 `AppLogic.h` marks a build that links naja); their Browse buttons open the
@@ -251,11 +258,15 @@ paths don't resolve there: pick the sources themselves. No naja-if.
 **Live demo** (`demo/`, published to GitHub Pages by
 `.github/workflows/pages.yml` from `main`): a landing page and
 `viewer.html?design=<id>`, the build's page with `demo/demo.js` run first
-to set `Module.najaFiles`/`najaDesign` from its design list.
+to set `Module.najaFiles`/`najaDesign`/`najaLayout` from its design list
+and to say in the page's footer what the first view shows. Every design
+opens on a start trace (`trace`, a mid-sized fan-in cone across a few
+modules: the top sheet of a real design is unreadable).
 `demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it,
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
-unless every design loads with its expected top and no console error --
-add a design to both `demo.js` and its `EXPECTED_TOPS`. The designs in
+unless every design loads with its expected top, its start trace answered
+with some nets and no console error -- add a design to both `demo.js` and
+its `EXPECTED_TOPS`. The designs in
 `demo/designs/` are gzip-compressed (naja reads them as they are), each
 with its upstream copyright and license in `REUSE.toml`, which
 `assemble_site.py` turns into the site's `designs/NOTICE.txt` (plus the

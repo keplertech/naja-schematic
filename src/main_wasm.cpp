@@ -30,6 +30,7 @@
 #ifdef NAJA_SCHEMATIC_WASM_NAJA
 #include <nlohmann/json.hpp>
 #include "LocalSNLProvider.h"
+#include "TraceStore.h"
 #endif
 
 static AppState g_state;
@@ -74,14 +75,15 @@ static std::vector<std::string> stringList(const nlohmann::json& j, const char* 
 // The design the page names, its files already in the module's file system
 // (see wasm_files_pre.js): {"verilog": path, "systemverilog": [paths],
 // "vhdl": [paths], "liberty": [paths], "top": name, "allow_unknown_designs":
-// bool}, one design kind, as the native command line takes them. Loaded
-// before the first frame: a page has nothing to show until it's there, and
-// the browser has no thread to load it on.
-static void loadPageDesign(LocalSNLProvider& provider) {
+// bool}, one design kind, as the native command line takes them, plus what
+// to draw first (see showPageStart()). Loaded before the first frame: a page
+// has nothing to show until it's there, and the browser has no thread to
+// load it on. Returns the page's object (null if none or unreadable).
+static nlohmann::json loadPageDesign(LocalSNLProvider& provider) {
   char* text = naja_page_design();
   if (!text) {
     Console::Log("No design: the page sets none (Module.najaDesign)");
-    return;
+    return nullptr;
   }
   nlohmann::json design;
   try {
@@ -90,7 +92,7 @@ static void loadPageDesign(LocalSNLProvider& provider) {
     Console::Error(std::string("Module.najaDesign: ") + e.what());
   }
   free(text);
-  if (!design.is_object()) return;
+  if (!design.is_object()) return nullptr;
   try {
     const auto liberty = stringList(design, "liberty");
     const std::string top = design.value("top", "");
@@ -109,8 +111,63 @@ static void loadPageDesign(LocalSNLProvider& provider) {
   } catch (const std::exception& e) {
     Console::Error(std::string("Module.najaDesign: ") + e.what());
   }
+  return design;
+}
+
+// Whether the page names a first view: "trace" (fan-in cones) and/or
+// "equipotential" (nets), each a list of pins as the native --trace and
+// --equipotential take them ({"path": names or "id_path": ids, "terminal",
+// "bit"}). Drawn instead of the top sheet.
+static bool hasPageStart(const nlohmann::json& design) {
+  return design.is_object() && (design.contains("trace") || design.contains("equipotential"));
+}
+
+// Draws the page's first view, as the tree's Show Equipotential and Trace to
+// Driver do: one colored trace per pin. Once the root is loaded.
+static void showPageStart(LocalSNLProvider& provider, const nlohmann::json& design) {
+  const auto send = [&](const char* key, const char* request, bool trace) {
+    if (!design.contains(key)) return;
+    for (const auto& spec : design[key]) {
+      std::string error;
+      auto req = provider.termRequest(spec, error);
+      const std::string label = LocalSNLProvider::termLabel(spec);
+      if (!req) {
+        Console::Error(std::string("Module.najaDesign.") + key + " " + label + ": " + error);
+        continue;
+      }
+      (*req)["request"] = request;
+      (*req)["trace_id"] = TraceStore::begin(label + (trace ? "" : " (net)"));
+      provider.send(req->dump());
+    }
+  };
+  try {
+    send("equipotential", "load_equipotential", false);
+    send("trace", "trace_driver", true);
+  } catch (const std::exception& e) {
+    Console::Error(std::string("Module.najaDesign: ") + e.what());
+  }
 }
 #endif
+
+// The page's panel layout, Module.najaLayout: {"schematic_share": the
+// schematic's share of the right column's height, "left_width": the
+// hierarchy column's width in pixels}, as a demo recording takes them. Keys
+// absent keep the defaults.
+EM_JS(double, naja_layout_value, (const char* key), {
+  const layout = Module['najaLayout'];
+  const value = layout ? layout[UTF8ToString(key)] : undefined;
+  return typeof value === 'number' ? value : -1;
+});
+
+static void applyPageLayout(AppState& state) {
+  const double share = naja_layout_value("schematic_share");
+  if (share > 0.0 && share < 1.0) state.initialSchematicShare = static_cast<float>(share);
+  const double left = naja_layout_value("left_width");
+  if (left >= 0.0) {
+    state.initialLeftWidth = static_cast<float>(left);
+    state.showLeftColumn = left > 0.0;
+  }
+}
 
 static std::string webSocketUrl() {
   std::string url = "ws://localhost:8081/ws";
@@ -182,9 +239,10 @@ int main() {
   ImGui_ImplOpenGL3_Init("#version 300 es");
 
   g_state.guiData  = new GUIData();
+  applyPageLayout(g_state);
 #ifdef NAJA_SCHEMATIC_WASM_NAJA
   auto* local = new LocalSNLProvider();
-  loadPageDesign(*local);
+  const nlohmann::json pageDesign = loadPageDesign(*local);
   g_state.provider = local;
 #else
   // Wrapped so replies for a design the host has since replaced are dropped
@@ -196,11 +254,18 @@ int main() {
 #endif
 
   g_state.showTopOnLoad = true;
+#ifdef NAJA_SCHEMATIC_WASM_NAJA
+  if (hasPageStart(pageDesign)) g_state.showTopOnLoad = false;
+#endif
   try {
     setupProvider(g_state);
   } catch (const std::exception& e) {
     Console::Error("Error setting up provider: " + std::string(e.what()));
   }
+#ifdef NAJA_SCHEMATIC_WASM_NAJA
+  // The local provider answers in place: the root is loaded by now.
+  if (hasPageStart(pageDesign)) showPageStart(*local, pageDesign);
+#endif
 
   emscripten_set_main_loop(mainLoop, 0, true);
 
