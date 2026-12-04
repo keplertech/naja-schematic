@@ -906,7 +906,7 @@ constant nets and nets with under two pins are skipped.
 layout is rebuilt every frame and grows superlinearly (release build,
 2-input gates, before routing was cached: ~8 ms/frame at 250, ~33 ms at
 500, ~130 ms at 1000; with `RouteCache` and drawing only what's on the
-canvas, about 2 ms at 250 and 8 ms at 1000 when nothing changes), and
+canvas, about 2 ms at 250 and 7 ms at 1000 when nothing changes), and
 because a page of thousands of gates reads as nothing: a large flat
 netlist gets its ports, explored by clicking them (`showTopPorts()`, open
 `Port`s on port flags with `PortStub::ei == kNoEqui`, replaced by the
@@ -1679,6 +1679,9 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   names, a few pixels for halos and badges; port flags and labeled wires
   always), so an export, whose sheet holds everything, draws it all; a
   new mark reaching further from its shape than that must widen the test.
+  A curved gate body has fewer points the smaller it's drawn
+  (`curveSegments()`: all of them at 1x and closer, so exports are
+  unchanged); filling it is ImGui's concave triangulation, per point.
   New drawing code goes through
   the painter, never straight to an `ImDrawList`, or it won't reach exports.
   `BeginGroup()`/`EndGroup()` give the SVG its structure (no-ops for the
