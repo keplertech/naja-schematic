@@ -8,6 +8,7 @@ SPDX-PackageDownloadLocation = "https://github.com/keplertech/naja-schematic"
 # never end up double-annotated with both their real license and this one.
 [[annotations]]
 path = [
+  ".github/workflows/codspeed.yml",
   ".github/workflows/coverage.yml",
   ".github/workflows/emscripten.yml",
   ".github/workflows/native-linux.yml",
@@ -23,6 +24,9 @@ path = [
   "CMakeLists.txt",
   "CMakePresets.json",
   "README.md",
+  "bench/CMakeLists.txt",
+  "bench/README.md",
+  "bench/SchematicBench.cpp",
   "codecov.yml",
   "demo/README.md",
   "demo/assemble_site.py",
