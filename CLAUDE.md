@@ -240,7 +240,13 @@ The page names the design before the script loads: `Module.najaFiles`
 "allow_unknown_designs", "yosys_src"}`, `loadPageDesign()` in
 `main_wasm.cpp`), loaded synchronously before the first frame (no
 `DesignLoader`: no threads in a page without cross-origin isolation).
-`LocalSNLProvider::loadSNL()` refuses there. The File menu has no Open yet.
+`LocalSNLProvider::loadSNL()` refuses there. File > Open Verilog/
+SystemVerilog/VHDL... are the native dialogs (`NAJA_SCHEMATIC_HAS_NAJA` in
+`AppLogic.h` marks a build that links naja); their Browse buttons open the
+browser's picker (`BrowserFiles`): it copies the picked files to
+`/uploads/<n>/` in the module's file system and hands their paths over a
+frame or more later (`browseFiles()` in `AppLogic.cpp`). An flist's relative
+paths don't resolve there: pick the sources themselves. No naja-if.
 
 Otherwise the WASM app doesn't link naja — it talks to a netlist server over a
 WebSocket instead. Start the server first, optionally with `--verilog <path>`
@@ -1376,7 +1382,10 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   done, `finishDesignLoad()` reloads the tree and schematic and runs the
   caller's follow-up (the CLI's `--diagnosis`/`--style`). A load that fails
   or is cancelled keeps the design loaded before (`runLoad()` puts the
-  previous DB back) and logs why. SystemVerilog loads write no
+  previous DB back) and logs why. In the browser there's no thread: the
+  load runs on the main thread from `takeResult()`, once the dialog has
+  been drawn (`kBrowserFramesBeforeLoad`), and can't be cancelled
+  (`kCanCancel`). SystemVerilog loads write no
   `naja_sv_diagnostics.log`: the diagnostics are logged, so they reach the
   Log tab. `tests/provider/DesignLoaderTest.cpp`.
 - **`WebSocketClient`** — low-level Emscripten WebSocket binding used by

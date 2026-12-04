@@ -95,11 +95,19 @@ void setupFonts();
 // Returns false when the application should quit.
 bool appFrame(AppState& state);
 
-#ifndef __EMSCRIPTEN__
+// The viewer links naja and loads designs itself: natively, and in the
+// browser built with NAJA_SCHEMATIC_WASM_NAJA.
+#if !defined(__EMSCRIPTEN__) || defined(NAJA_SCHEMATIC_WASM_NAJA)
+#define NAJA_SCHEMATIC_HAS_NAJA 1
+#endif
+
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
 class LocalSNLProvider;
-// Native only: load a design on a worker thread (`load` calls one of the
+// Load a design on a worker thread (in the browser, on the main thread once
+// the dialog is drawn: see DesignLoader) (`load` calls one of the
 // provider's loaders and returns its result) while the window shows a
-// "Loading design" dialog with naja's progress and a Cancel button. Once
+// "Loading design" dialog with naja's progress and (natively) a Cancel
+// button. Once
 // it loaded, the tree and schematic are reloaded and `then` runs (on the
 // UI thread); a failed or cancelled load keeps the design shown and brings
 // the Log tab forward. Ignored while another load runs.

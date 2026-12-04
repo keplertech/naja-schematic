@@ -207,6 +207,8 @@ if(EMSCRIPTEN_BUILD)
     set(NAJA_SCHEMATIC_WASM_PROVIDER_SOURCES
       src/LocalSNLProvider.cpp
       src/DirectionInference.cpp
+      src/DesignLoader.cpp
+      src/BrowserFiles.cpp
     )
     set(EM_EXCEPTION_COMPILE_FLAGS "-fwasm-exceptions")
     set(EM_EXCEPTION_LINK_FLAGS "-fwasm-exceptions")

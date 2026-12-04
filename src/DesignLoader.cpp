@@ -1,21 +1,35 @@
-#ifndef __EMSCRIPTEN__
-
 #include "DesignLoader.h"
 
 #include "Console.h"
 #include "LocalSNLProvider.h"
 
 DesignLoader::~DesignLoader() {
+#ifndef __EMSCRIPTEN__
   // Quitting during a load: stop it rather than wait for it.
   if (thread_.joinable()) {
     cancelled_ = true;
     thread_.join();
   }
+#endif
+}
+
+void DesignLoader::run(const std::function<bool(LocalSNLProvider&)>& load) {
+  bool ok = false;
+  try {
+    ok = load(*provider_);
+  } catch (const std::exception& e) {
+    // The provider's loaders catch their own errors: not one of them.
+    Console::Error(title_ + " failed: " + e.what());
+  } catch (...) {
+    Console::Error(title_ + " failed");
+  }
+  ok_ = ok;
+  done_ = true;
 }
 
 bool DesignLoader::start(LocalSNLProvider& provider, std::string title,
                          std::function<bool(LocalSNLProvider&)> load) {
-  if (thread_.joinable()) return false;
+  if (active_) return false;
   provider_ = &provider;
   title_ = std::move(title);
   done_ = false;
@@ -37,25 +51,29 @@ bool DesignLoader::start(LocalSNLProvider& provider, std::string title,
     progress_.total   = p.total;
     return !cancelled_.load();
   });
-  thread_ = std::thread([this, load = std::move(load)] {
-    bool ok = false;
-    try {
-      ok = load(*provider_);
-    } catch (const std::exception& e) {
-      // The provider's loaders catch their own errors: not one of them.
-      Console::Error(title_ + " failed: " + e.what());
-    } catch (...) {
-      Console::Error(title_ + " failed");
-    }
-    ok_ = ok;
-    done_ = true;
-  });
+  active_ = true;
+#ifdef __EMSCRIPTEN__
+  load_ = std::move(load);
+  framesWaited_ = 0;
+#else
+  thread_ = std::thread([this, load = std::move(load)] { run(load); });
+#endif
   return true;
 }
 
 bool DesignLoader::takeResult(bool& ok) {
-  if (!thread_.joinable() || !done_) return false;
+  if (!active_) return false;
+#ifdef __EMSCRIPTEN__
+  if (!done_) {
+    if (framesWaited_++ < kBrowserFramesBeforeLoad) return false;
+    run(load_);
+    load_ = nullptr;
+  }
+#else
+  if (!done_) return false;
   thread_.join();
+#endif
+  active_ = false;
   provider_->setProgressCallback({});
   provider_->setLoading(false);
   ok = ok_;
@@ -82,5 +100,3 @@ std::string DesignLoader::stageLabel(const std::string& stage) {
   if (stage == "done")        return "Finishing";
   return stage;
 }
-
-#endif // __EMSCRIPTEN__

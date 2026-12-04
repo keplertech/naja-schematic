@@ -37,13 +37,19 @@ using json = nlohmann::json;
 #include "ReviewStore.h"
 #include "ReviewView.h"
 
-#ifndef __EMSCRIPTEN__
-#include <fstream>
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
 #include "LocalSNLProvider.h"
 #include "DesignLoader.h"
+#endif
+
+#ifndef __EMSCRIPTEN__
+#include <fstream>
 #include "NativeFileDialog.h"
 #else
 #include <emscripten.h>
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
+#include "BrowserFiles.h"
+#endif
 
 // Hands `text` to the browser as a file download.
 EM_JS(void, najaDownloadText, (const char* name, const char* mime, const char* text), {
@@ -174,7 +180,7 @@ static void renderShortcutsWindow(bool& open) {
 // Per-frame rendering — identical for both WASM and native entry points.
 // ---------------------------------------------------------------------------
 
-#ifndef __EMSCRIPTEN__
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
 namespace {
 DesignLoader g_designLoader;
 std::function<void()> g_afterDesignLoad;
@@ -253,14 +259,16 @@ static void renderDesignLoadDialog() {
   }
   ImGui::Text("%.1f s", g_designLoader.elapsedSeconds());
   ImGui::Spacing();
-  if (g_designLoader.cancelling()) {
+  if (!DesignLoader::kCanCancel) {
+    // Browser: the load blocks the page, nothing to press.
+  } else if (g_designLoader.cancelling()) {
     ImGui::BeginDisabled();
     ImGui::Button("Cancelling...", ImVec2(em * 7, 0));
     ImGui::EndDisabled();
   } else if (ImGui::Button("Cancel", ImVec2(em * 7, 0))) {
     g_designLoader.cancel();
   }
-  if (ImGui::IsItemHovered())
+  if (DesignLoader::kCanCancel && ImGui::IsItemHovered())
     ImGui::SetTooltip("Stop loading; the design shown before stays");
   ImGui::EndPopup();
 }
@@ -290,7 +298,7 @@ bool appFrame(AppState& state) {
   ImGui::NewFrame();
   if (state.hooks.afterNewFrame) state.hooks.afterNewFrame();
 
-#ifndef __EMSCRIPTEN__
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
   finishDesignLoad(state);
 #endif
 
@@ -314,7 +322,7 @@ bool appFrame(AppState& state) {
   // ==== Top Menu Bar ====
   static bool aboutOpen = false;
   static bool shortcutsOpen = false;
-#ifndef __EMSCRIPTEN__
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
   static bool snlDialogOpen = false;
   static bool vrlDialogOpen = false;
   static bool svDialogOpen  = false;
@@ -335,9 +343,12 @@ bool appFrame(AppState& state) {
 
   if (ImGui::BeginMainMenuBar()) {
     if (ImGui::BeginMenu("File")) {
-#ifndef __EMSCRIPTEN__
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
       const bool canOpen = !designLoading();
+#ifndef __EMSCRIPTEN__
+      // No naja-if in naja's WebAssembly build.
       if (ImGui::MenuItem("Open naja-if...",        "", false, canOpen)) { snlDialogOpen = true; snlPathBuf[0] = '\0'; }
+#endif
       if (ImGui::MenuItem("Open Verilog...",        "", false, canOpen)) { vrlDialogOpen = true; vrlFilesBuf[0] = '\0'; vrlLibertyBuf[0] = '\0'; }
       if (ImGui::MenuItem("Open SystemVerilog...",  "", false, canOpen)) { svDialogOpen  = true; svFilesBuf[0]  = '\0'; svTopBuf[0] = '\0'; }
       if (ImGui::MenuItem("Open VHDL...",           "", false, canOpen)) { vhdlDialogOpen = true; vhdlFilesBuf[0] = '\0'; vhdlTopBuf[0] = '\0'; }
@@ -434,7 +445,7 @@ bool appFrame(AppState& state) {
     ImGui::EndMainMenuBar();
   }
 
-#ifndef __EMSCRIPTEN__
+#ifdef NAJA_SCHEMATIC_HAS_NAJA
   // Dialog sizes are in font units, so the dialogs grow with the text (UI
   // scale, or a bigger kBaseFontSizePx) instead of clipping their buttons,
   // and never get wider than the window.
@@ -491,6 +502,25 @@ bool appFrame(AppState& state) {
     }
   };
 
+  // A Browse button's files appended to `buf`, called every frame the
+  // dialog is drawn with whether the button was pressed: natively the
+  // platform picker, which returns them at once; in the browser the page's,
+  // whose files (copied into the module's file system) arrive in a later
+  // frame, under `target`.
+  auto browseFiles = [&appendPaths](bool pressed, const char* target, const char* title,
+                                    const std::vector<std::string>& extensions,
+                                    char* buf, size_t bufSize) {
+#ifdef __EMSCRIPTEN__
+    (void)title;
+    if (pressed) BrowserFiles::pick(target, extensions);
+    appendPaths(buf, bufSize, BrowserFiles::take(target));
+#else
+    (void)target;
+    if (pressed) appendPaths(buf, bufSize, NativeFileDialog::pickFiles(title, extensions));
+#endif
+  };
+
+#ifndef __EMSCRIPTEN__
   // ==== Open naja-if dialog ====
   if (snlDialogOpen) { ImGui::OpenPopup("Open naja-if"); snlDialogOpen = false; }
   ImGui::SetNextWindowSize(ImVec2(dialogWidth(32), 0), ImGuiCond_Always);
@@ -518,24 +548,22 @@ bool appFrame(AppState& state) {
     ImGui::EndPopup();
   }
 
+#endif
+
   // ==== Open Verilog dialog ====
   if (vrlDialogOpen) { ImGui::OpenPopup("Open Verilog"); vrlDialogOpen = false; }
   ImGui::SetNextWindowSize(ImVec2(dialogWidth(33), 0), ImGuiCond_Always);
   if (ImGui::BeginPopupModal("Open Verilog", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     ImGui::Text("Verilog source files (one path per line):");
     sameLineIfFits("Browse...##vrlsrc");
-    if (ImGui::SmallButton("Browse...##vrlsrc")) {
-      auto files = NativeFileDialog::pickFiles("Select Verilog Files", {"v"});
-      appendPaths(vrlFilesBuf, sizeof(vrlFilesBuf), files);
-    }
+    browseFiles(ImGui::SmallButton("Browse...##vrlsrc"), "vrlsrc", "Select Verilog Files", {"v"},
+                vrlFilesBuf, sizeof(vrlFilesBuf));
     ImGui::InputTextMultiline("##vrlfiles", vrlFilesBuf, sizeof(vrlFilesBuf), ImVec2(-1, linesHeight(6)));
     ImGui::Spacing();
     ImGui::Text("Liberty files (optional, one path per line):");
     sameLineIfFits("Browse...##vrlliberty");
-    if (ImGui::SmallButton("Browse...##vrlliberty")) {
-      auto files = NativeFileDialog::pickFiles("Select Liberty Files", {"lib"});
-      appendPaths(vrlLibertyBuf, sizeof(vrlLibertyBuf), files);
-    }
+    browseFiles(ImGui::SmallButton("Browse...##vrlliberty"), "vrlliberty", "Select Liberty Files", {"lib"},
+                vrlLibertyBuf, sizeof(vrlLibertyBuf));
     ImGui::InputTextMultiline("##vrlliberty", vrlLibertyBuf, sizeof(vrlLibertyBuf), ImVec2(-1, linesHeight(4)));
     ImGui::Spacing();
     ImGui::Checkbox("Decode Yosys src attributes", &vrlYosysSrc);
@@ -563,15 +591,11 @@ bool appFrame(AppState& state) {
   if (ImGui::BeginPopupModal("Open SystemVerilog", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     ImGui::Text("SV/V files or Flist path (one per line):");
     sameLineIfFits("Browse SV...");
-    if (ImGui::SmallButton("Browse SV...")) {
-      auto files = NativeFileDialog::pickFiles("Select SystemVerilog Files", {"sv", "v"});
-      appendPaths(svFilesBuf, sizeof(svFilesBuf), files);
-    }
+    browseFiles(ImGui::SmallButton("Browse SV..."), "svsrc", "Select SystemVerilog Files", {"sv", "v"},
+                svFilesBuf, sizeof(svFilesBuf));
     sameLineIfFits("Browse Flist...");
-    if (ImGui::SmallButton("Browse Flist...")) {
-      auto files = NativeFileDialog::pickFiles("Select Flist");
-      appendPaths(svFilesBuf, sizeof(svFilesBuf), files);
-    }
+    browseFiles(ImGui::SmallButton("Browse Flist..."), "svflist", "Select Flist", {},
+                svFilesBuf, sizeof(svFilesBuf));
     ImGui::InputTextMultiline("##svfiles", svFilesBuf, sizeof(svFilesBuf), ImVec2(-1, linesHeight(7)));
     ImGui::Spacing();
     ImGui::Text("Top module (optional -- overrides auto-detection):");
@@ -599,10 +623,8 @@ bool appFrame(AppState& state) {
   if (ImGui::BeginPopupModal("Open VHDL", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     ImGui::Text("VHDL files, in any order (one per line):");
     sameLineIfFits("Browse...");
-    if (ImGui::SmallButton("Browse...")) {
-      auto files = NativeFileDialog::pickFiles("Select VHDL Files", {"vhd", "vhdl"});
-      appendPaths(vhdlFilesBuf, sizeof(vhdlFilesBuf), files);
-    }
+    browseFiles(ImGui::SmallButton("Browse..."), "vhdlsrc", "Select VHDL Files", {"vhd", "vhdl"},
+                vhdlFilesBuf, sizeof(vhdlFilesBuf));
     ImGui::InputTextMultiline("##vhdlfiles", vhdlFilesBuf, sizeof(vhdlFilesBuf), ImVec2(-1, linesHeight(7)));
     ImGui::Spacing();
     ImGui::Text("Top entity (optional -- else the unique uninstantiated one):");
