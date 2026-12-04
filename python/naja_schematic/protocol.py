@@ -7,9 +7,11 @@ other. Nothing here knows about transports: see server.py (WebSocket and
 stdio) and widget.py (Jupyter/Colab comm channel).
 """
 import functools
+import gzip
 import json
 import logging
 import os
+import zlib
 from dataclasses import dataclass
 
 from najaeda import naja
@@ -1415,17 +1417,45 @@ def resolve_source_file(file, source_paths=SourcePaths()):
     return file if os.path.isfile(file) else None
 
 
+GZIP_MAGIC = b"\x1f\x8b"
+
+
+def open_source_text(path):
+    """A source file opened as text, as naja reads its inputs: a
+    gzip-compressed file (a netlist loaded as .v.gz) is recognized by its
+    content, never its name, and read as the text it holds. Undecodable
+    bytes are replaced; line endings are kept."""
+    with open(path, "rb") as f:
+        compressed = f.read(2) == GZIP_MAGIC
+    if compressed:
+        return gzip.open(path, "rt", encoding="utf-8", errors="replace", newline="")
+    return open(path, "r", encoding="utf-8", errors="replace", newline="")
+
+
 def read_source_window(path, line, end_line):
     """(text, first_line, truncated): the whole file, or past
     MAX_SOURCE_BYTES the lines within SOURCE_CONTEXT_LINES of
-    [line, end_line]. Undecodable bytes are replaced."""
-    with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
-        if os.path.getsize(path) <= MAX_SOURCE_BYTES:
-            return f.read(), 1, False
-        first = max(1, line - SOURCE_CONTEXT_LINES)
-        last = max(line, end_line) + SOURCE_CONTEXT_LINES
-        lines = [text for number, text in enumerate(f, 1) if first <= number <= last]
-        return "".join(lines), first, True
+    [line, end_line]. A gzip file is read as its text (open_source_text());
+    its size on disk doesn't tell, so the whole text is kept until it proves
+    too large. Raises OSError (EOFError for a truncated gzip file) if it
+    can't be read. Mirrors LocalSNLProvider.cpp's readSourceText()."""
+    first = max(1, line - SOURCE_CONTEXT_LINES)
+    last = max(line, end_line) + SOURCE_CONTEXT_LINES
+    whole, window, size, too_large = [], [], 0, False
+    with open_source_text(path) as f:
+        for number, text in enumerate(f, 1):
+            if not too_large:
+                whole.append(text)
+                size += len(text.encode("utf-8"))
+                if size > MAX_SOURCE_BYTES:
+                    too_large, whole = True, []
+            if first <= number <= last:
+                window.append(text)
+            if too_large and number >= last:
+                break
+    if too_large:
+        return "".join(window), first, True
+    return "".join(whole), 1, False
 
 
 def _handle_load_source(u, request, source_paths=SourcePaths()):
@@ -1451,7 +1481,7 @@ def _handle_load_source(u, request, source_paths=SourcePaths()):
         return [reply]
     try:
         text, first_line, truncated = read_source_window(path, entry["line"], entry["end_line"])
-    except OSError as e:
+    except (OSError, EOFError, zlib.error) as e:  # EOFError, zlib.error: a damaged gzip file
         log.warning("Failed to read source file %s: %s", path, e)
         return [reply]
     # "path": where the host read it, for a viewer on the same machine to

@@ -1301,13 +1301,19 @@ path**: the host reads only files the design references -- first through
 each source map whose FROM prefixes it at a path boundary (if a file is
 there), then an absolute path as is, a relative one under each source root
 then the current directory (`resolveSourceFile()`/`resolve_source_file()`,
-Python groups roots and maps as `protocol.SourcePaths`), whole up to 4 MiB, else
-the lines within 500 of the reference (`first_line`, `truncated`). Both
-backends: `requestSources()` in `LocalSNLProvider.cpp`,
+Python groups roots and maps as `protocol.SourcePaths`), whole up to 4 MiB of
+text, else the lines within 500 of the reference (`first_line`,
+`truncated`). A file is read as naja reads its inputs: gzip-compressed
+(a netlist loaded as `.v.gz`, so its gates are declared in it) is
+recognized by its content, never its name, and sent as its text
+(`readSourceText()` through naja's `openTextFile()`,
+`read_source_window()`/`open_source_text()`); a damaged one is `found:
+false`. Both backends: `requestSources()` in `LocalSNLProvider.cpp`,
 `request_sources()` in `protocol.py`; shared cases in
 `tests/data/source_protocol_cases.json`, on a Yosys-style gate netlist
 both runners load with naja's Verilog loader (add one when changing
-either). The raw Python API is read-only for sources, so Python tests get
+either), and `gzip_source_protocol_cases.json`, the same netlist
+gzip-compressed (skipped in Python until najaeda loads gzip inputs). The raw Python API is read-only for sources, so Python tests get
 source data by loading files, never by setting it.
 The tree (flagged rows) and schematic boxes (and module frames, always)
 offer "Show Sources"; the reply fills the "Source" tab, opens the first
