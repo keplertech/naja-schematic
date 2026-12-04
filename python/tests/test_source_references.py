@@ -5,6 +5,7 @@ The request/reply cases live in tests/data/source_protocol_cases.json,
 shared with tests/provider/LocalSNLProviderProtocolTest.cpp, so protocol.py
 and LocalSNLProvider are held to the same answers.
 """
+import gzip
 import json
 import os
 import time
@@ -220,3 +221,61 @@ def test_cli_yosys_src_is_opt_in():
     assert not build_arg_parser().parse_args(["--verilog", "d.v"]).yosys_src
     with pytest.raises(SystemExit):
         main(["--sv", "a.sv", "--yosys-src"])
+
+
+# A gzip-compressed netlist: gzip_source_protocol_cases.json, shared with
+# LocalSNLProviderProtocolTest.cpp. Loading one needs a najaeda whose naja
+# reads gzip inputs; before that, these cases are skipped (the reader below
+# is tested on its own).
+GZIP_SPEC = load_spec("gzip_source_protocol_cases.json")
+
+
+@pytest.fixture(scope="module")
+def gzip_sources(top):
+    u = naja.NLUniverse.get()
+    previous = u.getTopDesign()
+    try:
+        designs = load_verilog_design(GZIP_SPEC["design"], SOURCE_ROOT)
+    except Exception as e:  # najaeda's loader: a RuntimeError, or naja's own
+        pytest.skip(f"this najaeda can't load a gzip netlist: {e}")
+    u.setTopDesign(designs[GZIP_SPEC["design"]["top"]])
+    yield designs
+    u.setTopDesign(previous)
+
+
+@pytest.mark.parametrize("case", GZIP_SPEC["cases"], ids=[c["name"] for c in GZIP_SPEC["cases"]])
+def test_shared_gzip_protocol_case(gzip_sources, case):
+    replies = handle_request(substitute(case["request"], gzip_sources), SOURCE_PATHS)
+    check_case(case, json.loads(json.dumps(replies)))
+
+
+def _gzip(path, text):
+    with gzip.open(path, "wt", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def test_a_gzip_source_is_read_as_its_text(tmp_path):
+    text = "module m;\r\n  wire w;\nendmodule\n"
+    _gzip(tmp_path / "m.v.gz", text)
+    _gzip(tmp_path / "named_plainly.v", text)  # by content, not by name
+    (tmp_path / "plain.v").write_bytes(text.encode())
+    for name in ("m.v.gz", "named_plainly.v", "plain.v"):
+        assert protocol.read_source_window(str(tmp_path / name), 2, 2) == (text, 1, False)
+
+
+def test_a_large_gzip_source_sends_a_window(tmp_path, monkeypatch):
+    # Small on disk, large as text: the text decides.
+    monkeypatch.setattr(protocol, "MAX_SOURCE_BYTES", 20000)
+    monkeypatch.setattr(protocol, "SOURCE_CONTEXT_LINES", 2)
+    _gzip(tmp_path / "big.v.gz", "".join(f"line {n}\n" for n in range(1, 4001)))  # ~39 kB
+    assert (tmp_path / "big.v.gz").stat().st_size < 20000
+    assert protocol.read_source_window(str(tmp_path / "big.v.gz"), 100, 101) == (
+        "line 98\nline 99\nline 100\nline 101\nline 102\nline 103\n", 98, True)
+
+
+def test_a_damaged_gzip_source_is_not_sent(tmp_path):
+    _gzip(tmp_path / "big.v.gz", "".join(f"line {n}\n" for n in range(1, 20001)))
+    data = (tmp_path / "big.v.gz").read_bytes()
+    (tmp_path / "big.v.gz").write_bytes(data[:len(data) // 2])
+    with pytest.raises((OSError, EOFError)):
+        protocol.read_source_window(str(tmp_path / "big.v.gz"), 1, 1)

@@ -123,10 +123,15 @@ design's references name can be read.
   each *source root* in order, then in the host's current directory.
   Nothing is canonicalized. `found: false` (the entry is still echoed)
   means the file isn't there.
-- **Large files**: a file up to 4 MiB is sent whole. Past that (typically a
-  big gate-level netlist), only the lines within 500 of the reference are
-  sent: `truncated: true`, and `first_line` gives the file line number of
-  the first line in `text`. Bytes that aren't valid UTF-8 are replaced.
+- **Large files**: a file up to 4 MiB of text is sent whole. Past that
+  (typically a big gate-level netlist), only the lines within 500 of the
+  reference are sent: `truncated: true`, and `first_line` gives the file
+  line number of the first line in `text`. Bytes that aren't valid UTF-8
+  are replaced.
+- **Compressed files**: a gzip-compressed file (a netlist loaded as
+  `.v.gz`: naja reads it, so its objects are declared in it) is sent as the
+  text it holds, recognized by its content as naja does, never by its name.
+  A damaged one is `found: false`.
 
 Source roots are given as:
 

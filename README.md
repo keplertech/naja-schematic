@@ -4,6 +4,7 @@
 [![Native Linux Build](https://github.com/keplertech/naja-schematic/actions/workflows/native-linux.yml/badge.svg?branch=main)](https://github.com/keplertech/naja-schematic/actions/workflows/native-linux.yml)
 [![Emscripten Build](https://github.com/keplertech/naja-schematic/actions/workflows/emscripten.yml/badge.svg?branch=main)](https://github.com/keplertech/naja-schematic/actions/workflows/emscripten.yml)
 [![codecov](https://codecov.io/gh/keplertech/naja-schematic/graph/badge.svg?branch=main)](https://codecov.io/gh/keplertech/naja-schematic)
+[![Live demo](https://img.shields.io/badge/live_demo-in_your_browser-2f6fde)](https://keplertech.github.io/naja-schematic/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb)
 
 An interactive schematic viewer for netlists loaded with
@@ -17,6 +18,11 @@ a Jupyter/Colab/VSCode notebook.
 ![naja-schematic demo on a gate-level RISC-V core: a fan-in trace across module boundaries, gate symbols from Liberty, two overlaid traces with striped shared wires, a net followed through the hierarchy, a 4,000-pin clock net summarized, then Show Sources on a gate](docs/demo.gif)
 
 ## Quick start
+
+**In your browser**: nothing to install, [open the live
+demo](https://keplertech.github.io/naja-schematic/) and explore two
+open-source RISC-V cores synthesized to SkyWater 130 nm cells, read and
+drawn entirely in the page.
 
 **In a notebook**: no install needed, [open the getting-started notebook
 in Colab](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb),

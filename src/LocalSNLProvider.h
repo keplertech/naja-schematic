@@ -84,15 +84,17 @@ class LocalSNLProvider : public INetlistProvider {
     // any were, since they'll never be answered.
     size_t takeDroppedRequests() { return dropped_.exchange(0); }
 
+    // Whether a design with a top was loaded.
+    bool hasDesign() const;
+
     // A terminal named for a human or a script -- {"id_path"|"path": the
     // containing instance (root excluded, [] = a top-level port),
     // "terminal": its base name, "bit": optional bus bit} -- turned into the
     // {"path": ids, "term_id", "bit"} a load_equipotential/trace_driver
     // request carries. nullopt (and `error` set) if it doesn't resolve.
-    // Whether a design with a top was loaded.
-    bool hasDesign() const;
-
     std::optional<nlohmann::json> termRequest(const nlohmann::json& spec, std::string& error) const;
+    // Such a terminal as "u1/u2.A[3]", for a trace's label and messages.
+    static std::string termLabel(const nlohmann::json& spec);
 
     // A directory relative source file references are looked up in, after
     // those added before and before the current directory (see

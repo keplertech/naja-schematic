@@ -27,18 +27,6 @@ bool allOf(const json& list, bool (json::*is)() const noexcept) {
   return true;
 }
 
-// "u1/u2.A[3]", for a trace's label and error messages.
-std::string termLabel(const json& spec) {
-  std::string out;
-  const json& path = spec.contains("id_path") ? spec["id_path"] : spec.value("path", json::array());
-  for (const auto& seg : path)
-    out += (seg.is_string() ? seg.get<std::string>() : "<#" + seg.dump() + ">") + "/";
-  if (!out.empty()) out.back() = '.';
-  out += spec.value("terminal", "");
-  if (spec.contains("bit")) out += "[" + spec["bit"].dump() + "]";
-  return out;
-}
-
 } // namespace
 
 std::optional<json> parseFocusArg(const std::string& arg, std::string& error) {
@@ -112,14 +100,14 @@ int runHeadlessExport(LocalSNLProvider* provider, const HeadlessExportOptions& o
     std::string error;
     auto req = provider->termRequest(spec, error);
     if (!req) {
-      std::cerr << "--" << (trace ? "trace" : "equipotential") << " " << termLabel(spec) << ": " << error << "\n";
+      std::cerr << "--" << (trace ? "trace" : "equipotential") << " " << LocalSNLProvider::termLabel(spec) << ": " << error << "\n";
       status = 1;
       return;
     }
     (*req)["request"] = request;
     // Each is drawn in its own color, like the tree's Trace to Driver and
     // Show Equipotential (a one-net trace).
-    (*req)["trace_id"] = TraceStore::begin(termLabel(spec) + (trace ? "" : " (net)"));
+    (*req)["trace_id"] = TraceStore::begin(LocalSNLProvider::termLabel(spec) + (trace ? "" : " (net)"));
     provider->send(req->dump());
   };
   for (const auto& spec : options.equipotentials) sendTerm(spec, "load_equipotential", false);

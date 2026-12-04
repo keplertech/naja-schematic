@@ -49,6 +49,7 @@
 #include "SNLCapnP.h"
 #endif
 #include "NajaVersion.h"
+#include "NajaTextFile.h"
 
 using json = nlohmann::json;
 using namespace naja::NL;
@@ -1327,6 +1328,17 @@ static SNLOccurrence resolveStartOccurrence(SNLDesign* topDesign,
 
 bool LocalSNLProvider::hasDesign() const { return db_ && db_->getTopDesign(); }
 
+std::string LocalSNLProvider::termLabel(const json& spec) {
+  std::string out;
+  const json& path = spec.contains("id_path") ? spec["id_path"] : spec.value("path", json::array());
+  for (const auto& seg : path)
+    out += (seg.is_string() ? seg.get<std::string>() : "<#" + seg.dump() + ">") + "/";
+  if (!out.empty()) out.back() = '.';
+  out += spec.value("terminal", "");
+  if (spec.contains("bit")) out += "[" + spec["bit"].dump() + "]";
+  return out;
+}
+
 std::optional<json> LocalSNLProvider::termRequest(const json& spec, std::string& error) const {
   auto* topDesign = db_ ? db_->getTopDesign() : nullptr;
   if (!topDesign) { error = "no design loaded"; return std::nullopt; }
@@ -1790,6 +1802,43 @@ std::string LocalSNLProvider::buildSourcesResponse(const json& req) const {
 static constexpr std::uintmax_t kMaxSourceBytes = 4 * 1024 * 1024;
 static constexpr std::uint64_t   kSourceContextLines = 500;
 
+// A source file's text as the Source tab gets it: the whole file up to
+// kMaxSourceBytes, else the lines within kSourceContextLines of
+// [line, endLine] (`truncated`, from `firstLine`). Read as naja reads its
+// inputs, so a gzip-compressed file (a netlist loaded as .v.gz) is its text,
+// recognized by its content, not its name. False if it can't be opened;
+// throws if a gzip file is corrupt. Mirrors protocol.py's
+// read_source_window().
+static bool readSourceText(const std::string& path, std::uint64_t line, std::uint64_t endLine,
+                           std::string& text, std::uint64_t& firstLine, bool& truncated) {
+  auto in = naja::openTextFile(path);
+  if (!in) return false;
+  const std::uint64_t windowFirst = line > kSourceContextLines ? line - kSourceContextLines : 1;
+  const std::uint64_t windowLast  = std::max(line, endLine) + kSourceContextLines;
+  // Both are kept until the file proves too large for the whole of it: a
+  // gzip file's size on disk doesn't tell.
+  std::string whole, window;
+  bool tooLarge = false;
+  std::string lineText;
+  for (std::uint64_t number = 1; std::getline(*in, lineText); ++number) {
+    if (!in->eof()) lineText += '\n';
+    if (!tooLarge) {
+      whole += lineText;
+      if (whole.size() > kMaxSourceBytes) {
+        tooLarge = true;
+        whole.clear();
+      }
+    }
+    if (number >= windowFirst && number <= windowLast) window += lineText;
+    if (tooLarge && number >= windowLast) break;
+  }
+  naja::checkTextFile(*in, path);
+  truncated = tooLarge;
+  firstLine = tooLarge ? windowFirst : 1;
+  text = tooLarge ? std::move(window) : std::move(whole);
+  return true;
+}
+
 void LocalSNLProvider::addSourceRoot(const std::string& dir) {
   sourceRoots_.push_back(dir);
 }
@@ -1866,33 +1915,25 @@ std::string LocalSNLProvider::buildSourceResponse(const json& req) const {
 
   const std::string file = (*entry)["file"].get<std::string>();
   const std::string path = resolveSourceFile(file);
-  std::ifstream ifs(path, std::ios::binary);
-  if (path.empty() || !ifs) {
+  if (path.empty()) {
     Console::Error("Source file not found: " + file);
     return reply.dump();
   }
-  std::error_code ec;
-  const auto size = std::filesystem::file_size(path, ec);
   std::string text;
   std::uint64_t firstLine = 1;
   bool truncated = false;
-  if (!ec && size <= kMaxSourceBytes) {
-    std::ostringstream ss;
-    ss << ifs.rdbuf();
-    text = ss.str();
-  } else {
+  try {
     const std::uint64_t line    = (*entry)["line"].get<std::uint64_t>();
     const std::uint64_t endLine = (*entry)["end_line"].get<std::uint64_t>();
-    firstLine = line > kSourceContextLines ? line - kSourceContextLines : 1;
-    const std::uint64_t lastLine = std::max(line, endLine) + kSourceContextLines;
-    std::string lineText;
-    for (std::uint64_t number = 1; number <= lastLine && std::getline(ifs, lineText); ++number) {
-      if (number < firstLine) continue;
-      text += lineText;
-      if (!ifs.eof()) text += '\n';
+    if (!readSourceText(path, line, endLine, text, firstLine, truncated)) {
+      Console::Error("Source file not found: " + file);
+      return reply.dump();
     }
-    truncated = true;
+  } catch (const std::exception& e) {
+    Console::Error("Can't read source file " + file + ": " + e.what());
+    return reply.dump();
   }
+  std::error_code ec;
   reply["found"]      = true;
   // Where the host read it, for a viewer on the same machine to open it in
   // an editor. "stale": the file changed after the design was loaded, so the

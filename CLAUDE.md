@@ -237,9 +237,16 @@ The page names the design before the script loads: `Module.najaFiles`
 (in-memory file system path -> URL, fetched before `main()` by
 `src/wasm_files_pre.js`) and `Module.najaDesign`
 (`{"verilog"|"systemverilog"|"vhdl": paths, "liberty": [paths], "top",
-"allow_unknown_designs", "yosys_src"}`, `loadPageDesign()` in
-`main_wasm.cpp`), loaded synchronously before the first frame (no
-`DesignLoader`: no threads in a page without cross-origin isolation).
+"allow_unknown_designs", "yosys_src", "trace", "equipotential"}`,
+`loadPageDesign()` in `main_wasm.cpp`), loaded synchronously before the
+first frame (no `DesignLoader`: no threads in a page without cross-origin
+isolation). `trace`/`equipotential` are the first view, drawn instead of
+the top sheet (`showPageStart()`): lists of pins as the native
+`--trace`/`--equipotential` take them, resolved by
+`LocalSNLProvider::termRequest()`, each a colored trace; one that doesn't
+resolve logs an error. Any WASM page may also set `Module.najaLayout`
+(`{"schematic_share", "left_width"}`, the panel split, as a demo
+recording's keys; `applyPageLayout()`).
 `LocalSNLProvider::loadSNL()` refuses there. File > Open Verilog/
 SystemVerilog/VHDL... are the native dialogs (`NAJA_SCHEMATIC_HAS_NAJA` in
 `AppLogic.h` marks a build that links naja); their Browse buttons open the
@@ -251,11 +258,15 @@ paths don't resolve there: pick the sources themselves. No naja-if.
 **Live demo** (`demo/`, published to GitHub Pages by
 `.github/workflows/pages.yml` from `main`): a landing page and
 `viewer.html?design=<id>`, the build's page with `demo/demo.js` run first
-to set `Module.najaFiles`/`najaDesign` from its design list.
+to set `Module.najaFiles`/`najaDesign`/`najaLayout` from its design list
+and to say in the page's footer what the first view shows. Every design
+opens on a start trace (`trace`, a mid-sized fan-in cone across a few
+modules: the top sheet of a real design is unreadable).
 `demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it,
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
-unless every design loads with its expected top and no console error --
-add a design to both `demo.js` and its `EXPECTED_TOPS`. The designs in
+unless every design loads with its expected top, its start trace answered
+with some nets and no console error -- add a design to both `demo.js` and
+its `EXPECTED_TOPS`. The designs in
 `demo/designs/` are gzip-compressed (naja reads them as they are), each
 with its upstream copyright and license in `REUSE.toml`, which
 `assemble_site.py` turns into the site's `designs/NOTICE.txt` (plus the
@@ -1290,13 +1301,19 @@ path**: the host reads only files the design references -- first through
 each source map whose FROM prefixes it at a path boundary (if a file is
 there), then an absolute path as is, a relative one under each source root
 then the current directory (`resolveSourceFile()`/`resolve_source_file()`,
-Python groups roots and maps as `protocol.SourcePaths`), whole up to 4 MiB, else
-the lines within 500 of the reference (`first_line`, `truncated`). Both
-backends: `requestSources()` in `LocalSNLProvider.cpp`,
+Python groups roots and maps as `protocol.SourcePaths`), whole up to 4 MiB of
+text, else the lines within 500 of the reference (`first_line`,
+`truncated`). A file is read as naja reads its inputs: gzip-compressed
+(a netlist loaded as `.v.gz`, so its gates are declared in it) is
+recognized by its content, never its name, and sent as its text
+(`readSourceText()` through naja's `openTextFile()`,
+`read_source_window()`/`open_source_text()`); a damaged one is `found:
+false`. Both backends: `requestSources()` in `LocalSNLProvider.cpp`,
 `request_sources()` in `protocol.py`; shared cases in
 `tests/data/source_protocol_cases.json`, on a Yosys-style gate netlist
 both runners load with naja's Verilog loader (add one when changing
-either). The raw Python API is read-only for sources, so Python tests get
+either), and `gzip_source_protocol_cases.json`, the same netlist
+gzip-compressed (skipped in Python until najaeda loads gzip inputs). The raw Python API is read-only for sources, so Python tests get
 source data by loading files, never by setting it.
 The tree (flagged rows) and schematic boxes (and module frames, always)
 offer "Show Sources"; the reply fills the "Source" tab, opens the first

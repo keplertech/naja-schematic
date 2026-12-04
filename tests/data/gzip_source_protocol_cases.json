@@ -1,0 +1,69 @@
+{
+  "comment": [
+    "Source references of a gzip-compressed netlist, both backends answering",
+    "the same way: run by python/tests/test_source_references.py against",
+    "protocol.py and by tests/provider/LocalSNLProviderProtocolTest.cpp",
+    "against LocalSNLProvider, same format as source_protocol_cases.json.",
+    "gate/alu_syn.v.gz is gate/alu_syn.v gzip-compressed: naja reads it as",
+    "its text, so its gates are declared in it, and load_source must send",
+    "that text, never the compressed bytes. The Python runner skips these",
+    "until its najaeda can load a gzip netlist."
+  ],
+  "source_root": "sources",
+  "source_map": [
+    [
+      "/synth/machine",
+      "sources"
+    ]
+  ],
+  "design": {
+    "verilog": "gate/alu_syn.v.gz",
+    "top": "top"
+  },
+  "cases": [
+    {
+      "name": "load_source sends the compressed netlist's text",
+      "request": {
+        "request": "load_source",
+        "kind": "instance",
+        "path": [
+          "u_alu",
+          "g0"
+        ],
+        "role": "declaration"
+      },
+      "expect": [
+        {
+          "response": "source_response",
+          "found": true,
+          "file": "gate/alu_syn.v.gz",
+          "line": 10,
+          "first_line": 1,
+          "truncated": false,
+          "text": "(* src = \"rtl/alu.v:1.1-3.9\" *)\nmodule alu(a, y);\n  (* src = \"rtl/alu.v:1.12-1.24\" *)\n  input [1:0] a;\n  (* src = \"rtl/alu.v:1.27-1.34\" *)\n  output y;\n  wire n1;\n  wire [1:0] s;\n  (* src = \"rtl/alu.v:2.14-2.24|rtl/alu.v:1.12-1.24\" *)\n  and g0 (y, a[0], a[1]);\n  (* src = \"rtl/alu.v:2.14\" *)\n  and (n1, a[0], a[1]);\n  (* src = \"/synth/machine/rtl/alu.v:2.14-2.24\" *)\n  and g2 (s[0], a[0], a[1]);\nendmodule\n\nmodule top(x, z);\n  input [1:0] x;\n  output z;\n  (* src = \"rtl/top.v:2.3-2.30\" *)\n  alu u_alu (.a(x), .y(z));\nendmodule\n"
+        }
+      ]
+    },
+    {
+      "name": "an origin in a plain file is read as before",
+      "request": {
+        "request": "load_source",
+        "kind": "instance",
+        "id_path": [
+          0,
+          0
+        ],
+        "role": "origin",
+        "index": 0
+      },
+      "expect": [
+        {
+          "response": "source_response",
+          "found": true,
+          "file": "rtl/alu.v",
+          "text": "module alu(input [1:0] a, output y);\n  assign y = a[0] & a[1];\nendmodule\n"
+        }
+      ]
+    }
+  ]
+}

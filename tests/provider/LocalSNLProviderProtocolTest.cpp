@@ -7,6 +7,7 @@
 #include "LocalSNLProvider.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -305,6 +306,14 @@ class SourceProtocol : public ::testing::Test {
 
 CaseSuite* SourceProtocol::suite_ = nullptr;
 
+class GzipSourceProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("gzip_source_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* GzipSourceProtocol::suite_ = nullptr;
+
 class RoleProtocol : public ::testing::Test {
  protected:
   static void SetUpTestSuite() { suite_ = new CaseSuite("role_protocol_cases.json"); }
@@ -442,6 +451,57 @@ TEST_F(SourceProtocol, SendsAWindowOfALargeFile) {
   std::string text = reply["text"];
   EXPECT_EQ(text.rfind("line 99500 ", 0), 0u);
   EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 100502 - 99500 + 1);
+}
+
+// A gzip-compressed netlist is read as the text it holds, never sent as
+// its compressed bytes: gzip_source_protocol_cases.json.
+TEST_F(GzipSourceProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// The top's declaration pointed at `file` for one load_source.
+static json loadDeclarationFrom(CaseSuite* suite, const std::filesystem::path& file,
+                                std::uint64_t line) {
+  auto* infos = suite->designs.at("top")->getRTLInfos();
+  auto saved = *infos->getSourceDeclaration();
+  SNLSourceReference ref = saved;
+  ref.range.file = NLName(file.string());
+  ref.range.line = line;
+  ref.range.endLine = line + 2;
+  infos->setSourceDeclaration(ref);
+  json reply = suite->ask({{"request", "load_source"}, {"kind", "instance"},
+                           {"id_path", json::array()}, {"role", "declaration"}})[0];
+  infos->setSourceDeclaration(saved);
+  return reply;
+}
+
+// A big gzip file: its size on disk is no guide, its text is, so only the
+// lines around the reference are sent, as for a plain file. A truncated one
+// is not sent at all.
+TEST_F(GzipSourceProtocol, SendsAWindowOfALargeCompressedFileAndNothingOfADamagedOne) {
+  auto dir = std::filesystem::temp_directory_path() / "naja_schematic_big_gz_source";
+  std::filesystem::create_directories(dir);
+  {
+    std::ofstream out(dir / "big.v");
+    for (int n = 1; n <= 200000; ++n) out << "line " << n << " ..........................\n";
+  }
+  const std::string gz = (dir / "big.v.gz").string();
+  ASSERT_EQ(std::system(("gzip -c '" + (dir / "big.v").string() + "' > '" + gz + "'").c_str()), 0);
+  ASSERT_LT(std::filesystem::file_size(gz), 4u * 1024 * 1024);  // small on disk
+
+  json reply = loadDeclarationFrom(suite_, gz, 100000);
+  EXPECT_EQ(reply["found"], true);
+  EXPECT_EQ(reply["truncated"], true);
+  EXPECT_EQ(reply["first_line"], 99500);
+  std::string text = reply["text"];
+  EXPECT_EQ(text.rfind("line 99500 ", 0), 0u);
+  EXPECT_EQ(std::count(text.begin(), text.end(), '\n'), 100502 - 99500 + 1);
+
+  std::filesystem::resize_file(gz, std::filesystem::file_size(gz) / 2);
+  reply = loadDeclarationFrom(suite_, gz, 100000);
+  EXPECT_EQ(reply["found"], false);
+  EXPECT_EQ(reply["text"], "");
+  std::filesystem::remove_all(dir);
 }
 
 // termRequest(): a terminal named by a script (headless --trace /
