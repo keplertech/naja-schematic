@@ -3,7 +3,7 @@
 
     python3 demo/check_site.py SITE_DIR
 
-Serves SITE_DIR (made by build_site.py) on a local port and opens each
+Serves SITE_DIR (made by assemble_site.py) on a local port and opens each
 design's viewer page in headless Chrome (Playwright, with the installed
 Chrome: `pip install playwright`, no browser download). A design passes once
 the viewer logs that its netlist is loaded and names its expected top, with

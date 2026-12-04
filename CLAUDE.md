@@ -252,13 +252,13 @@ paths don't resolve there: pick the sources themselves. No naja-if.
 `.github/workflows/pages.yml` from `main`): a landing page and
 `viewer.html?design=<id>`, the build's page with `demo/demo.js` run first
 to set `Module.najaFiles`/`najaDesign` from its design list.
-`demo/build_site.py BUILD_DIR SITE_DIR` assembles it,
+`demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it,
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
 unless every design loads with its expected top and no console error --
 add a design to both `demo.js` and its `EXPECTED_TOPS`. The designs in
 `demo/designs/` are gzip-compressed (naja reads them as they are), each
 with its upstream copyright and license in `REUSE.toml`, which
-`build_site.py` turns into the site's `designs/NOTICE.txt` (plus the
+`assemble_site.py` turns into the site's `designs/NOTICE.txt` (plus the
 license texts it names): never hand-write that notice.
 
 Otherwise the WASM app doesn't link naja — it talks to a netlist server over a

@@ -9,7 +9,7 @@ from `main`.
 - `demo.js`: the designs, and the one the viewer page loads
   (`viewer.html?design=<id>`): it sets `Module.najaFiles` and
   `Module.najaDesign` (see "WASM target" in the top `README.md`).
-- `build_site.py BUILD_DIR SITE_DIR`: assembles the site from a WASM build
+- `assemble_site.py BUILD_DIR SITE_DIR`: assembles the site from a WASM build
   configured with `-DNAJA_SCHEMATIC_WASM_NAJA=ON`. The site carries the
   designs' notices: `designs/NOTICE.txt`, written from `REUSE.toml`, and
   the license texts it names.
@@ -25,7 +25,7 @@ emcmake cmake -S . -B ../naja-schematic-build/wasm-naja -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DNAJA_SCHEMATIC_WASM_NAJA=ON \
   -DBoost_INCLUDE_DIR=/path/to/boost_1_89_0
 cmake --build ../naja-schematic-build/wasm-naja
-python3 demo/build_site.py ../naja-schematic-build/wasm-naja ../naja-schematic-build/site
+python3 demo/assemble_site.py ../naja-schematic-build/wasm-naja ../naja-schematic-build/site
 python3 -m http.server -d ../naja-schematic-build/site 8080
 ```
 

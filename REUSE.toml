@@ -25,7 +25,7 @@ path = [
   "README.md",
   "codecov.yml",
   "demo/README.md",
-  "demo/build_site.py",
+  "demo/assemble_site.py",
   "demo/check_site.py",
   "demo/demo.js",
   "demo/index.html",

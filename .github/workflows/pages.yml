@@ -60,7 +60,7 @@ jobs:
         run: cmake --build build-wasm --target naja-schematic
 
       - name: Assemble the site
-        run: python3 demo/build_site.py build-wasm site
+        run: python3 demo/assemble_site.py build-wasm site
 
       - name: Check every demo design loads
         run: |
