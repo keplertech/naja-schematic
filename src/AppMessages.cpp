@@ -261,6 +261,9 @@ void setupProvider(AppState& state) {
         const Trace* t = traceId ? TraceStore::find(traceId) : nullptr;
         Console::Log((t ? t->label.substr(0, t->label.rfind(" (net)")) : std::string("Pin")) +
                      ": not connected");
+      } else {
+        // A box pin whose net reaches nothing inside the box isn't listed.
+        EquipotentialView::addStartPin(j, *eq);
       }
       if (traceId != 0 && eq->terms.empty() && eq->occurrences.empty()) {
         // Nothing to show (unresolved term): no empty row in the Traces tab.

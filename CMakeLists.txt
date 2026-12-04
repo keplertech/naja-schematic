@@ -412,6 +412,8 @@ if(NOT EMSCRIPTEN_BUILD)
       src/Theme.cpp
       src/Types.cpp
       src/GUIData.cpp
+      src/AppMessages.cpp
+      src/SourceView.cpp
       src/NetlistTree.cpp
       src/DiagnosisStore.cpp
       src/SourceStore.cpp

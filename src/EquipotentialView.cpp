@@ -398,6 +398,10 @@ static std::optional<InstancePath> g_pendingZoomGroup;
 
 // Instances shown on their own (showInstance), by instance path.
 static std::map<InstancePath, EquipotentialView::StartInstance> g_startInstances;
+// The boxes drawn last frame (hierarchical instances drawn closed, and
+// every leaf), by path: what a pin on one is, as an occurrence, minus its
+// term (see addStartPin()).
+static std::map<InstancePath, InstTermOccurrence> g_boxes;
 // Top-level ports shown as flags with no net yet (showTopPorts), in the
 // top's order.
 static std::vector<EquipotentialView::ExpandedPort> g_startPorts;
@@ -633,10 +637,82 @@ void EquipotentialView::fitView()   { g_pendingFit = true; }
 std::string EquipotentialView::exportSvg() { return g_schematic.exportSvg(); }
 std::string EquipotentialView::exportPng(float scale) { return g_schematic.exportPng(scale); }
 bool EquipotentialView::hasSchematic() { return !g_schematic.instances.empty(); }
+bool EquipotentialView::addStartPin(const json& reply, Equipotential& eq) {
+    if (!reply.value("found", false) || !reply.contains("start") || !reply["start"].is_object())
+        return false;
+    if (eq.terms.empty() && eq.occurrences.empty()) return false;  // no net
+    const json& s = reply["start"];
+    auto isId = [](const json& v) { return v.is_number_integer() && v.get<long long>() >= 0; };
+    InstancePath path;  // compared by id: names don't matter for lookups
+    for (const auto& id : s.value("path", json::array())) {
+        if (!isId(id)) return false;
+        path.push_back({ id.get<unsigned>(), "" });
+    }
+    if (path.empty() || !s.contains("term_id") || !isId(s["term_id"])) return false;  // a port is a term
+    const unsigned termId = s["term_id"].get<unsigned>();
+    std::optional<int> bit;
+    if (s.contains("bit") && s["bit"].is_number_integer()) bit = s["bit"].get<int>();
+    // Something on the net at or inside the box: it's listed, or folding
+    // moves it onto the box's pins.
+    for (const auto& o : eq.occurrences)
+        if (o.path.size() >= path.size() && std::equal(path.begin(), path.end(), o.path.begin()))
+            return false;
+    // The box: drawn last frame, or shown on its own (maybe not drawn yet).
+    std::optional<InstTermOccurrence> boxOcc;
+    if (auto b = g_boxes.find(path); b != g_boxes.end()) {
+        boxOcc = b->second;
+    } else if (auto st = g_startInstances.find(path); st != g_startInstances.end()) {
+        const StartInstance& start = st->second;
+        boxOcc = InstTermOccurrence{};
+        boxOcc->path           = start.path;
+        boxOcc->pathIds        = start.pathIds;
+        boxOcc->pathModels     = start.pathModels;
+        boxOcc->designRef      = start.designRef;
+        boxOcc->primitiveType  = start.primitiveType;
+        boxOcc->has_instances  = start.hasInstances;
+        boxOcc->bit_term_count = start.ports.size();
+        boxOcc->has_sources    = start.hasSources;
+        boxOcc->blackbox       = start.blackbox;
+    }
+    auto pins = g_expandedInstances.find(path);
+    if (!boxOcc || pins == g_expandedInstances.end()) return false;
+    const ExpandedPort* pin = nullptr;
+    for (const auto& ep : pins->second)
+        if (ep.childId == termId && ep.bit == bit) { pin = &ep; break; }
+    if (!pin) return false;
+    InstTermOccurrence occ = std::move(*boxOcc);
+    occ.term = BitTerm{};
+    occ.term.name            = pin->bit ? stripBusIndex(pin->name) : pin->name;
+    occ.term.child_id        = termId;
+    occ.term.bit             = bit;
+    occ.term.direction       = pin->direction;
+    occ.term.directionStatus = pin->directionStatus;
+    occ.term.clock           = pin->clock;
+    occ.term.role            = pin->role;
+    occ.term.inverted        = pin->inverted;
+    if (eq.graph) {
+        // The pin is on the net in the box's parent design: that level's
+        // node, if the graph has one; else the net is drawn whole.
+        const InstancePath parent(path.begin(), path.end() - 1);
+        NetGraphNode* node = nullptr;
+        for (auto& n : eq.graph->nodes)
+            if (n.path == parent) { node = &n; break; }
+        if (node) {
+            node->occurrences.push_back(eq.occurrences.size());
+            occ.term.net = node->net;
+        } else {
+            eq.graph.reset();
+        }
+    }
+    eq.occurrences.push_back(std::move(occ));
+    return true;
+}
+
 void EquipotentialView::clearNets() { g_pendingClear = true; }
 
 void EquipotentialView::resetLayout() {
     g_startInstances.clear();
+    g_boxes.clear();
     g_startPorts.clear();
     g_keepInPlacePort.clear();
     g_expandedInstances.clear();
@@ -911,6 +987,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             occ.blackbox       = start.blackbox;
             boxes.emplace(path, std::move(occ));
         }
+        g_boxes = boxes;
         s_foldedNets.clear();
         s_foldedNets.reserve(shownNets.size());  // pointers into it are kept
         for (auto*& eq : viewNets) {

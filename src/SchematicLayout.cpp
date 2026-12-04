@@ -1206,13 +1206,65 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
         }
         return true;
     };
+    // The channel each pin's wire enters. A channel is a strip free of
+    // boxes over the whole sheet, so a box outside a net's home region --
+    // a sibling below a frame, in the frame's column -- can close every
+    // strip between a pin in the frame and the next thing in it: the wire
+    // would take a channel past that thing, or outside the frame. Then it
+    // takes the region's own channel instead, free of what's in the
+    // region (appended after the sheet's, `local`). A sheet channel that
+    // meets the region's is kept, so nothing changes where one is free.
+    std::vector<Channel> chans = channels;
+    const size_t sheetChannels = channels.size();
+    std::map<int, std::vector<Channel>> regionChannels;
+    auto channelsIn = [&](int gi) -> const std::vector<Channel>& {
+        auto it = regionChannels.find(gi);
+        if (it != regionChannels.end()) return it->second;
+        const RouteRect& g = regions[size_t(gi)].r;
+        std::vector<std::pair<float, float>> in = { { g.x0 - 0.5f, g.x0 + 0.5f }, { g.x1 - 0.5f, g.x1 + 0.5f } };
+        for (const auto& r : spans)
+            if (r.x1 > g.x0 && r.x0 < g.x1 && r.y1 > g.y0 && r.y0 < g.y1)
+                in.push_back({ std::max(r.x0, g.x0 - 0.5f), std::min(r.x1, g.x1 + 0.5f) });
+        std::sort(in.begin(), in.end());
+        std::vector<Channel> out;
+        float end = in.front().second;
+        for (size_t i = 1; i < in.size(); ++i) {
+            if (in[i].first > end + 1.f) out.push_back({ end, in[i].first });
+            end = std::max(end, in[i].second);
+        }
+        return regionChannels.emplace(gi, std::move(out)).first->second;
+    };
+    auto pickChannel = [&](size_t ni, const RoutePin& p) {
+        const int c = channelOf(channels, p);
+        if (home[ni] < 0) return c;
+        constexpr float eps = 0.5f;
+        const auto& in = channelsIn(home[ni]);
+        const Channel* own = nullptr;
+        if (p.right) {
+            for (const auto& l : in) if (l.x1 > p.at.x + eps) { own = &l; break; }
+        } else {
+            for (auto it = in.rbegin(); it != in.rend(); ++it) if (it->x0 < p.at.x - eps) { own = &*it; break; }
+        }
+        if (!own || (channels[size_t(c)].x1 > own->x0 && channels[size_t(c)].x0 < own->x1)) return c;
+        for (size_t k = sheetChannels; k < chans.size(); ++k)
+            if (chans[k].x0 == own->x0 && chans[k].x1 == own->x1) return int(k);
+        chans.push_back(*own);
+        return int(chans.size()) - 1;
+    };
+    std::vector<int> driverChannel(nets.size());
+    std::vector<std::vector<int>> receiverChannel(nets.size());
     for (size_t ni = 0; ni < nets.size(); ++ni) {
-        auto block = [&](const RoutePin& p) {
-            const Channel& c = channels[channelOf(channels, p)];
+        driverChannel[ni] = pickChannel(ni, nets[ni].driver);
+        for (const auto& r : nets[ni].receivers) receiverChannel[ni].push_back(pickChannel(ni, r));
+    }
+    for (size_t ni = 0; ni < nets.size(); ++ni) {
+        auto block = [&](const RoutePin& p, int ch) {
+            const Channel& c = chans[size_t(ch)];
             spineBlockers.push_back({ { c.x0, p.at.y - 1.f, c.x1, p.at.y + 1.f }, int(ni) });
         };
-        block(nets[ni].driver);
-        for (const auto& r : nets[ni].receivers) block(r);
+        block(nets[ni].driver, driverChannel[ni]);
+        for (size_t ri = 0; ri < nets[ni].receivers.size(); ++ri)
+            block(nets[ni].receivers[ri], receiverChannel[ni][ri]);
     }
 
     // Per net: driver channel, receivers grouped by channel, spine height.
@@ -1228,16 +1280,16 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
     for (size_t ni = 0; ni < nets.size(); ++ni) {
         const auto& net = nets[ni];
         Plan& plan = plans[ni];
-        plan.driverChannel = channelOf(channels, net.driver);
+        plan.driverChannel = driverChannel[ni];
         for (size_t ri = 0; ri < net.receivers.size(); ++ri)
-            plan.byChannel[channelOf(channels, net.receivers[ri])].push_back(ri);
+            plan.byChannel[receiverChannel[ni][ri]].push_back(ri);
 
-        float xa = channels[plan.driverChannel].x0, xb = channels[plan.driverChannel].x1;
+        float xa = chans[size_t(plan.driverChannel)].x0, xb = chans[size_t(plan.driverChannel)].x1;
         for (const auto& [c, _] : plan.byChannel) {
             if (c == plan.driverChannel) continue;
             plan.hasSpine = true;
-            xa = std::min(xa, channels[c].x0);
-            xb = std::max(xb, channels[c].x1);
+            xa = std::min(xa, chans[size_t(c)].x0);
+            xb = std::max(xb, chans[size_t(c)].x1);
         }
         const float dy = net.driver.at.y;
         if (plan.hasSpine) {
@@ -1273,8 +1325,11 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
         attach(plan.driverChannel, dy, pinSide(net.driver));
         for (const auto& [c, rs] : plan.byChannel) {
             if (c != plan.driverChannel) {
-                attach(plan.driverChannel, plan.spineY, c > plan.driverChannel ? +1 : -1);
-                attach(c, plan.spineY, c > plan.driverChannel ? -1 : +1);
+                // By position: a region's own channels come after the
+                // sheet's in `chans`, whatever their x.
+                const bool after = chans[size_t(c)].x0 > chans[size_t(plan.driverChannel)].x0;
+                attach(plan.driverChannel, plan.spineY, after ? +1 : -1);
+                attach(c, plan.spineY, after ? -1 : +1);
             }
             for (size_t ri : rs) attach(c, net.receivers[ri].at.y, pinSide(net.receivers[ri]));
         }
@@ -1307,10 +1362,13 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
             float y0 = sorted[i]->y0, y1 = sorted[i]->y1;
             size_t j = i + 1;
             for (; j < sorted.size() && sorted[j]->y0 < y1 + kGrid; ++j) y1 = std::max(y1, sorted[j]->y1);
-            const Channel w = localChannel(channels, spans, c, y0, y1);
+            // A region's own channel is already as wide as what's in the
+            // region allows, between things on both sides.
+            const bool local = size_t(c) >= sheetChannels;
+            const Channel w = local ? chans[size_t(c)] : localChannel(channels, spans, c, y0, y1);
             const float d   = std::min(kPinTick, 0.25f * (w.x1 - w.x0));
-            const float x0  = w.x0 + (c > 0 ? d : 0.f);
-            const float x1  = w.x1 - (c + 1 < int(channels.size()) ? d : 0.f);
+            const float x0  = w.x0 + (local || c > 0 ? d : 0.f);
+            const float x1  = w.x1 - (local || c + 1 < int(channels.size()) ? d : 0.f);
             for (size_t k = i; k < j; ++k)
                 sorted[k]->x = x0 + (x1 - x0) * float(sorted[k]->track + 1) / (n + 1.f);
             i = j;
