@@ -1723,6 +1723,17 @@ written to the repo or to GitHub may not. Interface names that already
 exist and are real APIs (najaeda's `primitives.xilinx`, the `--xilinx`
 flag) stay as they are, but don't add prose around them.
 
+### Protected main
+
+`main` is protected by a repository ruleset ("Protect main"): no
+force-push or deletion, changes through a pull request (no approval
+needed), and these checks must pass, matched by job name: `coverage`,
+`build-and-test` (Emscripten), `native-linux`, `native-macos`, `lint`
+(REUSE), `live-demo` (Pages). Renaming one of those jobs blocks every PR
+until the ruleset is updated too. The Python package's checks aren't
+required: they only run when its inputs change. Repository admins may
+bypass.
+
 ### Licensing (REUSE)
 
 Files carry no license headers: `REUSE.toml` lists every file by path
