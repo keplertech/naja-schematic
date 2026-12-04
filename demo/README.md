@@ -1,0 +1,46 @@
+# Live demo
+
+A static site where the viewer, built with naja linked in, loads and
+explores a gate-level netlist entirely in the browser: no server, no host.
+`.github/workflows/pages.yml` builds it and publishes it to GitHub Pages
+from `main`.
+
+- `index.html`: the landing page, listing the designs.
+- `demo.js`: the designs, and the one the viewer page loads
+  (`viewer.html?design=<id>`): it sets `Module.najaFiles` and
+  `Module.najaDesign` (see "WASM target" in the top `README.md`).
+- `assemble_site.py BUILD_DIR SITE_DIR`: assembles the site from a WASM build
+  configured with `-DNAJA_SCHEMATIC_WASM_NAJA=ON`. The site carries the
+  designs' notices: `designs/NOTICE.txt`, written from `REUSE.toml`, and
+  the license texts it names.
+- `check_site.py SITE_DIR`: fails unless every design has its notice and
+  loads in headless Chrome with its expected top and no console error.
+- `designs/`: the netlists and their cell library, gzip-compressed. naja
+  reads them as they are.
+
+To try it locally:
+
+```bash
+emcmake cmake -S . -B ../naja-schematic-build/wasm-naja -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DNAJA_SCHEMATIC_WASM_NAJA=ON \
+  -DBoost_INCLUDE_DIR=/path/to/boost_1_89_0
+cmake --build ../naja-schematic-build/wasm-naja
+python3 demo/assemble_site.py ../naja-schematic-build/wasm-naja ../naja-schematic-build/site
+python3 -m http.server -d ../naja-schematic-build/site 8080
+```
+
+## The designs
+
+Both are open-source RISC-V cores, synthesized from their RTL to the
+SkyWater 130 nm high-density standard cells
+(`sky130_fd_sc_hd__tt_025C_1v80`, Apache-2.0), with an open-source
+synthesis flow: flattened logic within each module, the hierarchy kept,
+constants tied by `conb_1` cells. Memories are kept as modules with ports
+and no contents.
+
+| File | Top | Cells | RTL license |
+| --- | --- | --- | --- |
+| `tinyrocket.v.gz` | `RocketTile` | ~20,300 | BSD-3-Clause (Berkeley) and Apache-2.0 (SiFive) |
+| `black_parrot.v.gz` | `black_parrot` | ~146,600 | BSD-3-Clause (University of Washington) |
+
+`REUSE.toml` records each file's copyright holders and license.

@@ -1,0 +1,89 @@
+name: Live demo (GitHub Pages)
+
+# Builds the viewer with naja linked in (it loads designs in the page) and
+# the demo site around it (demo/), checks that every demo design loads in a
+# headless browser, and publishes the site from main.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: live-demo
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -yq libfl-dev ninja-build
+
+      - name: Cache Boost
+        id: boost
+        uses: actions/cache@v4
+        with:
+          path: boost_1_89_0
+          key: boost-1.89.0-headers
+
+      - name: Get Boost
+        if: steps.boost.outputs.cache-hit != 'true'
+        run: |
+          wget -q https://archives.boost.io/release/1.89.0/source/boost_1_89_0.tar.gz
+          tar -xzf boost_1_89_0.tar.gz boost_1_89_0/boost
+
+      - name: Copy FlexLexer.h
+        run: mkdir -p flex_include && cp /usr/include/FlexLexer.h flex_include
+
+      - name: Set up Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: latest
+
+      - name: Configure
+        run: |
+          emcmake cmake -S . -B build-wasm -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DNAJA_SCHEMATIC_WASM_NAJA=ON \
+              -DFLEX_INCLUDE_DIR=$(pwd)/flex_include \
+              -DBoost_INCLUDE_DIR=$(pwd)/boost_1_89_0
+
+      - name: Build
+        run: cmake --build build-wasm --target naja-schematic
+
+      - name: Assemble the site
+        run: python3 demo/assemble_site.py build-wasm site
+
+      - name: Check every demo design loads
+        run: |
+          python3 -m pip install --user playwright
+          python3 demo/check_site.py site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

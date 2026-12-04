@@ -12,6 +12,7 @@ path = [
   ".github/workflows/emscripten.yml",
   ".github/workflows/native-linux.yml",
   ".github/workflows/native-macos.yml",
+  ".github/workflows/pages.yml",
   ".github/workflows/python-package.yml",
   ".github/workflows/reuse.yml",
   ".gitattributes",
@@ -23,6 +24,11 @@ path = [
   "CMakePresets.json",
   "README.md",
   "codecov.yml",
+  "demo/README.md",
+  "demo/assemble_site.py",
+  "demo/check_site.py",
+  "demo/demo.js",
+  "demo/index.html",
   "docs/demo.gif",
   "docs/headless_export.png",
   "docs/review_format.md",
@@ -270,3 +276,21 @@ SPDX-License-Identifier = "MIT"
 path = "scripts/NangateOpenCellLibrary_typical.lib"
 SPDX-FileCopyrightText = "2004-2011 Nangate Inc."
 SPDX-License-Identifier = "LicenseRef-Nangate-Proprietary"
+
+# The live demo's designs (demo/README.md says how they were made): gate-level
+# netlists synthesized from open-source RTL, under that RTL's licenses, and
+# the open standard-cell library they're mapped to.
+[[annotations]]
+path = "demo/designs/tinyrocket.v.gz"
+SPDX-FileCopyrightText = ["2012-2014 The Regents of the University of California", "2016-2017 SiFive, Inc."]
+SPDX-License-Identifier = "BSD-3-Clause AND Apache-2.0"
+
+[[annotations]]
+path = "demo/designs/black_parrot.v.gz"
+SPDX-FileCopyrightText = "2019 University of Washington"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "demo/designs/sky130_fd_sc_hd__tt_025C_1v80.lib.gz"
+SPDX-FileCopyrightText = "2020 The SkyWater PDK Authors"
+SPDX-License-Identifier = "Apache-2.0"

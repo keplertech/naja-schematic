@@ -8,6 +8,7 @@ on:
 
 jobs:
   build:
+    name: native-macos
     # macos-14's default Xcode (15.4) has an incomplete C++20 <ranges> lib
     # (missing std::views::join, construct_at issues) that thirdparty/naja's
     # slang dependency needs — matches thirdparty/naja's own CI, which only
