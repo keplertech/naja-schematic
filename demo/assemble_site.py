@@ -7,7 +7,8 @@ BUILD_DIR is a WASM build of the viewer with naja linked in
 (-DNAJA_SCHEMATIC_WASM_NAJA=ON, see the top README); SITE_DIR is created or
 replaced. The site is the landing page (index.html), the viewer page
 (viewer.html: the build's page, with demo.js run before the viewer's script
-to name the design to load) and the designs, with their notices
+to name the design to load) and the designs (each a compressed netlist or
+a directory of RTL), with their notices
 (designs/NOTICE.txt, written from REUSE.toml, and the license texts it
 names, in designs/LICENSES/). Serve it over HTTP, e.g.
 `python3 -m http.server -d SITE_DIR`: the viewer fetches the design files.
@@ -43,9 +44,14 @@ def assemble_site(build_dir: Path, site_dir: Path) -> None:
         shutil.copy2(build_dir / name, site_dir / name)
     for name in ("index.html", "demo.js"):
         shutil.copy2(DEMO / name, site_dir / name)
-    designs = sorted((DEMO / "designs").glob("*.gz"))
+    # A design is one compressed file, or a directory of RTL.
+    designs = sorted((DEMO / "designs").glob("*.gz")) + sorted(
+        path for path in (DEMO / "designs").iterdir() if path.is_dir())
     for path in designs:
-        shutil.copy2(path, site_dir / "designs" / path.name)
+        if path.is_dir():
+            shutil.copytree(path, site_dir / "designs" / path.name)
+        else:
+            shutil.copy2(path, site_dir / "designs" / path.name)
     write_notices(designs, site_dir / "designs")
 
 
@@ -66,7 +72,8 @@ def write_notices(designs: list[Path], out_dir: Path) -> None:
 
     The site redistributes the designs, so it carries what their licenses
     ask a redistribution to keep: each copyright notice and the license
-    text."""
+    text. A directory's files are listed by license, as its annotations
+    group them; its own NOTICE file, if any, is served with it."""
     by_path = annotations()
     lines = [
         "The designs served here, their copyright holders and licenses.",
@@ -74,18 +81,29 @@ def write_notices(designs: list[Path], out_dir: Path) -> None:
         "",
     ]
     licenses = set()
-    for path in designs:
-        key = path.relative_to(ROOT).as_posix()
-        if key not in by_path:
-            raise SystemExit(f"REUSE.toml has no annotation for {key}")
-        annotation = by_path[key]
-        holders = annotation["SPDX-FileCopyrightText"]
-        holders = [holders] if isinstance(holders, str) else holders
-        expression = annotation["SPDX-License-Identifier"]
-        licenses.update(re.findall(r"[A-Za-z0-9.+-]+", expression.replace("(", " ").replace(")", " ")))
-        lines.append(path.name)
-        lines += [f"  Copyright (c) {holder}" for holder in holders]
-        lines += [f"  License: {expression}", ""]
+    for design in designs:
+        files = sorted(p for p in design.rglob("*") if p.is_file()) if design.is_dir() else [design]
+        groups: dict[int, list[Path]] = {}
+        for path in files:
+            key = path.relative_to(ROOT).as_posix()
+            if key not in by_path:
+                raise SystemExit(f"REUSE.toml has no annotation for {key}")
+            groups.setdefault(id(by_path[key]), []).append(path)
+        for paths in groups.values():
+            annotation = by_path[paths[0].relative_to(ROOT).as_posix()]
+            holders = annotation["SPDX-FileCopyrightText"]
+            holders = [holders] if isinstance(holders, str) else holders
+            expression = annotation["SPDX-License-Identifier"]
+            licenses.update(re.findall(r"[A-Za-z0-9.+-]+", expression.replace("(", " ").replace(")", " ")))
+            if design.is_dir():
+                lines.append(f"{design.name}/: {len(paths)} file{'s' if len(paths) > 1 else ''}")
+                lines += [f"  {path.relative_to(design).as_posix()}" for path in paths]
+            else:
+                lines.append(design.name)
+            lines += [f"  Copyright (c) {holder}" for holder in holders]
+            lines += [f"  License: {expression}", ""]
+        if design.is_dir() and (design / "NOTICE").is_file():
+            lines += [f"{design.name}/NOTICE: the project's own notice.", ""]
     licenses -= {"AND", "OR", "WITH"}
     (out_dir / "LICENSES").mkdir()
     for name in sorted(licenses):

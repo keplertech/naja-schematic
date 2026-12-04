@@ -4,6 +4,10 @@
 // (Module.najaDesign), and says in the page's footer what that is.
 // The viewer reads gzip-compressed files as they are.
 //
+// verilog / systemverilog / liberty: the files to load, by kind; with dir,
+// relative to it, and files: every file under dir to fetch (an RTL design's
+// sources and headers, which its file list names), by subdirectory.
+// top: the top module, when the design's kind takes one (SystemVerilog).
 // trace: the pins whose fan-in cones are drawn at start, as the viewer's
 // Trace to Driver draws them ({path: instance names, terminal, bit}).
 var NAJA_DEMO_DESIGNS = {
@@ -11,24 +15,58 @@ var NAJA_DEMO_DESIGNS = {
     title: 'tinyRocket',
     summary: 'A small RISC-V core: the Rocket core tile with its caches, ' +
              'about 20,000 cells.',
-    verilog: 'designs/tinyrocket.v.gz',
-    liberty: 'designs/sky130_fd_sc_hd__tt_025C_1v80.lib.gz',
+    verilog: ['designs/tinyrocket.v.gz'],
+    liberty: ['designs/sky130_fd_sc_hd__tt_025C_1v80.lib.gz'],
     trace: [{path: ['dcache'], terminal: 'auto_out_a_ready'}],
     shown: 'the logic deciding when the data cache may send a memory request ' +
            '(dcache.auto_out_a_ready), traced back to its flip-flops ' +
            'across three modules'
   },
-  black_parrot: {
-    title: 'BlackParrot',
-    summary: 'A 64-bit RISC-V core with its caches and coherence logic, ' +
-             'about 147,000 cells.',
-    verilog: 'designs/black_parrot.v.gz',
-    liberty: 'designs/sky130_fd_sc_hd__tt_025C_1v80.lib.gz',
-    trace: [{path: ['multi_top', 'me', 'genblk1_0__bp_cce_top', 'bp_cce', 'directory'],
-             terminal: 'pending_v_o'}],
-    shown: 'the coherence directory\'s pending flag (directory.pending_v_o), ' +
-           'traced back through the instruction decoder to the coherence ' +
-           'engine\'s microcode memory'
+  ibex: {
+    title: 'Ibex',
+    summary: 'A 32-bit RISC-V core from lowRISC, as SystemVerilog RTL: ' +
+             'naja elaborates it in your browser.',
+    // Its RTL, by directory under designs/ibex/, and the file list that
+    // names it (with the include directories and SYNTHESIS defined).
+    dir: 'designs/ibex/',
+    files: {
+      '': ['ibex.f'],
+      'rtl/': ['ibex_alu.sv', 'ibex_branch_predict.sv', 'ibex_cheriot_ex.sv',
+        'ibex_cheriot_pkg.sv', 'ibex_compressed_decoder.sv', 'ibex_controller.sv',
+        'ibex_core.sv', 'ibex_counter.sv', 'ibex_cs_registers.sv', 'ibex_csr.sv',
+        'ibex_decoder.sv', 'ibex_dummy_instr.sv', 'ibex_ex_block.sv',
+        'ibex_fetch_fifo.sv', 'ibex_icache.sv', 'ibex_id_stage.sv',
+        'ibex_if_stage.sv', 'ibex_load_store_unit.sv', 'ibex_lockstep.sv',
+        'ibex_multdiv_fast.sv', 'ibex_multdiv_slow.sv', 'ibex_pkg.sv', 'ibex_pmp.sv',
+        'ibex_prefetch_buffer.sv', 'ibex_register_file_ff.sv',
+        'ibex_register_file_fpga.sv', 'ibex_register_file_latch.sv', 'ibex_top.sv',
+        'ibex_trvk.sv', 'ibex_wb_stage.sv'],
+      'vendor/lowrisc_ip/dv/sv/dv_utils/': ['dv_fcov_macros.svh'],
+      'vendor/lowrisc_ip/ip/prim/rtl/': ['prim_assert.sv',
+        'prim_assert_dummy_macros.svh', 'prim_assert_sec_cm.svh',
+        'prim_assert_standard_macros.svh', 'prim_assert_yosys_macros.svh',
+        'prim_cipher_pkg.sv', 'prim_count.sv', 'prim_count_pkg.sv',
+        'prim_fifo_assert.svh', 'prim_fifo_sync.sv', 'prim_fifo_sync_cnt.sv',
+        'prim_flop_macros.sv', 'prim_lfsr.sv', 'prim_mubi_pkg.sv',
+        'prim_onehot_check.sv', 'prim_prince.sv', 'prim_ram_1p_adv.sv',
+        'prim_ram_1p_scr.sv', 'prim_secded_inv_28_22_dec.sv',
+        'prim_secded_inv_28_22_enc.sv', 'prim_secded_inv_39_32_dec.sv',
+        'prim_secded_inv_39_32_enc.sv', 'prim_secded_inv_64_57_dec.sv',
+        'prim_secded_inv_64_57_enc.sv', 'prim_secded_pkg.sv', 'prim_subst_perm.sv',
+        'prim_util_get_scramble_params.svh', 'prim_util_memload.svh',
+        'prim_util_pkg.sv'],
+      'vendor/lowrisc_ip/ip/prim_generic/rtl/': ['prim_and2.sv', 'prim_buf.sv',
+        'prim_clock_gating.sv', 'prim_clock_mux2.sv', 'prim_flop.sv',
+        'prim_ram_1p.sv', 'prim_ram_1p_pkg.sv'],
+      'vendor/pulp_common_cells/rtl/': ['stream_fork.sv', 'stream_join_dynamic.sv']
+    },
+    systemverilog: ['ibex.f'],
+    top: 'ibex_top',
+    trace: [{terminal: 'core_sleep_o'}],
+    shown: 'what wakes the core up: its sleep output (core_sleep_o) traced ' +
+           'back through the pending-interrupt logic of the CSRs to the ' +
+           'interrupt inputs and the interrupt-enable register. ' +
+           'Right-click a box and choose Show Sources to read its RTL'
   }
 };
 
@@ -41,15 +79,27 @@ var NAJA_DEMO_DESIGNS = {
     return;
   }
   document.title = design.title + ' - naja-schematic';
-  // Each file goes in the module's file system under its own name.
-  var fsPath = function (url) { return '/demo/' + url.substring(url.lastIndexOf('/') + 1); };
-  Module.najaFiles = {};
-  Module.najaFiles[fsPath(design.verilog)] = design.verilog;
-  Module.najaFiles[fsPath(design.liberty)] = design.liberty;
-  Module.najaDesign = {
-    verilog: [fsPath(design.verilog)],
-    liberty: [fsPath(design.liberty)]
+  // Each file goes in the module's file system under /demo/, at its path
+  // under designs/ (the file list names the RTL's files there).
+  var fsPath = function (url) { return '/demo/' + url.substring('designs/'.length); };
+  var urls = [];
+  if (design.dir) {
+    Object.keys(design.files).forEach(function (sub) {
+      design.files[sub].forEach(function (name) { urls.push(design.dir + sub + name); });
+    });
+  }
+  var sources = function (key) {
+    return (design[key] || []).map(function (url) { return fsPath((design.dir || '') + url); });
   };
+  Module.najaFiles = {};
+  urls.concat(['verilog', 'systemverilog', 'liberty'].reduce(function (all, key) {
+    return all.concat((design[key] || []).map(function (url) { return (design.dir || '') + url; }));
+  }, [])).forEach(function (url) { Module.najaFiles[fsPath(url)] = url; });
+  Module.najaDesign = {};
+  ['verilog', 'systemverilog', 'liberty'].forEach(function (key) {
+    if (design[key]) Module.najaDesign[key] = sources(key);
+  });
+  if (design.top) Module.najaDesign.top = design.top;
   if (design.trace) Module.najaDesign.trace = design.trace;
   // Room for the drawing: the tabs under it start small.
   Module.najaLayout = {schematic_share: 0.8};

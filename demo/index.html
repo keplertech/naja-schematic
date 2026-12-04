@@ -24,9 +24,9 @@
     <main>
       <h1>naja-schematic</h1>
       <p class="lead">
-        A netlist viewer running entirely in your browser: the gate-level
-        netlist is read and explored on this page, with nothing sent to a
-        server. Pick a design to open it.
+        A netlist viewer running entirely in your browser: the design, a
+        gate-level netlist or RTL, is read and explored on this page, with
+        nothing sent to a server. Pick a design to open it.
       </p>
       <div class="designs" id="designs"></div>
       <section>
@@ -34,15 +34,18 @@
         <p>
           Open an instance in the hierarchy tree, click a pin in the
           schematic to follow its net, or right-click a pin and choose
-          <em>Trace to Driver</em> to draw its fan-in cone. Help &gt; Keyboard
-          Shortcuts lists the controls.
+          <em>Trace to Driver</em> to draw its fan-in cone. Right-click a box
+          and choose <em>Show Sources</em> to read where it's written.
+          Help &gt; Keyboard Shortcuts lists the controls.
         </p>
         <h3>The designs</h3>
         <p>
-          Open-source RISC-V cores synthesized to the open SkyWater 130 nm
-          high-density standard cells, whose Liberty file defines the gates.
-          Memories are left as empty modules. Loading the larger design takes
-          a few seconds.
+          Two open-source RISC-V cores. tinyRocket is a gate-level netlist,
+          synthesized to the open SkyWater 130 nm high-density standard
+          cells, whose Liberty file defines the gates (memories are left as
+          empty modules). Ibex is SystemVerilog RTL as its authors wrote it:
+          naja elaborates it in your browser into word-level operators,
+          multiplexers and flip-flops, each pointing back to its source line.
         </p>
         <p>
           The designs' copyright holders and licenses:

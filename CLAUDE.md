@@ -280,9 +280,13 @@ modules: the top sheet of a real design is unreadable).
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
 unless every design loads with its expected top, its start trace answered
 with some nets and no console error -- add a design to both `demo.js` and
-its `EXPECTED_TOPS`. The designs in
-`demo/designs/` are gzip-compressed (naja reads them as they are), each
-with its upstream copyright and license in `REUSE.toml`, which
+its `EXPECTED_TOPS`. A design in `demo/designs/` is a gzip-compressed
+netlist (naja reads it as it is; tinyRocket, with the sky130 Liberty) or a
+directory of RTL as upstream wrote it, loaded through a slang file list
+naming its files at their place in the viewer's file system (Ibex:
+`ibex/ibex.f`, `/demo/ibex/...`; `demo.js` fetches every file its
+`files` lists), each with its upstream copyright and license in
+`REUSE.toml` (a directory's files listed one by one), which
 `assemble_site.py` turns into the site's `designs/NOTICE.txt` (plus the
 license texts it names): never hand-write that notice.
 
