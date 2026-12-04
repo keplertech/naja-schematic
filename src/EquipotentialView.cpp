@@ -81,6 +81,8 @@ static LayoutSignature    g_layoutSignature;
 // Pin nets requested by a click and not arrived yet (keyed by
 // SchematicInteraction::pinRequestKey), so a second click doesn't re-send.
 static SchematicInteraction::PendingRequests g_pendingPinNets;
+// The last routing, reused while its inputs don't change.
+static SchematicLayout::RouteCache g_routeCache;
 // Instance box whose "double-click to show all pins" hint is due, and since
 // when the cursor has rested on it.
 static int                g_hintShapeId      = -1;
@@ -649,6 +651,7 @@ void EquipotentialView::resetLayout() {
     g_lastLayout.clear();
     g_layoutHints.clear();
     g_layoutSignature = {};
+    g_routeCache.clear();
     g_pendingPinNets.clear();
     g_unconnectedPins.clear();
     g_focus.reset();
@@ -2577,12 +2580,14 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             for (const auto& n : g_schematic.nets)
                 if (!n.routed) addWire(n.color, n.label, n.traceIds, n.faint, {});
         }
-        auto routed = routeNets(routeNetsIn, obstacles, keepOut, regions);
+        // Remembered: unchanged inputs (a view panned, zoomed or hovered)
+        // aren't routed again (SchematicLayout::RouteCache).
+        const auto& routed = g_routeCache.route(routeNetsIn, obstacles, keepOut, regions);
         for (size_t i = 0; i < routed.size(); ++i) {
-            g_schematic.routes[i].segments  = std::move(routed[i].segments);
+            g_schematic.routes[i].segments  = routed[i].segments;
             g_schematic.routes[i].segments.insert(g_schematic.routes[i].segments.begin(),
                                                   portLeads[i].begin(), portLeads[i].end());
-            g_schematic.routes[i].junctions = std::move(routed[i].junctions);
+            g_schematic.routes[i].junctions = routed[i].junctions;
         }
         // A frame takes in the wires routed past its edges; its pins stay
         // where they were routed to.

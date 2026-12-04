@@ -250,6 +250,7 @@ std::vector<float> stackPorts(const std::vector<float>& desiredY,
 // ---------------------------------------------------------------------------
 struct RouteRect {
     float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f;
+    bool operator==(const RouteRect&) const = default;
 };
 // The row `s`'s shown name takes above it, if it has one -- an obstacle
 // like the symbol itself.
@@ -277,6 +278,7 @@ std::vector<NetLabelPlace> netLabelPlaces(const InstanceShape& s, const NameWidt
 struct RoutePin {
     ImVec2 at;
     bool   right = true;   // the wire leaves the pin to the right (else left)
+    bool operator==(const RoutePin& o) const { return at.x == o.at.x && at.y == o.at.y && right == o.right; }
 };
 struct RouteNet {
     RoutePin              driver;
@@ -286,6 +288,7 @@ struct RouteNet {
     // innermost of them when it can.
     bool                  confined = false;
     std::vector<int>      inside;
+    bool operator==(const RouteNet&) const = default;
 };
 // A module frame: its left and right edges split the routing channels when
 // it's a `wall` (it has pins on them), and it keeps confined nets outside it
@@ -293,6 +296,7 @@ struct RouteNet {
 struct RouteRegion {
     RouteRect r;
     bool      wall = false;
+    bool operator==(const RouteRegion&) const = default;
 };
 struct RouteSegment {
     ImVec2 a, b;
@@ -311,6 +315,27 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
                                  const std::vector<RouteRect>& obstacles,
                                  const std::vector<RouteRect>& keepOut = {},
                                  const std::vector<RouteRegion>& regions = {});
+// routeNets(), remembered: routing is deterministic, so the same inputs
+// give the same wires, and a view drawn again unchanged (panned, zoomed,
+// hovered) isn't routed again. Routing is most of what laying the
+// schematic out costs each frame; comparing its inputs is linear.
+class RouteCache {
+public:
+    const std::vector<RoutedNet>& route(const std::vector<RouteNet>& nets,
+                                        const std::vector<RouteRect>& obstacles,
+                                        const std::vector<RouteRect>& keepOut,
+                                        const std::vector<RouteRegion>& regions);
+    void clear() { valid_ = false; }
+    // How many times route() has routed (rather than reused), for tests.
+    unsigned routings() const { return routings_; }
+private:
+    bool                     valid_ = false;
+    unsigned                 routings_ = 0;
+    std::vector<RouteNet>    nets_;
+    std::vector<RouteRect>   obstacles_, keepOut_;
+    std::vector<RouteRegion> regions_;
+    std::vector<RoutedNet>   routed_;
+};
 // The regions grown (vertically) so each holds the wires of the nets whose
 // home it is: a spine that found no free row inside its frame runs past an
 // edge, and the frame takes it in, with room for its label row above. A

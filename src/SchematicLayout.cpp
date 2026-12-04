@@ -1370,6 +1370,22 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
     return out;
 }
 
+const std::vector<RoutedNet>& RouteCache::route(const std::vector<RouteNet>& nets,
+                                                const std::vector<RouteRect>& obstacles,
+                                                const std::vector<RouteRect>& keepOut,
+                                                const std::vector<RouteRegion>& regions) {
+    if (valid_ && nets == nets_ && obstacles == obstacles_ && keepOut == keepOut_ && regions == regions_)
+        return routed_;
+    routed_    = routeNets(nets, obstacles, keepOut, regions);
+    nets_      = nets;
+    obstacles_ = obstacles;
+    keepOut_   = keepOut;
+    regions_   = regions;
+    valid_     = true;
+    ++routings_;
+    return routed_;
+}
+
 std::vector<RouteRect> fitRegionsToRoutes(const std::vector<RouteRegion>& regions,
                                           const std::vector<RoutedNet>& routed) {
     std::vector<RouteRect> out;
