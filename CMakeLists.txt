@@ -186,19 +186,57 @@ endif()
 if(EMSCRIPTEN_BUILD)
   message(STATUS "Building WASM target: naja-schematic")
 
+  # NAJA_SCHEMATIC_WASM_NAJA: naja linked into the viewer, which then loads
+  # and answers for its design itself, in the page, with no server or host
+  # (main_wasm.cpp; the page names the design in Module.najaDesign and its
+  # files in Module.najaFiles, see src/wasm_files_pre.js). naja's netlist
+  # core and format readers only (its BUILD_NAJA_NETLIST_ONLY, the default
+  # under Emscripten): no naja-if. Needs Boost's headers
+  # (-DBoost_INCLUDE_DIR=<boost source tree>), never a host include
+  # directory, whose libc headers would shadow Emscripten's.
+  option(NAJA_SCHEMATIC_WASM_NAJA
+    "Link naja into the WASM viewer: it loads designs in the page" OFF)
+
+  if(NAJA_SCHEMATIC_WASM_NAJA)
+    # One exception model for every object, naja's included: WebAssembly
+    # exceptions (naja throws and catches across its libraries).
+    string(APPEND CMAKE_C_FLAGS " -fwasm-exceptions")
+    string(APPEND CMAKE_CXX_FLAGS " -fwasm-exceptions")
+    set(BUILD_NAJA_NETLIST_ONLY ON CACHE BOOL "" FORCE)
+    add_subdirectory(thirdparty/naja EXCLUDE_FROM_ALL)
+    set(NAJA_SCHEMATIC_WASM_PROVIDER_SOURCES
+      src/LocalSNLProvider.cpp
+      src/DirectionInference.cpp
+    )
+    set(EM_EXCEPTION_COMPILE_FLAGS "-fwasm-exceptions")
+    set(EM_EXCEPTION_LINK_FLAGS "-fwasm-exceptions")
+  else()
+    set(NAJA_SCHEMATIC_WASM_PROVIDER_SOURCES
+      src/WebSocketClient.cpp
+      src/WebSocketProvider.cpp
+      src/JsBridgeProvider.cpp
+      src/GenerationProvider.cpp
+    )
+    set(EM_EXCEPTION_COMPILE_FLAGS
+      "-fexceptions"
+      "-sEXCEPTION_CATCHING_ALLOWED=['main','naja-schematic']"
+    )
+    set(EM_EXCEPTION_LINK_FLAGS
+      "-fexceptions"
+      "-sEXCEPTION_STACK_TRACES=1"
+      "-sEXCEPTION_CATCHING_ALLOWED=['main','naja-schematic']"
+    )
+  endif()
+
   add_executable(naja-schematic
     ${CORE_SOURCES}
-    src/WebSocketClient.cpp
-    src/WebSocketProvider.cpp
-    src/JsBridgeProvider.cpp
-    src/GenerationProvider.cpp
+    ${NAJA_SCHEMATIC_WASM_PROVIDER_SOURCES}
     src/main_wasm.cpp
   )
 
   set(EM_COMPILE_FLAGS
     "-sUSE_SDL=2"
-    "-fexceptions"
-    "-sEXCEPTION_CATCHING_ALLOWED=['main','naja-schematic']"
+    ${EM_EXCEPTION_COMPILE_FLAGS}
   )
 
   set(EM_LINK_FLAGS
@@ -212,10 +250,28 @@ if(EMSCRIPTEN_BUILD)
     "-sWASM=1"
     "-lwebsocket.js"
     "-lembind"
-    "-fexceptions"
-    "-sEXCEPTION_STACK_TRACES=1"
-    "-sEXCEPTION_CATCHING_ALLOWED=['main','naja-schematic']"
+    ${EM_EXCEPTION_LINK_FLAGS}
   )
+
+  if(NAJA_SCHEMATIC_WASM_NAJA)
+    target_link_libraries(naja-schematic PRIVATE
+      naja_nl
+      naja_snl_verilog
+      naja_snl_liberty
+      naja_snl_systemverilog
+      naja_snl_vhdl
+    )
+    target_compile_definitions(naja-schematic PRIVATE NAJA_SCHEMATIC_WASM_NAJA)
+    list(APPEND EM_LINK_FLAGS
+      "-sFORCE_FILESYSTEM=1"
+      # naja's parsers recurse deeply on large netlists.
+      "-sSTACK_SIZE=8MB"
+      "-sINITIAL_MEMORY=64MB"
+      "--pre-js=${CMAKE_SOURCE_DIR}/src/wasm_files_pre.js"
+    )
+    set_property(TARGET naja-schematic APPEND PROPERTY
+      LINK_DEPENDS ${CMAKE_SOURCE_DIR}/src/wasm_files_pre.js)
+  endif()
 
   # Default: a full page (naja-schematic.html + .js + .wasm) for emrun.
   # NAJA_SCHEMATIC_WASM_MODULE: one self-contained naja-schematic.js (wasm

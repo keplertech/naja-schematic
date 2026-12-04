@@ -218,7 +218,31 @@ cmake --build .
 emrun --port 8080 naja-schematic.html
 ```
 
-The WASM app doesn't link naja directly — it talks to a netlist server over a
+**In-browser naja** (`-DNAJA_SCHEMATIC_WASM_NAJA=ON`): naja's netlist core
+and format readers (its `BUILD_NAJA_NETLIST_ONLY`, the default under
+Emscripten: no naja-if, TBB, Cap'n Proto or Python) are linked into the
+viewer, and `LocalSNLProvider` answers in the page, with no server or host.
+Every object, naja's too, is built with `-fwasm-exceptions` (one exception
+model per link); naja needs Boost's headers from a Boost source tree, never a
+host include directory (its libc headers would shadow Emscripten's):
+
+```bash
+emcmake cmake -S . -B ../naja-schematic-build/wasm-naja -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DNAJA_SCHEMATIC_WASM_NAJA=ON \
+  -DBoost_INCLUDE_DIR=/path/to/boost_1_89_0
+cmake --build ../naja-schematic-build/wasm-naja
+```
+
+The page names the design before the script loads: `Module.najaFiles`
+(in-memory file system path -> URL, fetched before `main()` by
+`src/wasm_files_pre.js`) and `Module.najaDesign`
+(`{"verilog"|"systemverilog"|"vhdl": paths, "liberty": [paths], "top",
+"allow_unknown_designs", "yosys_src"}`, `loadPageDesign()` in
+`main_wasm.cpp`), loaded synchronously before the first frame (no
+`DesignLoader`: no threads in a page without cross-origin isolation).
+`LocalSNLProvider::loadSNL()` refuses there. The File menu has no Open yet.
+
+Otherwise the WASM app doesn't link naja — it talks to a netlist server over a
 WebSocket instead. Start the server first, optionally with `--verilog <path>`
 (a single Verilog netlist) and `--liberty <path> [<path>...]` (one flag,
 listing the Liberty files defining its cell library — see
