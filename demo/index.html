@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>naja-schematic: live demo</title>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f7f9; color: #1d2330; }
+      main { max-width: 860px; margin: 0 auto; padding: 48px 24px; }
+      h1 { margin: 0 0 8px; font-size: 32px; }
+      p.lead { margin: 0 0 32px; color: #4a5263; }
+      .designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+      a.design { display: block; padding: 20px; border-radius: 8px; background: #fff; color: inherit;
+                 text-decoration: none; border: 1px solid #d9dde5; }
+      a.design:hover, a.design:focus { border-color: #2f6fde; box-shadow: 0 2px 8px rgba(47, 111, 222, .15); }
+      a.design h2 { margin: 0 0 6px; font-size: 20px; color: #2f6fde; }
+      a.design p { margin: 0; color: #4a5263; }
+      section { margin-top: 40px; color: #4a5263; font-size: 14px; }
+      section h3 { color: #1d2330; font-size: 16px; margin-bottom: 4px; }
+      code { font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>naja-schematic</h1>
+      <p class="lead">
+        A netlist viewer running entirely in your browser: the gate-level
+        netlist is read and explored on this page, with nothing sent to a
+        server. Pick a design to open it.
+      </p>
+      <div class="designs" id="designs"></div>
+      <section>
+        <h3>What to try</h3>
+        <p>
+          Open an instance in the hierarchy tree, click a pin in the
+          schematic to follow its net, or right-click a pin and choose
+          <em>Trace to Driver</em> to draw its fan-in cone. Help &gt; Keyboard
+          Shortcuts lists the controls.
+        </p>
+        <h3>The designs</h3>
+        <p>
+          Open-source RISC-V cores synthesized to the open SkyWater 130 nm
+          high-density standard cells, whose Liberty file defines the gates.
+          Memories are left as empty modules. Loading the larger design takes
+          a few seconds.
+        </p>
+        <p>
+          Source code and licenses:
+          <a href="https://github.com/keplertech/naja-schematic">github.com/keplertech/naja-schematic</a>
+          (the designs are under <code>demo/designs</code>).
+        </p>
+      </section>
+    </main>
+    <script src="demo.js"></script>
+    <script>
+      var list = document.getElementById('designs');
+      Object.keys(NAJA_DEMO_DESIGNS).forEach(function (id) {
+        var design = NAJA_DEMO_DESIGNS[id];
+        var link = document.createElement('a');
+        link.className = 'design';
+        link.href = 'viewer.html?design=' + encodeURIComponent(id);
+        var title = document.createElement('h2');
+        title.textContent = design.title;
+        var summary = document.createElement('p');
+        summary.textContent = design.summary;
+        link.appendChild(title);
+        link.appendChild(summary);
+        list.appendChild(link);
+      });
+    </script>
+  </body>
+</html>

@@ -248,6 +248,17 @@ browser's picker (`BrowserFiles`): it copies the picked files to
 frame or more later (`browseFiles()` in `AppLogic.cpp`). An flist's relative
 paths don't resolve there: pick the sources themselves. No naja-if.
 
+**Live demo** (`demo/`, published to GitHub Pages by
+`.github/workflows/pages.yml` from `main`): a landing page and
+`viewer.html?design=<id>`, the build's page with `demo/demo.js` run first
+to set `Module.najaFiles`/`najaDesign` from its design list.
+`demo/build_site.py BUILD_DIR SITE_DIR` assembles it,
+`demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
+unless every design loads with its expected top and no console error --
+add a design to both `demo.js` and its `EXPECTED_TOPS`. The designs in
+`demo/designs/` are gzip-compressed (naja reads them as they are), each
+with its upstream copyright and license in `REUSE.toml`.
+
 Otherwise the WASM app doesn't link naja — it talks to a netlist server over a
 WebSocket instead. Start the server first, optionally with `--verilog <path>`
 (a single Verilog netlist) and `--liberty <path> [<path>...]` (one flag,
