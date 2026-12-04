@@ -653,3 +653,47 @@ TEST(SchematicViewIndex, FindsShapesAfterTheyMove) {
   EXPECT_EQ(view.findInstanceById(3), nullptr);
   EXPECT_EQ(view.findInstanceById(9)->id, 9);
 }
+
+namespace {
+// Counts the points of every filled polygon drawn.
+struct PolyCounter : SchematicPainter {
+  std::vector<int> filled;
+  void AddLine(const ImVec2&, const ImVec2&, ImU32, float) override {}
+  void AddPolyline(const ImVec2*, int, ImU32, float, ImDrawFlags) override {}
+  void AddConvexPolyFilled(const ImVec2*, int n, ImU32) override { filled.push_back(n); }
+  void AddConcavePolyFilled(const ImVec2*, int n, ImU32) override { filled.push_back(n); }
+  void AddRect(const ImVec2&, const ImVec2&, ImU32, float, ImDrawFlags, float) override {}
+  void AddRectFilled(const ImVec2&, const ImVec2&, ImU32, float) override {}
+  void AddCircle(const ImVec2&, float, ImU32, int, float) override {}
+  void AddCircleFilled(const ImVec2&, float, ImU32) override {}
+  void AddText(ImFont*, float, const ImVec2&, ImU32, const char*) override {}
+  void AddTextVertical(ImFont*, float, const ImVec2&, ImU32, const char*) override {}
+  void PushClipRect(const ImVec2&, const ImVec2&) override {}
+  void PopClipRect() override {}
+};
+}  // namespace
+
+// A curved gate body is sampled finer the larger it's drawn: every point at
+// 1x and closer (exports), fewer once it's a few pixels tall.
+TEST_F(SvgExport, CurvedGateBodiesHaveFewerPointsZoomedOut) {
+  frame();  // the font names are measured with
+  for (PrimitiveType type : { PrimitiveType::And, PrimitiveType::Or }) {
+    InstanceShape gate;
+    gate.id = 1;
+    gate.primitiveType = type;
+    gate.w = 60.f;
+    gate.h = 40.f;
+    auto points = [&](float scale) {
+      SchematicView view;
+      view.transform.scale = scale;
+      PolyCounter painter;
+      view.drawInstance(&painter, gate, ImVec2(0.f, 0.f), ImVec2(1200.f, 800.f));
+      return painter.filled.empty() ? 0 : painter.filled.front();
+    };
+    const int full = points(1.0f);
+    EXPECT_GT(full, 20);
+    EXPECT_EQ(points(4.0f), full);
+    EXPECT_LT(points(0.2f), full / 3);
+    EXPECT_GE(points(0.01f), 5);  // still a closed curved shape
+  }
+}

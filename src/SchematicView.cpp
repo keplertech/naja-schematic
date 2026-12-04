@@ -230,6 +230,15 @@ void appendArcPoints(std::vector<ImVec2>& pts, ImVec2 center, float radius,
     }
 }
 
+// How many segments a curve drawn with `full` at 1x gets at `scale`: as
+// many at 1x and closer (exports are drawn at 1x), fewer as the symbol
+// shrinks on screen -- a gate a few pixels tall needs no 24-point arc, and
+// filling the body costs ImGui's concave triangulation per point.
+int curveSegments(int full, float scale) {
+    if (scale >= 1.0f) return full;
+    return std::clamp(int(std::ceil(float(full) * scale)), 3, full);
+}
+
 void appendQuadBezierPoints(std::vector<ImVec2>& pts, ImVec2 p0, ImVec2 c, ImVec2 p1, int segments) {
     for (int i = 0; i <= segments; ++i) {
         float t = float(i) / float(segments);
@@ -796,7 +805,7 @@ static void drawAndLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
 
     std::vector<ImVec2> pts;
     pts.push_back(ImVec2(back, rmin.y));
-    appendArcPoints(pts, ImVec2(xm, cy), r, -1.5707963f, 1.5707963f, 24);
+    appendArcPoints(pts, ImVec2(xm, cy), r, -1.5707963f, 1.5707963f, curveSegments(24, sv.transform.scale));
     pts.push_back(ImVec2(back, rmax.y));
     fillAndStrokeBody(dl, pts, fillOf(inst, pal().instanceFill), pal().ink(inst.diagOutline),
                       outlineThickness(inst, sv.transform.scale, 3.0f));
@@ -825,10 +834,11 @@ static void drawOrLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
     const float depth = std::min(sw * 0.25f, sh * 0.2f);       // concavity of the back
     ImVec2 tip(x1, cy);
 
+    const int side = curveSegments(16, s), back = curveSegments(12, s);
     std::vector<ImVec2> pts;
-    appendQuadBezierPoints(pts, ImVec2(x0, rmin.y), ImVec2(x0 + sw * 0.6f, rmin.y), tip, 16);
-    appendQuadBezierPoints(pts, tip, ImVec2(x0 + sw * 0.6f, rmax.y), ImVec2(x0, rmax.y), 16);
-    appendQuadBezierPoints(pts, ImVec2(x0, rmax.y), ImVec2(x0 + 2.0f * depth, cy), ImVec2(x0, rmin.y), 12);
+    appendQuadBezierPoints(pts, ImVec2(x0, rmin.y), ImVec2(x0 + sw * 0.6f, rmin.y), tip, side);
+    appendQuadBezierPoints(pts, tip, ImVec2(x0 + sw * 0.6f, rmax.y), ImVec2(x0, rmax.y), side);
+    appendQuadBezierPoints(pts, ImVec2(x0, rmax.y), ImVec2(x0 + 2.0f * depth, cy), ImVec2(x0, rmin.y), back);
     pts.pop_back(); // closes back onto the first point
     fillAndStrokeBody(dl, pts, fillOf(inst, pal().instanceFill), pal().ink(inst.diagOutline),
                       outlineThickness(inst, sv.transform.scale, 3.0f));
@@ -843,7 +853,7 @@ static void drawOrLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
     if (exclusive) {
         std::vector<ImVec2> arc;
         appendQuadBezierPoints(arc, ImVec2(xl, rmax.y), ImVec2(xl + 2.0f * depth, cy),
-                               ImVec2(xl, rmin.y), 12);
+                               ImVec2(xl, rmin.y), back);
         dl->AddPolyline(arc.data(), int(arc.size()), pal().instanceLine, 1.25f, 0);
     }
     finishGate(dl, inst, sv, canvasPos, canvasSize, rmin, rmax, negated);
