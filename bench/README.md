@@ -1,0 +1,53 @@
+# Benchmarks
+
+`SchematicBench.cpp` measures the schematic with Google Benchmark, through
+the viewer's own headless path (`HeadlessView`: the app's font, the
+schematic panel alone, no window), on a synthetic sheet held in memory --
+no naja, SDL or GL:
+
+- `BM_LayOutSheet/N`: a sheet of N 2-input gates laid out from nothing
+  (placement, routing, drawing), as when it's first shown;
+- `BM_RedrawSheet/N`: a frame of that sheet already shown, nothing
+  changed -- what every frame costs while the view is panned, zoomed or
+  hovered;
+- `BM_ExportSvg/N`: File > Export Schematic as SVG of it.
+
+N is 250, the most a top view or an opened instance shows
+(`kMaxTopViewInstances`), and 1000. The sheet (`makeSheet()`) is the same
+on every platform: 16 input ports, each gate reading two of the 40 signals
+made last, the last 8 gates driving output ports. Each benchmark checks
+every gate is drawn before it measures, and fails otherwise.
+
+## Running them
+
+With an installed Google Benchmark (e.g. `brew install google-benchmark`):
+
+```sh
+cmake -S . -B ../naja-schematic-build/bench -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DNAJA_SCHEMATIC_RENDER_ONLY=ON -DNAJA_SCHEMATIC_BENCHMARKS=ON
+cmake --build ../naja-schematic-build/bench --target schematic_bench
+../naja-schematic-build/bench/bench/schematic_bench
+```
+
+`NAJA_SCHEMATIC_RENDER_ONLY` keeps the build to the headless sources (only
+the imgui and ImGuiColorTextEdit submodules are needed); the benchmarks
+also build alongside the native targets with `-DNAJA_SCHEMATIC_BENCHMARKS=ON`
+alone.
+
+## CodSpeed
+
+`.github/workflows/codspeed.yml` measures them in CodSpeed's CPU
+simulation on every pull request and push to `main`, and reports each pull
+request's change against `main`. It builds with
+`-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON -DCODSPEED_MODE=simulation`, which
+fetches the pinned CodSpeed build of Google Benchmark (the same version
+naja uses); run directly, that binary only checks that every benchmark
+runs, measurements need the CodSpeed runner. Uploads need no token (public
+repository), fork pull requests included.
+
+Simulation counts the work done, cache effects included, rather than
+timing a shared runner, so results are stable from run to run; its times
+aren't elapsed times and can't be compared with a local run. The check is
+advisory: not one of `main`'s required checks. Keep the compiler, build
+type and CodSpeed versions unchanged when comparing revisions: changing
+them may need a new baseline.

@@ -206,6 +206,20 @@ settle, by `svg_exported` (`""` if nothing is drawn). stdout is the
 protocol only (fd 1 points at stderr; `Console::Log` is off unless
 `NAJA_SCHEMATIC_RENDER_VERBOSE=1`).
 
+### Benchmarks (`schematic_bench`)
+
+`bench/SchematicBench.cpp` (Google Benchmark): a synthetic sheet of N
+2-input gates (250, 1000) laid out from nothing (`BM_LayOutSheet`), drawn
+again unchanged (`BM_RedrawSheet`, what panning/zooming/hovering cost per
+frame) and exported as SVG (`BM_ExportSvg`), through `HeadlessView` with
+no naja. `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
+to build nothing else); `.github/workflows/codspeed.yml` measures them in
+CodSpeed's CPU simulation on every pull request and push to `main`
+(`-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON`, the pinned library naja uses),
+advisory, not a required check. A change meant to make the schematic
+faster should show here; add a benchmark when a new cost appears.
+Details: `bench/README.md`.
+
 ### WASM target (`naja-schematic`)
 
 Requires Emscripten (`emcmake`/`emrun` on `PATH`). Detected automatically in
@@ -1747,7 +1761,8 @@ force-push or deletion, changes through a pull request (no approval
 needed), and these checks must pass, matched by job name: `coverage`,
 `build-and-test` (Emscripten), `native-linux`, `native-macos`, `lint`
 (REUSE), `live-demo` (Pages). Renaming one of those jobs blocks every PR
-until the ruleset is updated too. The Python package's checks aren't
+until the ruleset is updated too. `codspeed` (benchmarks) is advisory, not
+required. The Python package's checks aren't
 required: they only run when its inputs change. Repository admins may
 bypass.
 

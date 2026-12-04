@@ -1,0 +1,63 @@
+name: CodSpeed
+
+# Benchmarks of the schematic (bench/README.md), measured by CodSpeed in CPU
+# simulation on every pull request and push to main. Advisory: not a
+# required check.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codspeed-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  simulation:
+    name: codspeed
+    # Fork pull requests run here in the upstream repository.
+    if: github.repository == 'keplertech/naja-schematic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      # The headless sources only: no naja, SDL or GL.
+      - name: Fetch the submodules the renderer needs
+        run: git submodule update --init --depth 1 thirdparty/imgui thirdparty/ImGuiColorTextEdit
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -yq
+          sudo apt-get install -yq --no-install-recommends ninja-build
+
+      - name: Configure
+        run: |
+          cmake -S . -B build-codspeed -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DNAJA_SCHEMATIC_RENDER_ONLY=ON \
+            -DNAJA_SCHEMATIC_BENCHMARKS=ON \
+            -DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON \
+            -DCODSPEED_MODE=simulation
+
+      - name: Build
+        run: cmake --build build-codspeed --target schematic_bench --parallel "$(nproc)"
+
+      # Every benchmark checks the sheet is all drawn before it measures:
+      # run them once natively so a broken one fails here, not as a timing.
+      - name: Check the benchmarks run
+        run: ./build-codspeed/bench/schematic_bench --benchmark_min_time=1x
+
+      # Public repository: uploads need no token, from forks included.
+      - name: Measure
+        uses: CodSpeedHQ/action@78102a468f96d8e0ccb92d0ec49425753fc42062 # v5.6.0
+        with:
+          mode: simulation
+          run: ./build-codspeed/bench/schematic_bench
