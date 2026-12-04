@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <imgui.h>
 #include "Types.h"   // ensures InstanceShape, Port, NetWire are known
@@ -100,6 +101,9 @@ public:
                            ImVec2& outMin, ImVec2& outMax) const;
 
     // Helpers (marked const so they can be used from const methods)
+    // By id, through an index of `instances` rebuilt when it's found stale
+    // (shapes are added, removed and reordered freely): constant time while
+    // the shapes don't change, as when a frame wires every pin.
     InstanceShape* findInstanceById(int id) const;
     Port* findPortById(InstanceShape& inst, int portId) const;
 
@@ -182,6 +186,8 @@ public:
                                                  const std::string& label, bool partial = false);
 
 private:
+    mutable std::unordered_map<int, size_t> idIndex_;  // findInstanceById(): id -> index in instances
+
     bool exportSheet(float margin, SchematicView& sheet, ImVec2& size) const;
 
     bool needsFit_ = true;

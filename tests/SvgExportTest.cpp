@@ -606,3 +606,50 @@ TEST_F(FanoutFixExport, EveryCharacterDrawnHasAGlyph) {
                       0x00B0u, 0x2026u, 0x00D7u, 0x03B1u, 0x0394u, 0x2713u, 0x221Eu })
     EXPECT_NE(font->FindGlyphNoFallback(ImWchar(c)), nullptr) << "U+" << std::hex << c;
 }
+
+// Only what can be seen is drawn: the view as fitted draws every box and
+// wire the export holds; panned far from the sheet, none (the port flags,
+// which reach out by their names, are always drawn).
+TEST_F(SvgExport, ShapesAndWiresOffTheCanvasAreNotDrawn) {
+  scene();
+  auto onCanvas = [&](SchematicView view) {
+    SvgPainter painter(ImVec2(1200.f, 800.f));
+    view.render(painter, ImVec2(0.f, 0.f), ImVec2(1200.f, 800.f));
+    return painter.finish();
+  };
+  SchematicView view = sv();
+  const std::string all = svg(), fitted = onCanvas(view);
+  for (const char* cls : { "instance", "net", "port", "summary" })
+    EXPECT_EQ(groups(fitted, cls).size(), groups(all, cls).size()) << cls;
+  ASSERT_FALSE(groups(all, "instance").empty());
+
+  view.transform.offset.x += 100000.f;
+  const std::string away = onCanvas(view);
+  EXPECT_TRUE(groups(away, "instance").empty());
+  EXPECT_TRUE(groups(away, "net").empty());
+  EXPECT_TRUE(groups(away, "summary").empty());
+  EXPECT_EQ(groups(away, "port").size(), groups(all, "port").size());
+}
+
+// findInstanceById keeps finding shapes as they're added and reordered.
+TEST(SchematicViewIndex, FindsShapesAfterTheyMove) {
+  SchematicView view;
+  for (int id : { 7, 3, 9 }) {
+    InstanceShape s;
+    s.id = id;
+    view.instances.push_back(s);
+  }
+  ASSERT_NE(view.findInstanceById(3), nullptr);
+  EXPECT_EQ(view.findInstanceById(3)->id, 3);
+  EXPECT_EQ(view.findInstanceById(42), nullptr);
+  InstanceShape front;
+  front.id = 42;
+  view.instances.insert(view.instances.begin(), front);
+  for (int id : { 42, 7, 3, 9 }) {
+    ASSERT_NE(view.findInstanceById(id), nullptr) << id;
+    EXPECT_EQ(view.findInstanceById(id)->id, id);
+  }
+  view.instances.erase(view.instances.begin() + 2);  // 3
+  EXPECT_EQ(view.findInstanceById(3), nullptr);
+  EXPECT_EQ(view.findInstanceById(9)->id, 9);
+}

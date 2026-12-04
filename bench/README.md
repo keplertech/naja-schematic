@@ -10,6 +10,9 @@ no naja, SDL or GL:
 - `BM_RedrawSheet/N`: a frame of that sheet already shown, nothing
   changed -- what every frame costs while the view is panned, zoomed or
   hovered;
+- `BM_RedrawZoomedIn/N`: the same, zoomed in on a sixth of the sheet's
+  width and height at its center -- reading part of a large sheet, where
+  only what's on the canvas should be drawn;
 - `BM_ExportSvg/N`: File > Export Schematic as SVG of it.
 
 N is 250, the most a top view or an opened instance shows

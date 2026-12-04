@@ -211,7 +211,7 @@ protocol only (fd 1 points at stderr; `Console::Log` is off unless
 `bench/SchematicBench.cpp` (Google Benchmark): a synthetic sheet of N
 2-input gates (250, 1000) laid out from nothing (`BM_LayOutSheet`), drawn
 again unchanged (`BM_RedrawSheet`, what panning/zooming/hovering cost per
-frame) and exported as SVG (`BM_ExportSvg`), through `HeadlessView` with
+frame; `BM_RedrawZoomedIn`, the same zoomed in on its center) and exported as SVG (`BM_ExportSvg`), through `HeadlessView` with
 no naja. `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
 to build nothing else); `.github/workflows/codspeed.yml` measures them in
 CodSpeed's CPU simulation on every pull request and push to `main`
@@ -905,8 +905,8 @@ constant nets and nets with under two pins are skipped.
 `tests/data/top_view_protocol_cases.json`. The cap exists because the
 layout is rebuilt every frame and grows superlinearly (release build,
 2-input gates, before routing was cached: ~8 ms/frame at 250, ~33 ms at
-500, ~130 ms at 1000; with `RouteCache`, about 2 ms at 250 and 9 ms at
-1000 when nothing changes), and
+500, ~130 ms at 1000; with `RouteCache` and drawing only what's on the
+canvas, about 2 ms at 250 and 8 ms at 1000 when nothing changes), and
 because a page of thousands of gates reads as nothing: a large flat
 netlist gets its ports, explored by clicking them (`showTopPorts()`, open
 `Port`s on port flags with `PortStub::ei == kNoEqui`, replaced by the
@@ -1674,7 +1674,12 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   net is kept (same outline/halo as on screen). At 1x no
   label or pin fades out. **File > Export Schematic as SVG...** saves it
   (native: `NativeFileDialog::saveFile()`; WASM: a Blob download,
-  `najaDownloadText` in `AppLogic.cpp`). New drawing code goes through
+  `najaDownloadText` in `AppLogic.cpp`). `render()` draws only the boxes,
+  frames and wire trees that reach the canvas (widened by `kNameMaxW` for
+  names, a few pixels for halos and badges; port flags and labeled wires
+  always), so an export, whose sheet holds everything, draws it all; a
+  new mark reaching further from its shape than that must widen the test.
+  New drawing code goes through
   the painter, never straight to an `ImDrawList`, or it won't reach exports.
   `BeginGroup()`/`EndGroup()` give the SVG its structure (no-ops for the
   other painters): `SchematicView::render()` wraps each route/net

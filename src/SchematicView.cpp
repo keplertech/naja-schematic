@@ -12,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -317,10 +318,17 @@ void SchematicView::worldRectToScreen(float x, float y, float w, float h,
 
 // Find instance by id (returns pointer or nullptr) -- const
 InstanceShape* SchematicView::findInstanceById(int id) const {
-    for (auto &inst : instances) {
-        if (inst.id == id) return const_cast<InstanceShape*>(&inst);
-    }
-    return nullptr;
+    auto at = [&]() -> InstanceShape* {
+        const auto it = idIndex_.find(id);
+        if (it == idIndex_.end() || it->second >= instances.size() || instances[it->second].id != id)
+            return nullptr;
+        return const_cast<InstanceShape*>(&instances[it->second]);
+    };
+    if (InstanceShape* found = at()) return found;
+    // Missing or stale: index the shapes as they are now.
+    idIndex_.clear();
+    for (size_t i = 0; i < instances.size(); ++i) idIndex_.emplace(instances[i].id, i);
+    return at();
 }
 
 // Find port by id within an instance (returns pointer or nullptr) -- const
@@ -1819,11 +1827,48 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
     const PaletteScope paletteScope(colors);
     dl->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), pal().canvas);
 
+    // What can be seen: the canvas in world coordinates, widened by what a
+    // shape or wire draws past its own rectangle -- an instance's name (up
+    // to kNameMaxW wide) above it, pin ticks and names, badges, a selection
+    // halo. Nothing outside it is drawn, so a frame zoomed in on part of a
+    // large sheet costs what that part does. An export's sheet holds the
+    // whole drawing, so it culls nothing.
+    const float s = transform.scale;
+    auto toWorld = [&](ImVec2 p) {
+        return ImVec2((p.x - canvasPos.x) / s + transform.offset.x - transform.screenOrigin.x / s,
+                      (p.y - canvasPos.y) / s + transform.offset.y - transform.screenOrigin.y / s);
+    };
+    const ImVec2 seenMin = toWorld(canvasPos);
+    const ImVec2 seenMax = toWorld(ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y));
+    const float padPx = 24.0f / s;  // screen-sized marks: halos, dots, badges
+    auto seen = [&](ImVec2 lo, ImVec2 hi, float padX, float padY) {
+        return hi.x + padX + padPx >= seenMin.x && lo.x - padX - padPx <= seenMax.x &&
+               hi.y + padY + padPx >= seenMin.y && lo.y - padY - padPx <= seenMax.y;
+    };
+    // A port flag reaches out by its name, however long: always drawn.
+    auto shapeSeen = [&](const InstanceShape& inst) {
+        return inst.modelName == "port" ||
+               seen(ImVec2(inst.x, inst.y), ImVec2(inst.x + inst.w, inst.y + inst.h),
+                    SchematicLayout::kNameMaxW, 3.0f * SchematicLayout::kNameH);
+    };
+    // A wire tree by its segments' extent; one with a label (drawn by a
+    // run, as wide as its text) always.
+    auto routeSeen = [&](const NetRoute& route) {
+        if (route.hasLabel || !route.label.empty() || route.isBus || route.segments.empty()) return true;
+        ImVec2 lo = route.segments.front().a, hi = lo;
+        for (const auto& seg : route.segments)
+            for (ImVec2 p : { seg.a, seg.b }) {
+                lo.x = std::min(lo.x, p.x); lo.y = std::min(lo.y, p.y);
+                hi.x = std::max(hi.x, p.x); hi.y = std::max(hi.y, p.y);
+            }
+        return seen(lo, hi, 0.0f, 0.0f);
+    };
+
     // Hierarchy group frames go under everything else -- they only outline
     // which module the traced leaves belong to, and are listed parent-first
     // so nested frames paint over their enclosing one.
     for (const auto& inst : instances) {
-        if (inst.isHierGroup) {
+        if (inst.isHierGroup && shapeSeen(inst)) {
             dl->BeginGroup(instanceGroup(inst));
             drawInstance(dl, inst, canvasPos, canvasSize);
             drawReviewBadge(dl, inst, *this, canvasPos, canvasSize);
@@ -1836,15 +1881,27 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
     // is drawn later instead -- see drawSubtree below -- so that instance's
     // opaque box fill doesn't get painted over it afterward.
     for (const auto& route : routes) {
+        if (!routeSeen(route)) continue;
         dl->BeginGroup(netGroup(route.netName, route.ref, route.label, route.partial));
         drawRoute(dl, route, canvasPos, canvasSize);
         dl->EndGroup();
     }
+    // Unrouted wires by the shape they're inside (-1: none), and shapes by
+    // their parent, gathered once: drawSubtree visits every shape.
+    std::unordered_map<int, std::vector<const NetWire*>> netsIn;
+    for (const auto& net : nets)
+        if (!net.routed) netsIn[net.containerShapeId].push_back(&net);
+    std::unordered_map<int, std::vector<const InstanceShape*>> childrenOf;
+    for (const auto& inst : instances)
+        if (inst.parentShapeId >= 0) childrenOf[inst.parentShapeId].push_back(&inst);
+
     // Unrouted wires, one group per run of wires from the same driver pin.
     auto drawNets = [&](int containerShapeId) {
+        const auto in = netsIn.find(containerShapeId);
+        if (in == netsIn.end()) return;
         std::optional<std::pair<int, int>> open;
-        for (const auto& net : nets) {
-            if (net.containerShapeId != containerShapeId || net.routed) continue;
+        for (const NetWire* wire : in->second) {
+            const NetWire& net = *wire;
             InstanceShape* src = findInstanceById(net.srcInstance);
             const Port* srcPort = src ? findPortById(*src, net.srcPortId) : nullptr;
             const std::pair<int, int> key{ net.srcInstance, net.srcPortId };
@@ -1870,13 +1927,15 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
     // children on top of those nets -- so hierarchy embedding never hides a
     // wire under a box's fill or a child under its own internal wiring.
     std::function<void(const InstanceShape&)> drawSubtree = [&](const InstanceShape& inst) {
-        dl->BeginGroup(instanceGroup(inst));
-        drawInstance(dl, inst, canvasPos, canvasSize);
-        drawReviewBadge(dl, inst, *this, canvasPos, canvasSize);
-        dl->EndGroup();
+        if (shapeSeen(inst)) {
+            dl->BeginGroup(instanceGroup(inst));
+            drawInstance(dl, inst, canvasPos, canvasSize);
+            drawReviewBadge(dl, inst, *this, canvasPos, canvasSize);
+            dl->EndGroup();
+        }
         drawNets(inst.id);
-        for (const auto& child : instances)
-            if (child.parentShapeId == inst.id) drawSubtree(child);
+        if (const auto kids = childrenOf.find(inst.id); kids != childrenOf.end())
+            for (const InstanceShape* child : kids->second) drawSubtree(*child);
     };
     for (const auto& inst : instances) {
         if (inst.parentShapeId < 0 && !inst.isHierGroup) drawSubtree(inst);
