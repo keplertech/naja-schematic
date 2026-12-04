@@ -261,6 +261,9 @@ void setupProvider(AppState& state) {
         const Trace* t = traceId ? TraceStore::find(traceId) : nullptr;
         Console::Log((t ? t->label.substr(0, t->label.rfind(" (net)")) : std::string("Pin")) +
                      ": not connected");
+      } else {
+        // A box pin whose net reaches nothing inside the box isn't listed.
+        EquipotentialView::addStartPin(j, *eq);
       }
       if (traceId != 0 && eq->terms.empty() && eq->occurrences.empty()) {
         // Nothing to show (unresolved term): no empty row in the Traces tab.
@@ -288,9 +291,14 @@ void setupProvider(AppState& state) {
       if (!TraceStore::find(traceId)) traceId = TraceStore::begin("Trace");
       size_t n = 0, added = 0;
       if (j.contains("equipotentials") && j["equipotentials"].is_array()) {
+        // The first net is the traced pin's. A trace lists leaf pins only,
+        // so a box's pin is on it nowhere: added from the echoed "start",
+        // as for a pin click's net, so the cone reaches the box.
+        const json start = {{"found", true}, {"start", j.value("start", json())}};
         for (const auto& e : j["equipotentials"]) {
-          ++n;
-          if (state.guiData->addEquipotential(new Equipotential(e.get<Equipotential>()), traceId)) ++added;
+          auto* eq = new Equipotential(e.get<Equipotential>());
+          if (n++ == 0) EquipotentialView::addStartPin(start, *eq);
+          if (state.guiData->addEquipotential(eq, traceId)) ++added;
         }
       }
       state.tableEquipotentialCount = std::max<size_t>(added, 1);

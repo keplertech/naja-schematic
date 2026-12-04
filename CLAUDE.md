@@ -666,7 +666,11 @@ entered it through (the start pin, or the input pin of the cell being crossed;
 several if the net is reached more than once) -- *not* every reader on the net,
 unlike `equipotential_response`. Nets are returned breadth-first from the
 requested one and de-duplicated, capped at `kMaxTraceNets` (`MAX_TRACE_NETS` in
-`protocol.py`, 500) with `truncated: true` when hit. `AppLogic.cpp` adds
+`protocol.py`, 500) with `truncated: true` when hit. The reply also echoes
+the pin traced from, `"start": {"path", "term_id", "bit"}`, as
+`equipotential_response` does: a trace lists leaf pins only, so a box's
+pin is on its first net nowhere, and the viewer adds it there
+(`EquipotentialView::addStartPin()`) so the cone reaches the box. `AppLogic.cpp` adds
 each to `GUIData` in order; the layered placement breaks ordering ties by
 first appearance, so the cone keeps a stable shape as it grows. Reachable from the tree
 (right-click a term/bus-bit row -> "Trace to Driver (replace view)", which
@@ -963,7 +967,12 @@ the instance is never drawn twice, as a box and as the frame around a
 leaf in it. `SchematicLayout::foldIntoBoxes()`, applied by
 `renderSchematic()` before `openInstances()`; the boxes are every
 instance a shown net lists a pin of, plus those shown on their own, less
-the opened ones. A net with no graph is left as it is.
+the opened ones. A net with no graph is left as it is. A box pin whose net reaches
+nothing inside the box (an input its module leaves unused) is listed
+nowhere in the reply, not even when it's the pin clicked: the viewer adds
+it from the reply's `start` (`EquipotentialView::addStartPin()`, on the
+graph node of the box's parent design), so the wire reaches the box --
+and likewise to a trace's first net (see `trace_driver_response`).
 
 `diagnosis_response` is different: it's a **server push**, not a reply to a
 request (a diagnosis run finishes on its own schedule), and it *annotates*
@@ -1575,6 +1584,11 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
     squeezing it; clear of the pin ticks), on distinct tracks that respect
     channel routing's vertical constraints, plus a spine that detours around
     boxes, labels and other spines. Junction dots mark real branch points.
+    Channels are strips free of boxes over the whole sheet, so a box
+    outside a frame (a sibling below it, in its column) can close every
+    strip between a pin in the frame and the next thing in it: a net whose
+    home is the frame then takes the frame's own channel, computed from
+    what's in it, when the sheet's doesn't meet it.
     A net's spine stays in its home frame (`RoutedNet::home`: the innermost
     a confined net is inside, else the innermost holding all its pins)
     when a row there is free; else it runs past an edge, and

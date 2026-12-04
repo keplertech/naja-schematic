@@ -3,7 +3,10 @@
 // EquipotentialView::renderSchematic() -- asserting on the requests it sends
 // through a FakeNetlistProvider and on the geometry it builds.
 #include "EquipotentialView.h"
+#include "AppLogic.h"
 #include "DiagnosisStore.h"
+#include "GUIData.h"
+#include "NetlistTree.h"
 #include "ReviewStore.h"
 #include "ReviewView.h"
 #include "SchematicView.h"
@@ -876,6 +879,246 @@ TEST_F(OpenInstance, ABoxInsideAnOpenedInstanceJoinsItsNetsThroughItsPin) {
 // ---------------------------------------------------------------------------
 // Starting the view from one instance (a host's focus_instance)
 // ---------------------------------------------------------------------------
+
+namespace {
+
+// u2 shown on its own: a box (model "sub") with an input A and a 2-bit
+// input bus D, nothing inside reading A or D[0].
+EquipotentialView::StartInstance unusedInputsBox() {
+  EquipotentialView::StartInstance start;
+  start.path         = kU2;
+  start.pathIds      = {2};
+  start.pathModels   = {"sub"};
+  start.hasInstances = true;
+  start.ports        = { {"A", Direction::Input, 20}, {"D[0]", Direction::Input, 22, 0},
+                         {"D[1]", Direction::Input, 22, 1}, {"Y", Direction::Output, 21} };
+  return start;
+}
+
+// The reply for u2's pin `termId` (bit `bit`): its net is the top port t,
+// read by the gate g0 inside the module c -- and by nothing in u2, so the
+// host lists no pin there, not even the one asked about.
+nlohmann::json unusedInputReply(unsigned termId, std::optional<int> bit = std::nullopt) {
+  auto j = nlohmann::json::parse(R"({
+    "response": "equipotential_response", "found": true,
+    "terms": [{"name": "t", "child_id": 0, "direction": 0, "net": "t", "net_id": 0}],
+    "occurrences": [{"path": [["c", 4, "cg"], ["g0", 6, "BUF"]], "name": "I", "child_id": 0,
+                     "direction": 0, "primitive_type": "buf", "bit_term_count": 2,
+                     "net": "i", "net_id": 1}],
+    "graph": {
+      "nodes": [{"path": [], "net": "t", "net_id": 0, "occurrences": [], "terms": [0]},
+                {"path": [["c", 4, "cg"]], "net": "i", "net_id": 1, "occurrences": [0], "terms": []}],
+      "edges": [{"kind": "port", "from": 0, "to": 1,
+                 "pin": {"path": [["c", 4, "cg"]], "name": "i", "child_id": 0, "direction": 0}}]}
+  })");
+  j["start"] = {{"path", {2}}, {"term_id", termId}, {"bit", bit ? nlohmann::json(*bit) : nlohmann::json()}};
+  return j;
+}
+
+} // namespace
+
+TEST_F(OpenInstance, AClickedInputTheBoxLeavesUnusedIsWiredToItsNet) {
+  EquipotentialView::showInstance(unusedInputsBox());
+  frame(3);
+  moveTo(pinScreen(kU2, "A"));
+  click();
+  ASSERT_EQ(sent("load_equipotential").size(), 1u);
+
+  const auto reply = unusedInputReply(20);
+  Equipotential eq = reply.get<Equipotential>();
+  ASSERT_TRUE(EquipotentialView::addStartPin(reply, eq));
+  // The pin, as the box's, on the top-level node of the net's graph.
+  ASSERT_EQ(eq.occurrences.size(), 2u);
+  const auto& added = eq.occurrences[1];
+  EXPECT_EQ(added.path, kU2);
+  EXPECT_EQ(added.pathModels, (std::vector<std::string>{"sub"}));
+  EXPECT_TRUE(added.has_instances);
+  EXPECT_EQ(added.term.name, "A");
+  EXPECT_EQ(added.term.child_id, 20u);
+  EXPECT_EQ(added.term.direction, Direction::Input);
+  EXPECT_FALSE(added.term.bit.has_value());
+  ASSERT_TRUE(eq.graph.has_value());
+  EXPECT_EQ(eq.graph->nodes[0].occurrences, (std::vector<size_t>{1}));
+  EXPECT_EQ(eq.graph->nodes[1].occurrences, (std::vector<size_t>{0}));
+  // Only once.
+  EXPECT_FALSE(EquipotentialView::addStartPin(reply, eq));
+
+  add(eq);
+  frame(3);
+  // The port drives u2.A, which is no longer open, and g0 through c's pin.
+  ASSERT_NE(pin(kU2, "A"), nullptr);
+  EXPECT_FALSE(pin(kU2, "A")->open);
+  EXPECT_FALSE(pin(kU2, "A")->pending);
+  EXPECT_TRUE(pin(kU2, "Y")->open);
+  const InstanceShape* u2 = shape(kU2);
+  const InstanceShape* g0 = shape({{4, "c"}, {6, "g0"}});
+  const InstanceShape* c  = frameOf({{4, "c"}});
+  ASSERT_TRUE(u2 && g0 && c);
+  bool toBox = false, toFrame = false;
+  for (const auto& n : sv().nets) {
+    toBox   = toBox   || n.dstInstance == u2->id;
+    toFrame = toFrame || n.dstInstance == c->id;
+  }
+  EXPECT_TRUE(toBox);
+  EXPECT_TRUE(toFrame);  // still split at c's pin: the graph holds every end
+}
+
+TEST_F(OpenInstance, TheReplyHandlerWiresAnUnusedInputItWasAskedAbout) {
+  // As the app gets it: the reply through setupProvider()'s handler.
+  GUIData gui;
+  AppState state;
+  state.guiData  = &gui;
+  state.provider = &provider;
+  setupProvider(state);
+  EquipotentialView::showInstance(unusedInputsBox());
+  frame(3);
+  provider.deliver(unusedInputReply(20).dump());
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  EXPECT_EQ(gui.equipotentials_[0]->occurrences.size(), 2u);
+  EXPECT_EQ(gui.equipotentials_[0]->occurrences.back().path, kU2);
+  for (int i = 0; i < 3; ++i) {
+    unsigned char* px; int w, h;
+    ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    ImGui::NewFrame();
+    ImGui::Begin("Schematic");
+    EquipotentialView::renderSchematic(gui.equipotentials_);
+    ImGui::End();
+    ImGui::Render();
+  }
+  ASSERT_NE(pin(kU2, "A"), nullptr);
+  EXPECT_FALSE(pin(kU2, "A")->open);
+  SelectionStore::setListener({});
+  gui.clearEquipotentials();
+  delete gui.netlist_;
+}
+
+TEST_F(OpenInstance, ATraceFromABoxInputReachesTheBox) {
+  // Trace to Driver from u2.A: the cone's first net lists its driver, the
+  // top port t, and no pin in u2 -- a trace lists leaf pins only, the pin
+  // it entered through included, and u2.A isn't one (used inside u2 or not).
+  // The reply echoes the pin, and the handler adds it.
+  GUIData gui;
+  AppState state;
+  state.guiData  = &gui;
+  state.provider = &provider;
+  setupProvider(state);
+  EquipotentialView::showInstance(unusedInputsBox());
+  frame(3);
+  TraceStore::clear();
+  const int t = TraceStore::begin("u2/A");
+  auto reply = nlohmann::json::parse(R"({
+    "response": "trace_driver_response", "truncated": false,
+    "start": {"path": [2], "term_id": 20, "bit": null},
+    "equipotentials": [
+      {"terms": [{"name": "t", "child_id": 0, "direction": 0, "net": "t", "net_id": 0}],
+       "occurrences": [],
+       "graph": {"nodes": [{"path": [], "net": "t", "net_id": 0, "occurrences": [], "terms": [0]}],
+                 "edges": []}}]
+  })");
+  reply["trace_id"] = t;
+  provider.deliver(reply.dump());
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  const Equipotential& eq = *gui.equipotentials_[0];
+  ASSERT_EQ(eq.occurrences.size(), 1u);
+  EXPECT_EQ(eq.occurrences[0].path, kU2);
+  EXPECT_EQ(eq.occurrences[0].term.child_id, 20u);
+  ASSERT_TRUE(eq.graph.has_value());
+  EXPECT_EQ(eq.graph->nodes[0].occurrences, (std::vector<size_t>{0}));
+  // The box is on the trace: it's a gate the trace reached.
+  ASSERT_TRUE(eq.traceInstances.count(t));
+  EXPECT_TRUE(eq.traceInstances.at(t).count(kU2));
+  for (int i = 0; i < 3; ++i) {
+    unsigned char* px; int w, h;
+    ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    ImGui::NewFrame();
+    ImGui::Begin("Schematic");
+    EquipotentialView::renderSchematic(gui.equipotentials_);
+    ImGui::End();
+    ImGui::Render();
+  }
+  ASSERT_NE(pin(kU2, "A"), nullptr);
+  EXPECT_FALSE(pin(kU2, "A")->open);
+  const InstanceShape* u2 = shape(kU2);
+  ASSERT_NE(u2, nullptr);
+  bool toBox = false;
+  for (const auto& n : sv().nets) toBox = toBox || n.dstInstance == u2->id;
+  EXPECT_TRUE(toBox);
+  // An older host's reply, with no "start": the net as it came.
+  auto older = reply;
+  older.erase("start");
+  older["trace_id"] = TraceStore::begin("u2/A again");
+  gui.clearEquipotentials();
+  provider.deliver(older.dump());
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  EXPECT_TRUE(gui.equipotentials_[0]->occurrences.empty());
+  SelectionStore::setListener({});
+  gui.clearEquipotentials();
+  delete gui.netlist_;
+}
+
+TEST_F(OpenInstance, AnUnusedBusBitOfABoxIsWiredAsThatBit) {
+  EquipotentialView::showInstance(unusedInputsBox());
+  frame(3);
+  const auto reply = unusedInputReply(22, 0);
+  Equipotential eq = reply.get<Equipotential>();
+  ASSERT_TRUE(EquipotentialView::addStartPin(reply, eq));
+  const auto& added = eq.occurrences.back();
+  EXPECT_EQ(added.term.name, "D");
+  EXPECT_EQ(added.term.child_id, 22u);
+  EXPECT_EQ(added.term.bit, std::optional<int>(0));
+  EXPECT_EQ(added.term.getString(), "D[0]");
+}
+
+TEST_F(OpenInstance, AStartPinIsOnlyAddedWhenTheNetMissesIt) {
+  EquipotentialView::showInstance(unusedInputsBox());
+  frame(3);
+  auto tryAdd = [](const nlohmann::json& reply) {
+    Equipotential eq = reply.get<Equipotential>();
+    return EquipotentialView::addStartPin(reply, eq);
+  };
+  // Something inside the box is on the net: folding moves it onto the pin.
+  auto inside = unusedInputReply(20);
+  inside["occurrences"].push_back(nlohmann::json::parse(
+      R"({"path": [["u2", 2, "sub"], ["g1", 7, "BUF"]], "name": "I", "child_id": 0, "direction": 0})"));
+  EXPECT_FALSE(tryAdd(inside));
+  // Not found, no net at all (the unconnected case), no start echoed.
+  auto missing = unusedInputReply(20);
+  missing["found"] = false;
+  EXPECT_FALSE(tryAdd(missing));
+  auto empty = unusedInputReply(20);
+  empty["terms"] = nlohmann::json::array();
+  empty["occurrences"] = nlohmann::json::array();
+  EXPECT_FALSE(tryAdd(empty));
+  auto noStart = unusedInputReply(20);
+  noStart.erase("start");
+  EXPECT_FALSE(tryAdd(noStart));
+  // A top-level port is a term the host lists itself.
+  auto port = unusedInputReply(0);
+  port["start"]["path"] = nlohmann::json::array();
+  EXPECT_FALSE(tryAdd(port));
+  // A pin of an instance not drawn, or a term the box doesn't have.
+  auto other = unusedInputReply(20);
+  other["start"]["path"] = {9};
+  EXPECT_FALSE(tryAdd(other));
+  EXPECT_FALSE(tryAdd(unusedInputReply(99)));
+}
+
+TEST_F(OpenInstance, AStartPinWithNoGraphLevelForItDropsTheGraph) {
+  // The box sits in a module the graph has no node for: the net is drawn
+  // whole rather than split with an end on no node.
+  auto start = unusedInputsBox();
+  start.path       = {{8, "m"}, {2, "u2"}};
+  start.pathIds    = {8, 2};
+  start.pathModels = {"mod", "sub"};
+  EquipotentialView::showInstance(start);
+  frame(3);
+  auto reply = unusedInputReply(20);
+  reply["start"]["path"] = {8, 2};
+  Equipotential eq = reply.get<Equipotential>();
+  ASSERT_TRUE(EquipotentialView::addStartPin(reply, eq));
+  EXPECT_FALSE(eq.graph.has_value());
+  EXPECT_EQ(eq.occurrences.back().path, start.path);
+}
 
 namespace {
 

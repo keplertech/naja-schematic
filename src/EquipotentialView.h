@@ -126,6 +126,13 @@ class EquipotentialView {
     // ("found", "start") and nothing on its net but that pin, marks it
     // unconnected and returns true.
     static bool noteUnconnectedReply(const json& reply, const Equipotential& eq);
+    // For an equipotential_response asked for a pin of a box (an instance
+    // drawn closed): when its net reaches nothing inside the box (an input
+    // the module leaves unused), the host lists no pin there, not even the
+    // one asked about -- folding (SchematicLayout::foldIntoBoxes()) has
+    // nothing to move onto the box. Adds that pin to `eq`, on its graph
+    // node, so the wire reaches the box; returns true if it did.
+    static bool addStartPin(const json& reply, Equipotential& eq);
 
     // Opening a hierarchical instance (its box's "+"): it's drawn as its
     // contents -- its model's nets, through load_instance_view -- in its

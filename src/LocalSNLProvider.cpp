@@ -1404,12 +1404,17 @@ static constexpr size_t kMaxTraceNets = 500;
 
 std::string LocalSNLProvider::buildTraceDriverResponse(const json& req) const {
   // The viewer's trace_id is echoed back, so it knows which trace the nets
-  // are for (see TraceStore).
+  // are for (see TraceStore). So is the pin traced from ("start"), as for
+  // load_equipotential: a box's pin isn't a leaf, so its net lists it
+  // nowhere, and the viewer adds it to the first net (protocol.py: same).
   auto reply = [&req](json equis, bool truncated) {
     json r = {{"response", "trace_driver_response"},
               {"equipotentials", std::move(equis)},
               {"truncated", truncated}};
     if (req.contains("trace_id")) r["trace_id"] = req["trace_id"];
+    r["start"] = {{"path", req.value("path", json::array())},
+                  {"term_id", req.value("term_id", json())},
+                  {"bit", req.value("bit", json())}};
     return r.dump();
   };
   const std::string empty = reply(json::array(), false);

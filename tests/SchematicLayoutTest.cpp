@@ -1647,6 +1647,37 @@ TEST(RouteNets, AFrameWithPinsKeepsOuterTrunksOutsideAndInnerOnesInside) {
   for (const auto& s : r[1].segments) EXPECT_GE(std::min(s.a.x, s.b.x), 100.f - 1e-3f);
 }
 
+TEST(RouteNets, ABoxBelowAFrameDoesNotCloseTheChannelsInsideIt) {
+  // A frame from x=100 to 300, a gate in it from x=180, and a box below the
+  // frame (a sibling in the frame's column) spanning x=90..200: over the
+  // whole sheet no strip between the frame's left edge and the gate is free.
+  // The wire from the frame pin's inner face to the gate's input must still
+  // run between them, inside the frame -- not past the gate, out of the
+  // frame on the left, and back.
+  const RouteRect gate{180.f, 40.f, 240.f, 80.f}, below{90.f, 150.f, 200.f, 250.f};
+  const std::vector<RouteRegion> frames = {{{100.f, 0.f, 300.f, 100.f}, true}};
+  for (bool confined : {false, true}) {
+    RouteNet inner{{{100.f, 50.f}, true}, {{{180.f, 70.f}, false}}};
+    inner.confined = confined;
+    if (confined) inner.inside = {0};
+    auto r = routeNets({inner}, {gate, below}, {}, frames);
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_EQ(r[0].home, 0) << confined;
+    const float x = trunkX(r[0], 100.f, 180.f);
+    EXPECT_FALSE(std::isnan(x)) << confined;
+    for (const auto& s : r[0].segments) {
+      EXPECT_GE(std::min(s.a.x, s.b.x), 100.f - 1e-3f) << confined;
+      EXPECT_LE(std::max(s.a.x, s.b.x), 180.f + 1e-3f) << confined;
+      EXPECT_FALSE(crosses(s, gate)) << confined;
+    }
+  }
+  // A net outside the frame, to the box's left pin, keeps its channel.
+  RouteNet outer{{{40.f, 50.f}, true}, {{{90.f, 200.f}, false}}};
+  auto o = routeNets({outer}, {{0.f, 0.f, 40.f, 100.f}, gate, below}, {}, frames);
+  const float ox = trunkX(o[0], 40.f, 90.f);
+  EXPECT_FALSE(std::isnan(ox));
+}
+
 TEST(RouteNets, AConfinedNetsSpineGoesAroundAFrameItIsNotIn) {
   // Two columns of boxes, a frame between them at the wire's height.
   const std::vector<RouteRect> boxes = {{0.f, 0.f, 40.f, 200.f}, {140.f, 150.f, 160.f, 200.f},
