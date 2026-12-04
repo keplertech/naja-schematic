@@ -48,6 +48,9 @@ constexpr float kPortTickBaseLen  = SchematicLayout::kPinTick; // world-space "1
 constexpr float kMinPortTickLen   = 2.5f;
 constexpr float kWireBaseThickness = 2.0f; // world-space "1x zoom" wire thickness
 constexpr float kMinWireThickness  = 0.75f;
+// A highlighted wire (a trace's, a style's or a diagnosis' color) is the
+// point of the drawing: it never fades out, held at this width instead.
+constexpr float kMinHighlightedWirePx = 1.0f;
 
 // Junction dot: a filled circle marks a real electrical branch
 // (one driver pin feeding more than one receiver) -- two wires that merely
@@ -136,6 +139,16 @@ float labelFontSize(float baseSize, float scale) {
 float zoomedSizeOrHidden(float baseSize, float scale, float minPx) {
     float sz = baseSize * scale;
     return sz < minPx ? 0.0f : sz;
+}
+
+// A wire's width on screen: plain wires fade out with the labels, colored
+// ones are held at kMinHighlightedWirePx. A wire drawn faint (only hidden
+// traces show it) isn't highlighted.
+float wireThickness(float baseSize, float scale, ImU32 color, bool striped) {
+    const bool opaque = ((color >> IM_COL32_A_SHIFT) & 0xFF) == 0xFF;
+    const bool highlighted = striped || (opaque && color != kPaperWireColor);
+    if (highlighted) return std::max(baseSize * scale, kMinHighlightedWirePx);
+    return zoomedSizeOrHidden(baseSize, scale, kMinWireThickness);
 }
 
 // Picks black or white text (by relative luminance) so a label stays legible
@@ -1325,9 +1338,10 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
     float srcSide = (srcPort->lx >= 0.0f) ? 1.0f : -1.0f;
     float dstSide = (dstPort->lx >= 0.0f) ? 1.0f : -1.0f;
 
-    // Too thin to matter at this zoom -- same fade policy as labels/pin dots.
-    float thickness = zoomedSizeOrHidden(net.width > 0.0f ? net.width : kWireBaseThickness,
-                                         transform.scale, kMinWireThickness);
+    // A plain wire too thin to matter at this zoom fades out, like labels
+    // and pin dots; a highlighted one stays (wireThickness()).
+    float thickness = wireThickness(net.width > 0.0f ? net.width : kWireBaseThickness,
+                                    transform.scale, net.color, false);
     if (thickness <= 0.0f) return;
     if (net.isBus) thickness *= 2.0f;
 
@@ -1401,8 +1415,8 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
 
 void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
                               const ImVec2& canvasPos, const ImVec2& canvasSize) const {
-    float thickness = zoomedSizeOrHidden(route.width > 0.0f ? route.width : kWireBaseThickness,
-                                         transform.scale, kMinWireThickness);
+    float thickness = wireThickness(route.width > 0.0f ? route.width : kWireBaseThickness,
+                                    transform.scale, route.color, route.stripeColors.size() >= 2);
     if (thickness <= 0.0f) return;
     if (route.isBus) thickness *= 2.0f;
     // The selected net: a halo in the selection color under its wires and

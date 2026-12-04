@@ -493,6 +493,30 @@ std::pair<float, float> span(const LinePainter::Line& l) {
 }
 } // namespace
 
+// Zoomed far out, a plain wire fades out with the labels, but a highlighted
+// one (a trace's color, or striped by two traces) stays, at least 1 px wide;
+// one drawn faint (only hidden traces show it) fades out like a plain one.
+TEST(WireZoom, HighlightedWiresNeverFadeOut) {
+  SchematicView::NetRoute route;
+  route.segments = { { ImVec2(0.f, 50.f), ImVec2(100.f, 50.f) } };
+  const float farOut = 0.2f;  // a 2-unit wire: 0.4 px
+  EXPECT_EQ(drawn(route, farOut).lines.size(), 0u);
+  EXPECT_EQ(drawn(route, 1.0f).lines.size(), 1u);
+
+  SchematicView::NetRoute traced = route;
+  traced.color = IM_COL32(74, 168, 255, 255);
+  EXPECT_EQ(drawn(traced, farOut).lines.size(), 1u);
+
+  SchematicView::NetRoute striped = route;
+  striped.color = IM_COL32(20, 20, 20, 255);
+  striped.stripeColors = { IM_COL32(74, 168, 255, 255), IM_COL32(255, 160, 0, 255) };
+  EXPECT_FALSE(drawn(striped, farOut).lines.empty());
+
+  SchematicView::NetRoute faint = route;
+  faint.color = IM_COL32(150, 150, 150, 55);
+  EXPECT_EQ(drawn(faint, farOut).lines.size(), 0u);
+}
+
 // Dashes are 6 on, 4 off, anchored to world coordinates (not to where a
 // segment starts), so dashes line up across segments and don't crawl as a
 // wire grows; either direction of a segment gives the same dashes.
