@@ -166,6 +166,8 @@ path = [
   "src/WebSocketProvider.h",
   "src/main_native.cpp",
   "src/main_render.cpp",
+  "src/BrowserFiles.cpp",
+  "src/BrowserFiles.h",
   "src/main_wasm.cpp",
   "src/wasm_files_pre.js",
   "tests/DiagnosisStoreTest.cpp",
