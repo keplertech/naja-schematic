@@ -7,7 +7,8 @@ BUILD_DIR is a WASM build of the viewer with naja linked in
 (-DNAJA_SCHEMATIC_WASM_NAJA=ON, see the top README); SITE_DIR is created or
 replaced. The site is the landing page (index.html), the viewer page
 (viewer.html: the build's page, with demo.js run before the viewer's script
-to name the design to load) and the designs (each a compressed netlist or
+to name the design to load, and tour.js, its guided tour), the README's
+demo video (demo.gif, shown on the landing page) and the designs (each a compressed netlist or
 a directory of RTL), with their notices
 (designs/NOTICE.txt, written from REUSE.toml, and the license texts it
 names, in designs/LICENSES/). Serve it over HTTP, e.g.
@@ -33,7 +34,8 @@ def assemble_site(build_dir: Path, site_dir: Path) -> None:
         raise SystemExit(
             f"{build_dir / 'naja-schematic.html'}: expected one naja-schematic.js "
             f"script tag, found {len(scripts)}")
-    page = page.replace(scripts[0], '<script src="demo.js"></script>\n    ' + scripts[0])
+    page = page.replace(scripts[0], '<script src="demo.js"></script>\n    '
+                        '<script src="tour.js"></script>\n    ' + scripts[0])
     page = re.sub(r"<title>.*?</title>", "<title>naja-schematic</title>", page, count=1)
 
     if site_dir.exists():
@@ -42,8 +44,9 @@ def assemble_site(build_dir: Path, site_dir: Path) -> None:
     (site_dir / "viewer.html").write_text(page, encoding="utf-8")
     for name in ("naja-schematic.js", "naja-schematic.wasm"):
         shutil.copy2(build_dir / name, site_dir / name)
-    for name in ("index.html", "demo.js"):
+    for name in ("index.html", "demo.js", "tour.js"):
         shutil.copy2(DEMO / name, site_dir / name)
+    shutil.copy2(ROOT / "docs" / "demo.gif", site_dir / "demo.gif")
     # A design is one compressed file, or a directory of RTL.
     designs = sorted((DEMO / "designs").glob("*.gz")) + sorted(
         path for path in (DEMO / "designs").iterdir() if path.is_dir())

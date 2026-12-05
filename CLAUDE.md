@@ -276,10 +276,15 @@ to set `Module.najaFiles`/`najaDesign`/`najaLayout` from its design list
 and to say in the page's footer what the first view shows. Every design
 opens on a start trace (`trace`, a mid-sized fan-in cone across a few
 modules: the top sheet of a real design is unreadable).
+`demo/tour.js` is its guided tour (a step card, opened by itself on a
+first visit; explanation only, the canvas can't be pointed into), and on a
+touch-only device a "needs a mouse" notice that holds the wasm back
+(`Module.instantiateWasm`) unless the reader goes on anyway.
 `demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it,
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
 unless every design loads with its expected top, its start trace answered
-with some nets and no console error -- add a design to both `demo.js` and
+with some nets, its tour stepped through and no console error (and a
+phone gets the notice) -- add a design to both `demo.js` and
 its `EXPECTED_TOPS`. A design in `demo/designs/` is a gzip-compressed
 netlist (naja reads it as it is; tinyRocket, with the sky130 Liberty) or a
 directory of RTL as upstream wrote it, loaded through a slang file list

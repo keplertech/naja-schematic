@@ -33,6 +33,7 @@ path = [
   "demo/check_site.py",
   "demo/demo.js",
   "demo/index.html",
+  "demo/tour.js",
   "docs/demo.gif",
   "docs/headless_export.png",
   "docs/review_format.md",

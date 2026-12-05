@@ -18,6 +18,10 @@
       section { margin-top: 40px; color: #4a5263; font-size: 14px; }
       section h3 { color: #1d2330; font-size: 16px; margin-bottom: 4px; }
       code { font-size: 13px; }
+      .touch { display: none; margin: 0 0 24px; padding: 12px 16px; border-radius: 8px;
+               background: #fff4d6; border: 1px solid #e8cf8a; }
+      @media (hover: none) and (pointer: coarse) { .touch { display: block; } }
+      img.video { display: block; width: 100%; height: auto; border: 1px solid #d9dde5; border-radius: 8px; }
     </style>
   </head>
   <body>
@@ -28,9 +32,18 @@
         gate-level netlist or RTL, is read and explored on this page, with
         nothing sent to a server. Pick a design to open it.
       </p>
+      <p class="touch">
+        The viewer needs a mouse (wheel to zoom, right-click for its menus):
+        open this page on a computer to explore the designs.
+        <a href="#video">The video below</a> shows what it does.
+      </p>
       <div class="designs" id="designs"></div>
       <section>
         <h3>What to try</h3>
+        <p>
+          A short tour opens with the design the first time; the
+          <em>Tour</em> button at the bottom right of the viewer brings it back.
+        </p>
         <p>
           Open an instance in the hierarchy tree, click a pin in the
           schematic to follow its net, or right-click a pin and choose
@@ -38,6 +51,9 @@
           and choose <em>Show Sources</em> to read where it's written.
           Help &gt; Keyboard Shortcuts lists the controls.
         </p>
+        <h3 id="video">In motion</h3>
+        <img class="video" src="demo.gif" loading="lazy"
+             alt="naja-schematic on tinyRocket: a fan-in trace across module boundaries, two overlaid traces with striped shared wires, a net followed through the hierarchy, a large clock net summarized, then Show Sources on a gate">
         <h3>The designs</h3>
         <p>
           Two open-source RISC-V cores. tinyRocket is a gate-level netlist,
