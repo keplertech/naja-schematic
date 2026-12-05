@@ -594,6 +594,10 @@ struct InstanceShape {
     // drawn as an unknown cell (SchematicView), its pins' sides inferred.
     BlackBoxKind blackbox = BlackBoxKind::None;
     std::string modelName;  // "port" for a top-level port stub, else empty
+    // A "port" standing for an opened instance's pin (SchematicLayout::
+    // BoundaryPin), on its frame's edge: drawn as a frame pin (a marker on
+    // the edge, its name inside) rather than a flag, open outside the frame.
+    bool onFrameEdge = false;
     // The instance's cell model (the last of its path's model names; "" if
     // unknown), drawn under the symbol when `showModel` is set -- see
     // ViewOptions' instance_label. `hideName` leaves the name out (the

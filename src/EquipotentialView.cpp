@@ -1471,10 +1471,15 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // pin it collapsed into. Used by pass 4 to redirect wire endpoints.
     std::map<int, int> logicalToRenderedPortId;
 
+    // An opened instance's pins with nothing outside in view, with Show
+    // Hierarchy: kept out of the placement, then put on the instance's frame
+    // edge, where the box had them (see below).
+    std::vector<InstanceShape> edgePins;
     for (auto& [key, mi] : minsts) {
-        // An opened instance's pin, alone on its net in view: a port flag in
-        // its frame, placed like a box (the size of the flag and its name)
-        // and turned into a flag once laid out (see below).
+        // An opened instance's pin, alone on its net in view: on its frame's
+        // edge (above), or without frames a port flag in among its contents,
+        // placed like a box (the size of the flag and its name) and turned
+        // into a flag once laid out (see below).
         if (auto bp = g_boundaryPins.find(key); bp != g_boundaryPins.end() && !mi.ports.empty()) {
             const BoundaryPin& pin = bp->second;
             InstanceShape inst;
@@ -1493,8 +1498,21 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             p.color     = DiagnosisStore::netColor(pin.owner, stripBusIndex(p.name));
             inst.w      = boundaryFlagWidth(p.name);
             inst.h      = boundaryFlagHeight();
-            inst.ports.push_back(p);
             pathToInstId[key] = inst.id;
+            if (g_showHierarchy) {
+                // A point on the edge: an input's wire goes in rightwards,
+                // an output's comes in from the left. Open: its net outside
+                // isn't in the view (a click loads it).
+                inst.onFrameEdge = true;
+                inst.w = inst.h = 0.f;
+                p.lx      = p.isInput ? 1.0f : -1.0f;
+                p.open    = true;
+                p.pending = g_pendingPinNets.isPending(pinRequestKey(g_portEquiByPortId[p.id]), ImGui::GetTime());
+                inst.ports.push_back(p);
+                edgePins.push_back(std::move(inst));
+                continue;
+            }
+            inst.ports.push_back(p);
             g_schematic.instances.push_back(std::move(inst));
             continue;
         }
@@ -1837,8 +1855,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     std::map<InstancePath, int> frameIdOf;  // the frames drawn, by module
     if (g_showHierarchy) {
         std::map<InstancePath, LeafHier> leafHier;
+        std::set<InstancePath> onEdge;
+        for (const auto& e : edgePins) onEdge.insert(e.path);
         for (const auto& [path, mi] : minsts)
-            leafHier[path] = { mi.path, mi.pathModels, placement.level[nodeOfShape[pathToInstId[path]]] };
+            if (!onEdge.count(path))
+                leafHier[path] = { mi.path, mi.pathModels, placement.level[nodeOfShape[pathToInstId[path]]] };
         std::set<InstancePath> frameSet = framePaths(leafHier);
         // Each drawn end's graph node, by its pin: (instance path, term,
         // bit), {} for a port. An end with none (a fanout summary) leaves
@@ -1943,6 +1964,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 side.first = std::max(side.first, slot.labelW);
                 ++side.second;
             }
+            for (const auto& e : edgePins) {
+                auto& side = sides[g_boundaryPins.at(e.path).owner][e.ports[0].isInput ? 0 : 1];
+                side.first = std::max(side.first, netLabelWidth(e.ports[0].name));
+                ++side.second;
+            }
             for (const auto& [frame, s] : sides) {
                 FrameRoom& r = room[frame];
                 for (int k = 0; k < 2; ++k) {
@@ -2034,18 +2060,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                         want.push_back({ innerWant(order[j]).value_or(shape.y + kGroupHeader), order[j] });
                 std::stable_sort(want.begin(), want.end(),
                                  [](const auto& a, const auto& b) { return a.first < b.first; });
-                const float lo = shape.y + kGroupHeader, hi = shape.y + shape.h - kGroupPad;
-                std::vector<float> ys(want.size());
-                for (size_t k = 0; k < want.size(); ++k) {
-                    float y = std::round(want[k].first / kGrid) * kGrid;
-                    if (k > 0) y = std::max(y, ys[k - 1] + kPinPitch);
-                    ys[k] = std::max(y, lo);
-                }
-                for (size_t k = want.size(); k-- > 0;) {
-                    float y = std::min(ys[k], hi);
-                    if (k + 1 < want.size()) y = std::min(y, ys[k + 1] - kPinPitch);
-                    ys[k] = y;
-                }
+                std::vector<float> wantY;
+                for (const auto& w : want) wantY.push_back(w.first);
+                const std::vector<float> ys = stackEdgePins(wantY, shape.y + kGroupHeader,
+                                                            shape.y + shape.h - kGroupPad);
                 for (size_t k = 0; k < want.size(); ++k) {
                     FramePinSlot& slot = framePins[want[k].second];
                     slot.y      = ys[k];
@@ -2067,6 +2085,50 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             }
             at = next;
         }
+
+        // An opened instance's pins with nothing outside in view, on its
+        // frame's edges -- inputs left, outputs right, as its box had them --
+        // each level with what it leads to inside, as frame pins are.
+        std::map<InstancePath, size_t> eiOfEdgePin;
+        for (size_t ei = 0; ei < equiEnds.size(); ++ei)
+            for (const auto& we : equiEnds[ei])
+                if (!we.isTerm && g_boundaryPins.count(we.path)) eiOfEdgePin.emplace(we.path, ei);
+        auto edgeWant = [&](const InstanceShape& e) -> std::optional<float> {
+            auto it = eiOfEdgePin.find(e.path);
+            if (it == eiOfEdgePin.end()) return std::nullopt;
+            for (const auto& we : equiEnds[it->second])
+                if (!we.isTerm && we.path != e.path)
+                    if (auto at = pinWorld(we)) return at->y;
+            return std::nullopt;
+        };
+        std::map<std::pair<InstancePath, bool>, std::vector<size_t>> edgeSides;  // (frame, input) -> pins
+        for (size_t i = 0; i < edgePins.size(); ++i)
+            edgeSides[{ g_boundaryPins.at(edgePins[i].path).owner, edgePins[i].ports[0].isInput }].push_back(i);
+        std::set<InstancePath> placedEdgePins;
+        for (const auto& [side, pins] : edgeSides) {
+            auto fit = frameOf.find(side.first);
+            if (fit == frameOf.end()) continue;
+            const InstanceShape& frame = *fit->second;
+            std::vector<std::pair<float, size_t>> want;
+            for (size_t i : pins) want.push_back({ edgeWant(edgePins[i]).value_or(frame.y + kGroupHeader), i });
+            std::stable_sort(want.begin(), want.end(),
+                             [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::vector<float> wantY;
+            for (const auto& w : want) wantY.push_back(w.first);
+            const std::vector<float> ys = stackEdgePins(wantY, frame.y + kGroupHeader, frame.y + frame.h - kGroupPad);
+            for (size_t k = 0; k < want.size(); ++k) {
+                InstanceShape& e = edgePins[want[k].second];
+                e.x = side.second ? frame.x : frame.x + frame.w;
+                e.y = ys[k];
+                placedEdgePins.insert(e.path);
+            }
+        }
+        // (No frame to put them on: not drawn.)
+        for (auto it = edgePins.begin(); it != edgePins.end();) {
+            if (placedEdgePins.count(it->path)) { ++it; continue; }
+            pathToInstId.erase(it->path);
+            it = edgePins.erase(it);
+        }
     }
 
     // Opened instances' port flags, now in place: drawn from the pin end
@@ -2081,6 +2143,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         inst.w = inst.h = 0.f;
         p.lx = p.isInput ? 1.0f : -1.0f;
     }
+    for (auto& e : edgePins) g_schematic.instances.push_back(std::move(e));
 
     // Pass 3: top-level ports, on the sheet's edges -- inputs
     // left of everything, outputs right of it -- each level with the pin it
@@ -2510,6 +2573,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 (inst.modelName == "port" ? keepOut : obstacles).push_back(l.rect);
             // An opened instance's port flag is inside its frame, among
             // the contents: routed around.
+            if (inst.onFrameEdge && !inst.ports.empty()) {  // its name, inside the frame
+                obstacles.push_back(edgePinLabelRect(inst, inst.ports[0]));
+                continue;
+            }
             if (inst.modelName == "port" && !inst.path.empty() && !inst.ports.empty()) {
                 const Port& p = inst.ports[0];
                 const float fw = boundaryFlagWidth(p.name), fh = 0.5f * boundaryFlagHeight();

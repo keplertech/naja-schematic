@@ -609,7 +609,7 @@ TEST_F(OpenInstance, TheBoxIsReplacedByItsContentsInItsFrame) {
   EXPECT_LE(g0->x + g0->w, fr->x + fr->w);
 }
 
-TEST_F(OpenInstance, TheNetGoesOnThroughThePinAndTheOtherPinIsAFlag) {
+TEST_F(OpenInstance, TheNetGoesOnThroughThePinAndTheOtherPinIsOnTheFramesEdge) {
   showU2();
   open();
   // u1.Q is wired to g0.I (through u2.A, which has no box now).
@@ -619,19 +619,38 @@ TEST_F(OpenInstance, TheNetGoesOnThroughThePinAndTheOtherPinIsAFlag) {
   bool wired = false;
   for (const auto& n : sv().nets) wired = wired || (n.srcInstance == u1->id && n.dstInstance == g0->id);
   EXPECT_TRUE(wired);
-  // A goes on outside: no flag. Y has nothing outside: a flag inside the
-  // frame, after the buffer, its wire from g0.O.
+  // A goes on outside: no pin of its own. Y has nothing outside: a pin on
+  // the frame's right edge, where the box had it, open (its net outside
+  // isn't shown), its wire from g0.O.
   EXPECT_EQ(flagNamed("A"), nullptr);
   const InstanceShape* y = flagNamed("Y");
   ASSERT_NE(y, nullptr);
   EXPECT_FALSE(y->ports[0].isInput);
-  EXPECT_GT(y->x, g0->x + g0->w);
-  bool toFlag = false;
-  for (const auto& n : sv().nets) toFlag = toFlag || (n.srcInstance == g0->id && n.dstInstance == y->id);
-  EXPECT_TRUE(toFlag);
+  EXPECT_TRUE(y->onFrameEdge);
+  EXPECT_TRUE(y->ports[0].open);
+  bool toPin = false;
+  for (const auto& n : sv().nets) toPin = toPin || (n.srcInstance == g0->id && n.dstInstance == y->id);
+  EXPECT_TRUE(toPin);
   const InstanceShape* fr = frameOf({{2, "u2"}});
   ASSERT_NE(fr, nullptr);
-  EXPECT_LE(y->x, fr->x + fr->w);
+  EXPECT_FLOAT_EQ(y->x, fr->x + fr->w);
+  EXPECT_GT(y->y, fr->y);
+  EXPECT_LT(y->y, fr->y + fr->h);
+}
+
+// Clicking a pin on the frame's edge loads the instance pin's net outside.
+TEST_F(OpenInstance, ClickingAPinOnTheFramesEdgeLoadsItsNet) {
+  showU2();
+  open();
+  const InstanceShape* y = flagNamed("Y");
+  ASSERT_NE(y, nullptr);
+  moveTo(toScreen(ImVec2(y->x, y->y)));
+  EXPECT_EQ(sv().hoveredPortId, y->ports[0].id);
+  click();
+  const auto reqs = sent("load_equipotential");
+  ASSERT_EQ(reqs.size(), 1u);
+  EXPECT_EQ(reqs[0]["path"], nlohmann::json::array({2}));
+  EXPECT_EQ(reqs[0]["term_id"], 21);
 }
 
 TEST_F(OpenInstance, TheFramesGlyphClosesIt) {
@@ -650,7 +669,9 @@ TEST_F(OpenInstance, TheFramesGlyphClosesIt) {
   EXPECT_EQ(flagNamed("Y"), nullptr);
 }
 
-TEST_F(OpenInstance, AnInstanceShownAloneOpensAsASheetOfItsPins) {
+// The box's pins stay where they were, on the frame's edges, and the
+// contents are wired to them -- not a sheet of port flags inside the frame.
+TEST_F(OpenInstance, AnInstanceShownAloneOpensWithItsPinsOnItsFrame) {
   EquipotentialView::StartInstance start;
   start.path         = {{2, "u2"}};
   start.pathIds      = {2};
@@ -667,9 +688,21 @@ TEST_F(OpenInstance, AnInstanceShownAloneOpensAsASheetOfItsPins) {
   const InstanceShape* g0 = shape({{2, "u2"}, {5, "g0"}});
   ASSERT_TRUE(a && y && g0);
   EXPECT_TRUE(a->ports[0].isInput);
-  // Input flag, then the buffer, then the output flag.
+  EXPECT_TRUE(a->onFrameEdge && y->onFrameEdge);
+  EXPECT_TRUE(a->ports[0].open && y->ports[0].open);
+  const InstanceShape* fr = frameOf({{2, "u2"}});
+  ASSERT_NE(fr, nullptr);
+  // Input on the left edge, then the buffer, then the output on the right.
+  EXPECT_FLOAT_EQ(a->x, fr->x);
+  EXPECT_FLOAT_EQ(y->x, fr->x + fr->w);
   EXPECT_LT(a->x, g0->x);
   EXPECT_GT(y->x, g0->x + g0->w);
+  // Each level with the buffer pin it's wired to: straight wires.
+  const Port* in  = pin({{2, "u2"}, {5, "g0"}}, "I");
+  const Port* out = pin({{2, "u2"}, {5, "g0"}}, "O");
+  ASSERT_TRUE(in && out);
+  EXPECT_FLOAT_EQ(a->y, portAnchor(*g0, *in).y);
+  EXPECT_FLOAT_EQ(y->y, portAnchor(*g0, *out).y);
 }
 
 TEST_F(OpenInstance, TooManyInstancesLeavesTheBox) {

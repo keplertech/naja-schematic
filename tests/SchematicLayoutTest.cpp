@@ -1781,3 +1781,22 @@ TEST(RouteNets, ANetWithPinsOutsideAFrameHasNoHomeThere) {
   auto r = routeNets({net}, c.boxes, c.keepOut, c.frames(240.f));
   EXPECT_EQ(r[0].home, -1);
 }
+
+// ---------------------------------------------------------------------------
+// Pins on a frame's edge
+// ---------------------------------------------------------------------------
+
+TEST(EdgePins, EachLevelWithWhatItLeadsToWhenThereIsRoom) {
+  const auto ys = stackEdgePins({ 42.f, 100.f }, 0.f, 200.f);
+  ASSERT_EQ(ys.size(), 2u);
+  EXPECT_FLOAT_EQ(ys[0], 40.f);  // on the grid
+  EXPECT_FLOAT_EQ(ys[1], 100.f);
+}
+
+TEST(EdgePins, KeptAPitchApartAndInsideTheEdge) {
+  const auto ys = stackEdgePins({ -50.f, 0.f, 0.f, 500.f }, 20.f, 100.f);
+  ASSERT_EQ(ys.size(), 4u);
+  EXPECT_FLOAT_EQ(ys[0], 20.f);
+  for (size_t k = 1; k < ys.size(); ++k) EXPECT_GE(ys[k] - ys[k - 1], kPinPitch - 1e-3f);
+  EXPECT_LE(ys.back(), 100.f);
+}
