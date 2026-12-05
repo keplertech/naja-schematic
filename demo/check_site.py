@@ -8,7 +8,9 @@ design's viewer page in headless Chrome (Playwright, with the installed
 Chrome: `pip install playwright`, no browser download). A design passes once
 the viewer logs that its netlist is loaded, names its expected top and
 answers its start trace (demo.js) with some nets, with no error logged
-(naja's warnings are not errors). Exits non-zero if any design fails, or if
+(naja's warnings are not errors), and its tour (tour.js) opens by itself
+and steps through to its end. On a phone, the page says the viewer needs a
+mouse instead. Exits non-zero if any design fails, or if
 a design (a file or a directory of RTL) has no notice in designs/NOTICE.txt.
 """
 
@@ -62,6 +64,56 @@ def start_nets(lines: list[str]) -> int:
     return 0
 
 
+def walk_tour(page, design: str) -> bool:
+    """The tour opened by itself on this first visit: click Next through
+    it, then Done, which closes it."""
+    card = page.locator("#naja-tour")
+    try:
+        card.wait_for(state="visible", timeout=10000)
+        steps = 0
+        while True:
+            steps += 1
+            if steps > 30:
+                raise RuntimeError("the tour doesn't end")
+            done = card.get_by_role("button", name="Done")
+            if done.count():
+                done.click()
+                break
+            card.get_by_role("button", name="Next").click()
+        card.wait_for(state="detached", timeout=2000)
+    except Exception as error:  # Playwright's timeouts, or the above
+        print(f"{design}: tour: {error}")
+        return False
+    return True
+
+
+def check_phone(browser, base_url: str) -> bool:
+    """On a touch-only device, the viewer page says it needs a mouse and
+    the landing page points at the video."""
+    context = browser.new_context(viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True)
+    page = context.new_page()
+    ok = True
+    try:
+        page.goto(f"{base_url}/")
+        ok &= page.locator(".touch").is_visible()
+        page.goto(f"{base_url}/viewer.html?design={next(iter(EXPECTED_TOPS))}")
+        page.locator("#naja-touch").wait_for(state="visible", timeout=10000)
+        ok &= page.locator("#naja-tour").count() == 0
+        # The viewer is held back until "Try anyway", then loads the design.
+        page.wait_for_timeout(1000)
+        ok &= not page.evaluate("performance.getEntriesByType('resource')"
+                                ".some(e => e.name.endsWith('.wasm'))")
+        page.get_by_role("button", name="Try anyway").click()
+        page.locator("#loading").wait_for(state="hidden", timeout=LOAD_TIMEOUT_S * 1000)
+    except Exception as error:
+        print(f"phone: {error}")
+        ok = False
+    context.close()
+    print(f"phone: {'ok' if ok else 'FAILED'}")
+    return bool(ok)
+
+
 def check_design(browser, base_url: str, design: str, top: str) -> bool:
     lines = []
     errors = []
@@ -89,7 +141,7 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
                 loaded.match(line) for line in lines) and start_nets(lines):
             # A few frames more: drawing the design must not fail either.
             page.wait_for_timeout(2000)
-            ok = not errors
+            ok = not errors and walk_tour(page, design)
             break
         page.wait_for_timeout(250)
     elapsed = time.monotonic() - start
@@ -134,6 +186,7 @@ def main(argv: list[str]) -> int:
                 args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
             results = [check_design(browser, base_url, design, EXPECTED_TOPS[design])
                        for design in designs]
+            results.append(check_phone(browser, base_url))
             browser.close()
     finally:
         server.shutdown()

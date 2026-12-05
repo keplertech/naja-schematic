@@ -10,6 +10,8 @@
 // top: the top module, when the design's kind takes one (SystemVerilog).
 // trace: the pins whose fan-in cones are drawn at start, as the viewer's
 // Trace to Driver draws them ({path: instance names, terminal, bit}).
+// shown: what that first view is, said in the footer and the tour (tour.js);
+// hint: a design's own suggestion, in the footer.
 var NAJA_DEMO_DESIGNS = {
   tinyrocket: {
     title: 'tinyRocket',
@@ -65,8 +67,8 @@ var NAJA_DEMO_DESIGNS = {
     trace: [{terminal: 'core_sleep_o'}],
     shown: 'what wakes the core up: its sleep output (core_sleep_o) traced ' +
            'back through the pending-interrupt logic of the CSRs to the ' +
-           'interrupt inputs and the interrupt-enable register. ' +
-           'Right-click a box and choose Show Sources to read its RTL'
+           'interrupt inputs and the interrupt-enable register',
+    hint: 'Right-click a box and choose Show Sources to read its RTL.'
   }
 };
 
@@ -119,6 +121,7 @@ function showCaption(design) {
   back.style.cssText = 'color: #8cb4ff; margin-right: 14px;';
   caption.appendChild(back);
   var text = design.shown ? 'Shown: ' + design.shown + '. ' : '';
+  if (design.hint) text += design.hint + ' ';
   text += 'Click a hollow pin to follow its net; right-click a pin for ' +
           'Trace to Driver; wheel to zoom, right-drag to pan.';
   caption.appendChild(document.createTextNode(text));

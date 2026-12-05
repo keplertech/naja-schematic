@@ -16,13 +16,24 @@ from `main`.
   Each design opens on a start trace: a cone of a few dozen nets across a
   few modules reads well in a browser window, the top sheet of a real
   design doesn't.
+- `tour.js`: the viewer page's guided tour, run after `demo.js`: a card
+  over the schematic, one step at a time (what's drawn, moving around,
+  following a net, tracing, opening a module, sources), opened by itself
+  on a first visit once the design is drawn (`localStorage` remembers it;
+  the footer's Tour button and `?tour=1` reopen it). It only explains: the
+  canvas can't be pointed into from the page. On a touch-only device the
+  viewer can't be used (wheel zoom, right-click menus): the page says so,
+  points at the video on the landing page, and fetches the viewer's wasm
+  only if the reader goes on anyway (`Module.instantiateWasm`).
 - `assemble_site.py BUILD_DIR SITE_DIR`: assembles the site from a WASM build
   configured with `-DNAJA_SCHEMATIC_WASM_NAJA=ON`. The site carries the
   designs' notices: `designs/NOTICE.txt`, written from `REUSE.toml`, and
-  the license texts it names.
+  the license texts it names, and the README's video (`docs/demo.gif`),
+  shown on the landing page.
 - `check_site.py SITE_DIR`: fails unless every design has its notice and
-  loads in headless Chrome with its expected top, its start trace drawn
-  and no console error.
+  loads in headless Chrome with its expected top, its start trace drawn,
+  its tour stepped through to the end and no console error, and unless a
+  phone gets the notice, no wasm until it goes on, and then the design.
 - `designs/`: the gate-level netlist and its cell library, gzip-compressed
   (naja reads them as they are), and `ibex/`, an RTL design: its sources
   and headers at their paths in the upstream repository, and `ibex.f`, the
