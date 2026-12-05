@@ -950,11 +950,16 @@ shown nets and the opened instances' nets: joined where they share a pin
 -- a shown net reaching an opened instance's pin goes on inside on the
 net on that pin, an instance opened inside another joins its parent's
 nets -- and the opened instance's own pins dropped (it has no box). A pin
-whose net reaches nothing outside the instance is a `BoundaryPin`: a port
-flag inside the frame (an occurrence under a made-up path, the
-instance's plus an id from `kBoundaryIdBase`, never sent; its pin
-requests use the instance's ids and term), placed like a box and turned
-into a flag (`modelName` "port", a non-empty path) once laid out. The
+whose net reaches nothing outside the instance is a `BoundaryPin` (an
+occurrence under a made-up path, the instance's plus an id from
+`kBoundaryIdBase`, never sent; its pin requests use the instance's ids
+and term). With Show Hierarchy it stays where the box had it: on the
+frame's edge (`InstanceShape::onFrameEdge`, inputs left, outputs right),
+kept out of the placement and put level with what it leads to inside
+(`stackEdgePins()`, as frame pins), drawn as a frame pin with an open
+stub outside the edge -- a click loads its net outside. Without frames
+it's a port flag among the contents, placed like a box and turned into a
+flag (`modelName` "port", a non-empty path) once laid out. The
 frame of an opened instance shows "-", which closes it and every
 instance opened inside it. Over the cap nothing opens (the console says
 why).

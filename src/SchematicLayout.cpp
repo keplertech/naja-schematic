@@ -1895,6 +1895,21 @@ std::vector<HierFrame> layoutHierarchyGroups(const std::map<InstancePath, LeafHi
     return frames;
 }
 
+std::vector<float> stackEdgePins(const std::vector<float>& want, float lo, float hi) {
+    std::vector<float> ys(want.size());
+    for (size_t k = 0; k < want.size(); ++k) {
+        float y = std::round(want[k] / kGrid) * kGrid;
+        if (k > 0) y = std::max(y, ys[k - 1] + kPinPitch);
+        ys[k] = std::max(y, lo);
+    }
+    for (size_t k = want.size(); k-- > 0;) {
+        float y = std::min(ys[k], hi);
+        if (k + 1 < want.size()) y = std::min(y, ys[k + 1] - kPinPitch);
+        ys[k] = y;
+    }
+    return ys;
+}
+
 std::set<InstancePath> framePaths(const std::map<InstancePath, LeafHier>& leafHier) {
     std::set<InstancePath> out;
     bool anyNested = false;

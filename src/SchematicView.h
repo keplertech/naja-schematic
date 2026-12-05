@@ -25,6 +25,9 @@ float boundaryFlagHeight();
 // kNetLabelGap each side of it. The name starts kNetLabelGap past the edge
 // (or ends that far before it), on the rect's bottom line.
 SchematicLayout::RouteRect framePinLabelRect(const InstanceShape& frame, const Port& p);
+// The same for an opened instance's pin on its frame's edge
+// (InstanceShape::onFrameEdge), whose shape is the point on the edge.
+SchematicLayout::RouteRect edgePinLabelRect(const InstanceShape& pin, const Port& p);
 
 // The world rect a shape covers when drawn: the shape, plus its name row or
 // its port flag.

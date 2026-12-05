@@ -520,6 +520,13 @@ SchematicLayout::RouteRect framePinLabelRect(const InstanceShape& frame, const P
     return p.lx < 0.0f ? RouteRect{ at.x, y0, at.x + w, y1 } : RouteRect{ at.x - w, y0, at.x, y1 };
 }
 
+SchematicLayout::RouteRect edgePinLabelRect(const InstanceShape& pin, const Port& p) {
+    using namespace SchematicLayout;
+    const float w  = 2.0f * kNetLabelGap + netLabelWidth(p.label.empty() ? p.name : p.label);
+    const float y1 = pin.y - kNetLabelLift, y0 = y1 - kNetLabelH;
+    return p.lx >= 0.0f ? RouteRect{ pin.x, y0, pin.x + w, y1 } : RouteRect{ pin.x - w, y0, pin.x, y1 };
+}
+
 float netLabelWidth(const std::string& label) {
     return ImGui::GetFont()->CalcTextSizeA(SchematicLayout::kNetLabelFontSize, FLT_MAX, 0.0f, label.c_str()).x;
 }
@@ -1278,6 +1285,47 @@ static void drawHierGroupInstance(SchematicPainter* dl, const InstanceShape& ins
     }
 }
 
+// An opened instance's pin on its frame's edge (InstanceShape::onFrameEdge):
+// drawn as the frame's pins are -- a marker on the edge, the name inside
+// above the wire -- plus, while its net outside isn't in view, an open
+// hollow circle outside the edge, where the wire outside would start.
+static void drawFrameEdgePin(SchematicPainter* dl, const InstanceShape& inst, const SchematicView& sv,
+                             const ImVec2& canvasPos, const ImVec2& canvasSize) {
+    if (inst.ports.empty()) return;
+    const Port& p = inst.ports[0];
+    const ImVec2 at = sv.worldToScreen(ImVec2(inst.x, inst.y), canvasPos, canvasSize);
+    const bool hovered = !sv.exporting && p.id == sv.hoveredPortId;
+    const bool pending = !sv.exporting && p.pending;
+    const ImU32 color = hovered ? pal().hover : pending ? pal().pending
+                      : p.color != 0 ? p.color : p.styleColor != 0 ? p.styleColor : pal().pinLine;
+    const float r = std::max(1.5f, 3.0f * sv.transform.scale) * (hovered ? 1.5f : 1.0f);
+    dl->AddRectFilled(ImVec2(at.x - r, at.y - r), ImVec2(at.x + r, at.y + r), color, 0.0f);
+    const float outward = p.lx >= 0.0f ? -1.0f : 1.0f;  // an input's outside is left of the edge
+    const float line = std::max(1.0f, 1.25f * sv.transform.scale);
+    if (p.open && !sv.hideUiGlyphs) {
+        const float cr = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
+        const ImVec2 c(at.x + outward * (r + cr), at.y);
+        dl->AddCircleFilled(c, cr, pending ? color : pal().canvas);
+        dl->AddCircle(c, cr, color, 0, line);
+    }
+    if (p.unconnected) {
+        const float cr = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
+        const ImVec2 c(at.x + outward * (r + cr), at.y);
+        dl->AddLine(ImVec2(c.x - cr, c.y - cr), ImVec2(c.x + cr, c.y + cr), color, line);
+        dl->AddLine(ImVec2(c.x - cr, c.y + cr), ImVec2(c.x + cr, c.y - cr), color, line);
+    }
+    const float labelSize = labelFontSize(SchematicLayout::kNetLabelFontSize, sv.transform.scale);
+    if (labelSize <= 0.0f) return;
+    const std::string& name = p.label.empty() ? p.name : p.label;
+    const SchematicLayout::RouteRect rect = edgePinLabelRect(inst, p);
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 size = font->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, name.c_str());
+    const float gap = SchematicLayout::kNetLabelGap * sv.transform.scale;
+    const ImVec2 bottom = sv.worldToScreen(ImVec2(p.lx >= 0.0f ? rect.x0 : rect.x1, rect.y1), canvasPos, canvasSize);
+    const float x = p.lx >= 0.0f ? bottom.x + gap : bottom.x - gap - size.x;
+    dl->AddText(font, labelSize, ImVec2(x, bottom.y - size.y), pal().pinLabel, name.c_str());
+}
+
 // ---------------------------------------------------------------------------
 // Gate dispatcher — add new PrimitiveType values here as the library grows
 // ---------------------------------------------------------------------------
@@ -1289,6 +1337,10 @@ void SchematicView::drawInstance(SchematicPainter* dl, const InstanceShape& inst
                                  const ImVec2& canvasPos, const ImVec2& canvasSize) const {
     if (inst.isHierGroup) {
         drawHierGroupInstance(dl, inst, *this, canvasPos, canvasSize);
+        return;
+    }
+    if (inst.onFrameEdge) {
+        drawFrameEdgePin(dl, inst, *this, canvasPos, canvasSize);
         return;
     }
     if (inst.modelName == "port") {

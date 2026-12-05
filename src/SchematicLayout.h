@@ -568,6 +568,12 @@ struct HierFrame {
 struct FrameRoom {
     float left = 0.f, right = 0.f, minH = 0.f;
 };
+// Heights for the pins on one side of a frame, `want` sorted ascending
+// (where each would line up with what it leads to): on the grid, at least
+// kPinPitch apart, within [lo, hi] as far as they fit (pushed down from lo,
+// then up from hi).
+std::vector<float> stackEdgePins(const std::vector<float>& want, float lo, float hi);
+
 // A frame drawn with no leaf in it: a module a net only goes through (a
 // feed-through), placed like a leaf at that logic level (a half level puts
 // it in a column of its own between two) and height.
