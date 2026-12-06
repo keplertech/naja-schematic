@@ -30,6 +30,8 @@ path = [
   "codecov.yml",
   "demo/README.md",
   "demo/assemble_site.py",
+  "demo/designs.toml",
+  "demo/designs/ibex/ibex.f",
   "demo/check_site.py",
   "demo/demo.js",
   "demo/index.html",
@@ -286,144 +288,14 @@ path = "scripts/NangateOpenCellLibrary_typical.lib"
 SPDX-FileCopyrightText = "2004-2011 Nangate Inc."
 SPDX-License-Identifier = "LicenseRef-Nangate-Proprietary"
 
-# The live demo's designs (demo/README.md says where they come from): a
-# gate-level netlist synthesized from open-source RTL, under that RTL's
-# licenses, the open standard-cell library it's mapped to, and open-source
-# RTL as it is.
+# The live demo's designs kept here (demo/README.md says where they come
+# from): a gate-level netlist synthesized from open-source RTL, under that
+# RTL's licenses, and the open standard-cell library it's mapped to. Its
+# RTL designs are fetched when the site is built (demo/designs.toml).
 [[annotations]]
 path = "demo/designs/tinyrocket.v.gz"
 SPDX-FileCopyrightText = ["2012-2014 The Regents of the University of California", "2016-2017 SiFive, Inc."]
 SPDX-License-Identifier = "BSD-3-Clause AND Apache-2.0"
-
-# Ibex's RTL (lowRISC/ibex at 743aa1ac, the files ibex_top needs, with their
-# license headers and the project's NOTICE), and the file list naming them.
-[[annotations]]
-path = [
-  "demo/designs/ibex/NOTICE",
-  "demo/designs/ibex/ibex.f",
-  "demo/designs/ibex/rtl/ibex_alu.sv",
-  "demo/designs/ibex/rtl/ibex_branch_predict.sv",
-  "demo/designs/ibex/rtl/ibex_cheriot_ex.sv",
-  "demo/designs/ibex/rtl/ibex_cheriot_pkg.sv",
-  "demo/designs/ibex/rtl/ibex_compressed_decoder.sv",
-  "demo/designs/ibex/rtl/ibex_controller.sv",
-  "demo/designs/ibex/rtl/ibex_core.sv",
-  "demo/designs/ibex/rtl/ibex_counter.sv",
-  "demo/designs/ibex/rtl/ibex_cs_registers.sv",
-  "demo/designs/ibex/rtl/ibex_csr.sv",
-  "demo/designs/ibex/rtl/ibex_decoder.sv",
-  "demo/designs/ibex/rtl/ibex_dummy_instr.sv",
-  "demo/designs/ibex/rtl/ibex_ex_block.sv",
-  "demo/designs/ibex/rtl/ibex_fetch_fifo.sv",
-  "demo/designs/ibex/rtl/ibex_icache.sv",
-  "demo/designs/ibex/rtl/ibex_id_stage.sv",
-  "demo/designs/ibex/rtl/ibex_if_stage.sv",
-  "demo/designs/ibex/rtl/ibex_load_store_unit.sv",
-  "demo/designs/ibex/rtl/ibex_lockstep.sv",
-  "demo/designs/ibex/rtl/ibex_multdiv_fast.sv",
-  "demo/designs/ibex/rtl/ibex_multdiv_slow.sv",
-  "demo/designs/ibex/rtl/ibex_pkg.sv",
-  "demo/designs/ibex/rtl/ibex_pmp.sv",
-  "demo/designs/ibex/rtl/ibex_prefetch_buffer.sv",
-  "demo/designs/ibex/rtl/ibex_register_file_ff.sv",
-  "demo/designs/ibex/rtl/ibex_register_file_fpga.sv",
-  "demo/designs/ibex/rtl/ibex_register_file_latch.sv",
-  "demo/designs/ibex/rtl/ibex_top.sv",
-  "demo/designs/ibex/rtl/ibex_trvk.sv",
-  "demo/designs/ibex/rtl/ibex_wb_stage.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/dv/sv/dv_utils/dv_fcov_macros.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_assert.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_assert_dummy_macros.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_assert_sec_cm.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_assert_standard_macros.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_assert_yosys_macros.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_cipher_pkg.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_count.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_count_pkg.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_fifo_assert.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_fifo_sync.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_fifo_sync_cnt.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_flop_macros.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_lfsr.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_mubi_pkg.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_onehot_check.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_prince.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_ram_1p_adv.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_ram_1p_scr.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_28_22_dec.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_28_22_enc.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_39_32_dec.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_39_32_enc.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_64_57_dec.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_64_57_enc.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_secded_pkg.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_subst_perm.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_util_get_scramble_params.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_util_memload.svh",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim/rtl/prim_util_pkg.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_and2.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_buf.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_clock_gating.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_clock_mux2.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_flop.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_ram_1p.sv",
-  "demo/designs/ibex/vendor/lowrisc_ip/ip/prim_generic/rtl/prim_ram_1p_pkg.sv",
-]
-SPDX-FileCopyrightText = ["lowRISC contributors", "2017-2018 ETH Zurich and University of Bologna", "Microsoft Corporation"]
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = [
-  "demo/designs/ibex/vendor/pulp_common_cells/rtl/stream_fork.sv",
-  "demo/designs/ibex/vendor/pulp_common_cells/rtl/stream_join_dynamic.sv",
-]
-SPDX-FileCopyrightText = "2018-2020 ETH Zurich and University of Bologna"
-SPDX-License-Identifier = "SHL-0.51"
-
-# Microwatt's RTL (antonblanchard/microwatt at 0a93a05, the files the core
-# entity needs, unchanged, and the project's LICENSE). The files carry no
-# headers: the project's LICENSE names IBM and CC-BY-4.0 for the whole core.
-[[annotations]]
-path = [
-  "demo/designs/microwatt/LICENSE",
-  "demo/designs/microwatt/bitsort.vhdl",
-  "demo/designs/microwatt/cache_ram.vhdl",
-  "demo/designs/microwatt/common.vhdl",
-  "demo/designs/microwatt/control.vhdl",
-  "demo/designs/microwatt/core.vhdl",
-  "demo/designs/microwatt/core_debug.vhdl",
-  "demo/designs/microwatt/countbits.vhdl",
-  "demo/designs/microwatt/cr_file.vhdl",
-  "demo/designs/microwatt/crhelpers.vhdl",
-  "demo/designs/microwatt/dcache.vhdl",
-  "demo/designs/microwatt/decode1.vhdl",
-  "demo/designs/microwatt/decode2.vhdl",
-  "demo/designs/microwatt/decode_types.vhdl",
-  "demo/designs/microwatt/divider.vhdl",
-  "demo/designs/microwatt/execute1.vhdl",
-  "demo/designs/microwatt/fetch1.vhdl",
-  "demo/designs/microwatt/fpu.vhdl",
-  "demo/designs/microwatt/helpers.vhdl",
-  "demo/designs/microwatt/icache.vhdl",
-  "demo/designs/microwatt/insn_helpers.vhdl",
-  "demo/designs/microwatt/loadstore1.vhdl",
-  "demo/designs/microwatt/logical.vhdl",
-  "demo/designs/microwatt/mmu.vhdl",
-  "demo/designs/microwatt/multiply-32s.vhdl",
-  "demo/designs/microwatt/multiply.vhdl",
-  "demo/designs/microwatt/nonrandom.vhdl",
-  "demo/designs/microwatt/plrufn.vhdl",
-  "demo/designs/microwatt/pmu.vhdl",
-  "demo/designs/microwatt/ppc_fx_insns.vhdl",
-  "demo/designs/microwatt/predecode.vhdl",
-  "demo/designs/microwatt/register_file.vhdl",
-  "demo/designs/microwatt/rotator.vhdl",
-  "demo/designs/microwatt/utils.vhdl",
-  "demo/designs/microwatt/wishbone_types.vhdl",
-  "demo/designs/microwatt/writeback.vhdl",
-]
-SPDX-FileCopyrightText = "2019 IBM Corp."
-SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
 path = "demo/designs/sky130_fd_sc_hd__tt_025C_1v80.lib.gz"

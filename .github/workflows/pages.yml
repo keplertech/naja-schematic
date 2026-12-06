@@ -60,8 +60,16 @@ jobs:
       - name: Build
         run: cmake --build build-wasm --target naja-schematic
 
+      # The RTL designs are fetched from upstream (demo/designs.toml), by
+      # hash: kept between runs, upstream is asked only when they change.
+      - name: Cache the fetched designs
+        uses: actions/cache@v4
+        with:
+          path: design-cache
+          key: demo-designs-${{ hashFiles('demo/designs.toml') }}
+
       - name: Assemble the site
-        run: python3 demo/assemble_site.py build-wasm site
+        run: python3 demo/assemble_site.py --cache design-cache build-wasm site
 
       - name: Check every demo design loads
         run: |
