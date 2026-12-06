@@ -64,15 +64,23 @@ SNLDesignModeling::SNLTermRole termRole(const std::string& name) {
   return roles.at(name);
 }
 
-// [name, direction] for a scalar term, [name, direction, msb, lsb] for a bus.
+// [name, direction] for a scalar term, [name, direction, msb, lsb] for a
+// bus; "" for the name: an unnamed scalar term (as naja's operator gates).
 void createTerms(SNLDesign* d, const json& terms) {
   for (const auto& t : terms) {
+    const std::string name = t[0];
     if (t.size() == 4)
-      SNLBusTerm::create(d, direction(t[1]), t[2].get<int>(), t[3].get<int>(),
-                         NLName(t[0].get<std::string>()));
+      SNLBusTerm::create(d, direction(t[1]), t[2].get<int>(), t[3].get<int>(), NLName(name));
     else
-      SNLScalarTerm::create(d, direction(t[1]), NLName(t[0].get<std::string>()));
+      SNLScalarTerm::create(d, direction(t[1]), name.empty() ? NLName() : NLName(name));
   }
+}
+
+// A term named in a spec: by name, or by id (a number: an unnamed term).
+SNLBitTerm* scalarTerm(const SNLDesign* d, const json& term) {
+  if (term.is_number_integer())
+    return d->getScalarTerm(static_cast<NLID::DesignObjectID>(term.get<unsigned>()));
+  return d->getScalarTerm(NLName(term.get<std::string>()));
 }
 
 // Loads the spec'd gate-level Verilog (same as load_verilog_design() on the
@@ -151,7 +159,8 @@ std::map<std::string, SNLDesign*> buildDesign(NLDB* db, const json& spec) {
                           NLName(n["name"].get<std::string>()));
         continue;
       }
-      auto* net = SNLScalarNet::create(d, NLName(n["name"].get<std::string>()));
+      const std::string netName = n["name"];
+      auto* net = SNLScalarNet::create(d, netName.empty() ? NLName() : NLName(netName));
       // "term": the design's term on the net, or a list of them (a
       // feed-through: two ports on one net).
       const json terms = n.value("term", json::array());
@@ -159,7 +168,7 @@ std::map<std::string, SNLDesign*> buildDesign(NLDB* db, const json& spec) {
         d->getScalarTerm(NLName(term.get<std::string>()))->setNet(net);
       for (const auto& pin : n.value("pins", json::array())) {
         auto* inst = instances.at(pin[0].get<size_t>());
-        inst->getInstTerm(inst->getModel()->getScalarTerm(NLName(pin[1].get<std::string>())))->setNet(net);
+        inst->getInstTerm(scalarTerm(inst->getModel(), pin[1]))->setNet(net);
       }
     }
     designs[s["name"]] = d;
@@ -362,6 +371,14 @@ class GatePolarityProtocol : public ::testing::Test {
 
 CaseSuite* GatePolarityProtocol::suite_ = nullptr;
 
+class UnnamedTermProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("unnamed_term_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* UnnamedTermProtocol::suite_ = nullptr;
+
 } // namespace
 
 TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
@@ -391,6 +408,26 @@ TEST_F(CrossingAssignProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 // unknown_cell_protocol_cases.json.
 TEST_F(UnknownCellProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
+}
+
+// Unnamed terms and nets, by term_id/net_id:
+// unnamed_term_protocol_cases.json.
+TEST_F(UnnamedTermProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// --trace/--equipotential name a pin by "term_id" too: the only name an
+// unnamed one has.
+TEST_F(UnnamedTermProtocol, TermRequestTakesATermId) {
+  std::string error;
+  auto req = suite_->provider->termRequest(json{{"id_path", {1}}, {"term_id", 2}}, error);
+  ASSERT_TRUE(req) << error;
+  EXPECT_EQ((*req)["path"], json::array({1}));
+  EXPECT_EQ((*req)["term_id"], 2);
+  EXPECT_FALSE(suite_->provider->termRequest(json{{"id_path", {1}}, {"term_id", 9}}, error));
+  EXPECT_EQ(error, "no term with id 9");
+  EXPECT_FALSE(suite_->provider->termRequest(json{{"id_path", {1}}, {"term_id", -1}}, error));
+  EXPECT_EQ(LocalSNLProvider::termLabel(json{{"id_path", {1}}, {"term_id", 2}}), "<#1>.<pin #2>");
 }
 
 // Term roles (group_by "role"): role_protocol_cases.json.

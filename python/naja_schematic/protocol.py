@@ -1309,11 +1309,44 @@ def _handle_load_instance_view(u, request):
     return [reply]
 
 
+def _is_id(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def request_term_or_net(design, request, kind):
+    """The term or net a get_properties/get_sources/load_source request names
+    in `design` (the containing instance's model): by "term_id"/"net_id" when
+    given -- the only way to reach an unnamed one (naja's gates for
+    SystemVerilog/VHDL operators have unnamed terms) -- else by
+    "terminal"/"net", its name. Returns (object or None, label): the label
+    names it in the reply's subject ("<pin #id>"/"<net #id>" when unnamed),
+    even when it doesn't resolve. Mirrors requestTermOrNet() in
+    LocalSNLProvider.cpp."""
+    is_term = kind == "term"
+    id_key = "term_id" if is_term else "net_id"
+    if request.get(id_key) is not None:
+        object_id = request[id_key]
+        if not _is_id(object_id):
+            return None, ""
+        unnamed = f"<pin #{object_id}>" if is_term else f"<net #{object_id}>"
+        if design is None:
+            return None, unnamed
+        obj = design.getTermByID(object_id) if is_term else design.getNetByID(object_id)
+        return obj, (obj.getName() or unnamed) if obj is not None else unnamed
+    name = request.get("terminal" if is_term else "net", "")
+    if not isinstance(name, str):
+        return None, ""
+    if not name or design is None:
+        return None, name
+    return (design.getTerm(name) if is_term else design.getNet(name)), name
+
+
 def request_sources(top, request):
     """The source entries of the object a get_sources/load_source request
     names -- same addressing as get_properties: "kind" (instance, term or
-    net), the (containing) instance by "id_path"/"path", "terminal"/"net"
-    and an optional "bit". Returns (subject, entries); entries is [] when
+    net), the (containing) instance by "id_path"/"path", the term or net by
+    "term_id"/"net_id" or "terminal"/"net" (request_term_or_net()) and an
+    optional "bit". Returns (subject, entries); entries is [] when
     the object doesn't resolve or has no source information.
 
     An instance lists its own references (its instantiation, its origins)
@@ -1326,11 +1359,8 @@ def request_sources(top, request):
         return "", []
     at = display_path(chain)
     if kind in ("term", "net"):
-        name = request.get("terminal" if kind == "term" else "net", "")
+        obj, name = request_term_or_net(design, request, kind)
         subject = f"{at}/{name}" if at else name
-        if not isinstance(name, str) or not name:
-            return subject, []
-        obj = design.getTerm(name) if kind == "term" else design.getNet(name)
         if obj is None:
             return subject, []
         bit = request.get("bit")
@@ -1354,7 +1384,8 @@ def request_sources(top, request):
 
 # Addressing keys of a get_sources/load_source request, echoed in replies so
 # the viewer can name the same object again (load_source from the list).
-_SOURCE_ADDRESS_KEYS = ("kind", "id_path", "path", "terminal", "net", "bit")
+_SOURCE_ADDRESS_KEYS = ("kind", "id_path", "path", "terminal", "net", "term_id", "net_id",
+                        "bit")
 
 
 def _handle_get_sources(u, request):
@@ -1513,51 +1544,47 @@ def _handle_get_properties(u, request):
             log.warning("get_properties: could not resolve instance path %s",
                         request.get("id_path", request.get("path")))
         elif kind == "term":
-            terminal = request.get("terminal", "")
+            term, terminal = request_term_or_net(design, request, kind)
             subject = f"{at}/{terminal}" if at else terminal
-            if design is not None and terminal:
-                term = design.getTerm(terminal)
-                if term is not None:
-                    bit_arg = request.get("bit")
-                    if bit_arg is not None:
-                        bit = (term.getBusTermBit(bit_arg)
-                               if isinstance(term, naja.SNLBusTerm) else None)
-                        if bit is not None:
-                            properties = [
-                                {"name": "Name", "value": bit.getName()},
-                                {"name": "Direction", "value": direction_label(bit)},
-                                {"name": "Bit", "value": str(bit.getBit())},
-                            ]
-                    else:
+            if term is not None:
+                bit_arg = request.get("bit")
+                if bit_arg is not None:
+                    bit = (term.getBusTermBit(bit_arg)
+                           if isinstance(term, naja.SNLBusTerm) else None)
+                    if bit is not None:
                         properties = [
-                            {"name": "Name", "value": term.getName()},
-                            {"name": "Direction", "value": direction_label(term)},
+                            {"name": "Name", "value": bit.getName()},
+                            {"name": "Direction", "value": direction_label(bit)},
+                            {"name": "Bit", "value": str(bit.getBit())},
                         ]
-                        if isinstance(term, naja.SNLBusTerm):
-                            properties.append({"name": "MSB", "value": str(term.getMSB())})
-                            properties.append({"name": "LSB", "value": str(term.getLSB())})
+                else:
+                    properties = [
+                        {"name": "Name", "value": term.getName()},
+                        {"name": "Direction", "value": direction_label(term)},
+                    ]
+                    if isinstance(term, naja.SNLBusTerm):
+                        properties.append({"name": "MSB", "value": str(term.getMSB())})
+                        properties.append({"name": "LSB", "value": str(term.getLSB())})
         elif kind == "net":
-            net_name = request.get("net", "")
+            net, net_name = request_term_or_net(design, request, kind)
             subject = f"{at}/{net_name}" if at else net_name
-            if design is not None and net_name:
-                net = design.getNet(net_name)
-                if net is not None:
-                    bit_arg = request.get("bit")
-                    if bit_arg is not None:
-                        bit = (net.getBit(bit_arg)
-                               if isinstance(net, naja.SNLBusNet) else None)
-                        if bit is not None:
-                            properties = [
-                                {"name": "Name", "value": bit.getName()},
-                                {"name": "Bit", "value": str(bit.getBit())},
-                            ]
-                    else:
+            if net is not None:
+                bit_arg = request.get("bit")
+                if bit_arg is not None:
+                    bit = (net.getBit(bit_arg)
+                           if isinstance(net, naja.SNLBusNet) else None)
+                    if bit is not None:
                         properties = [
-                            {"name": "Name", "value": net.getName()},
+                            {"name": "Name", "value": bit.getName()},
+                            {"name": "Bit", "value": str(bit.getBit())},
                         ]
-                        if isinstance(net, naja.SNLBusNet):
-                            properties.append({"name": "MSB", "value": str(net.getMSB())})
-                            properties.append({"name": "LSB", "value": str(net.getLSB())})
+                else:
+                    properties = [
+                        {"name": "Name", "value": net.getName()},
+                    ]
+                    if isinstance(net, naja.SNLBusNet):
+                        properties.append({"name": "MSB", "value": str(net.getMSB())})
+                        properties.append({"name": "LSB", "value": str(net.getLSB())})
         else:  # "instance"
             if not chain:
                 subject = top.getName()
@@ -1670,11 +1697,13 @@ def _diagnosis_item(item):
 
 def diagnosis_response(items):
     """Build a diagnosis_response push message from a list of diagnosis
-    items (dicts with kind/path/id_path/terminal/severity/message/source),
-    or from a {"items": [...]} document as File > Load Diagnosis JSON...
-    accepts. An item names its instance by "id_path" (instance ids,
-    preferred) and/or "path" (instance names); "path" may also be a naja
-    SNLPath or a najaeda netlist.Instance, turned into both here."""
+    items (dicts with kind/path/id_path/terminal/term_id/bit/severity/
+    message/source), or from a {"items": [...]} document as File > Load
+    Diagnosis JSON... accepts. An item names its instance by "id_path"
+    (instance ids, preferred) and/or "path" (instance names); "path" may
+    also be a naja SNLPath or a najaeda netlist.Instance, turned into both
+    here. A "net" item names its pin by "term_id" (preferred: an unnamed
+    term's only name, with an optional "bit") or "terminal"."""
     if isinstance(items, dict):
         items = items.get("items", [])
     return {"response": "diagnosis_response", "items": [_diagnosis_item(i) for i in items]}

@@ -22,12 +22,20 @@ def load_spec(name):
 
 
 def _create_terms(design, terms):
-    # [name, direction] for a scalar term, [name, direction, msb, lsb] for a bus.
+    # [name, direction] for a scalar term, [name, direction, msb, lsb] for a
+    # bus; "" for the name: an unnamed scalar term (as naja's operator gates).
     for term in terms:
         if len(term) == 4:
             naja.SNLBusTerm.create(design, _DIRECTIONS[term[1]], term[2], term[3], term[0])
-        else:
+        elif term[0]:
             naja.SNLScalarTerm.create(design, _DIRECTIONS[term[1]], term[0])
+        else:
+            naja.SNLScalarTerm.create(design, _DIRECTIONS[term[1]])
+
+
+def _scalar_term(design, term):
+    # A term named in a spec: by name, or by id (an int: an unnamed term).
+    return design.getTermByID(term) if isinstance(term, int) else design.getScalarTerm(term)
 
 
 _ROLES = {"clock": "Clock", "data_input": "DataInput", "data_output": "DataOutput",
@@ -72,7 +80,8 @@ def build_design(spec):
             if "msb" in n:
                 naja.SNLBusNet.create(d, n["msb"], n["lsb"], n["name"])
                 continue
-            net = naja.SNLScalarNet.create(d, n["name"])
+            net = (naja.SNLScalarNet.create(d, n["name"]) if n["name"]
+                   else naja.SNLScalarNet.create(d))
             # "term": the design's term on the net, or a list of them (a
             # feed-through: two ports on one net).
             terms = n.get("term", [])
@@ -80,7 +89,7 @@ def build_design(spec):
                 d.getScalarTerm(term).setNet(net)
             for index, term in n.get("pins", []):
                 inst = instances[index]
-                inst.getInstTerm(inst.getModel().getScalarTerm(term)).setNet(net)
+                inst.getInstTerm(_scalar_term(inst.getModel(), term)).setNet(net)
         designs[spec_d["name"]] = d
     return designs
 

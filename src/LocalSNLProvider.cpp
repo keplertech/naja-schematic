@@ -1334,7 +1334,11 @@ std::string LocalSNLProvider::termLabel(const json& spec) {
   for (const auto& seg : path)
     out += (seg.is_string() ? seg.get<std::string>() : "<#" + seg.dump() + ">") + "/";
   if (!out.empty()) out.back() = '.';
-  out += spec.value("terminal", "");
+  const std::string terminal = spec.value("terminal", "");
+  if (spec.contains("term_id") && spec["term_id"].is_number_integer() && terminal.empty())
+    out += displayTermName("", spec["term_id"].get<unsigned>());
+  else
+    out += terminal;
   if (spec.contains("bit")) out += "[" + spec["bit"].dump() + "]";
   return out;
 }
@@ -1342,12 +1346,26 @@ std::string LocalSNLProvider::termLabel(const json& spec) {
 std::optional<json> LocalSNLProvider::termRequest(const json& spec, std::string& error) const {
   auto* topDesign = db_ ? db_->getTopDesign() : nullptr;
   if (!topDesign) { error = "no design loaded"; return std::nullopt; }
-  const std::string terminal = spec.value("terminal", "");
-  if (terminal.empty()) { error = "no \"terminal\" given"; return std::nullopt; }
+  // The term by "term_id" (an unnamed one has no other name) or "terminal".
+  std::string terminal = spec.value("terminal", "");
+  const bool byId = spec.contains("term_id");
+  if (byId && (!spec["term_id"].is_number_integer() || spec["term_id"].get<long long>() < 0)) {
+    error = "\"term_id\" is a term's id, a non-negative integer";
+    return std::nullopt;
+  }
+  if (!byId && terminal.empty()) { error = "no \"terminal\" or \"term_id\" given"; return std::nullopt; }
   auto resolved = resolveRequestPath(topDesign, spec);
   if (!resolved.ok || !resolved.design) { error = "no such instance"; return std::nullopt; }
-  auto* term = resolved.design->getTerm(NLName(terminal));
-  if (!term) { error = "no terminal '" + terminal + "'"; return std::nullopt; }
+  SNLTerm* term = nullptr;
+  if (byId) {
+    const unsigned id = spec["term_id"].get<unsigned>();
+    term = resolved.design->getTerm(static_cast<NLID::DesignObjectID>(id));
+    if (!term) { error = "no term with id " + std::to_string(id); return std::nullopt; }
+    terminal = displayTermName(termName(term), id);
+  } else {
+    term = resolved.design->getTerm(NLName(terminal));
+    if (!term) { error = "no terminal '" + terminal + "'"; return std::nullopt; }
+  }
   json req;
   req["path"] = json::array();
   for (auto* inst : resolved.chain) req["path"].push_back(inst->getID());
@@ -1718,11 +1736,48 @@ std::string LocalSNLProvider::buildInstanceViewResponse(const json& req) const {
   return reply.dump();
 }
 
+// The term or net a get_properties/get_sources/load_source request names in
+// `design` (the containing instance's model): by "term_id"/"net_id" when
+// given -- the only way to reach an unnamed one (naja's gates for
+// SystemVerilog/VHDL operators have unnamed terms) -- else by "terminal"/
+// "net", its name. `label` is what to call it in the reply's subject (its
+// display name, "<pin #id>"/"<net #id>" when unnamed), set even when it
+// doesn't resolve. Mirrors protocol.py's request_term_or_net().
+static SNLDesignObject* requestTermOrNet(SNLDesign* design, const json& req,
+                                         const std::string& kind, std::string& label) {
+  const bool isTerm = kind == "term";
+  const char* idKey = isTerm ? "term_id" : "net_id";
+  label.clear();
+  if (req.contains(idKey) && !req[idKey].is_null()) {
+    const json& raw = req[idKey];
+    if (!raw.is_number_integer() || raw.get<long long>() < 0) return nullptr;
+    const unsigned id = raw.get<unsigned>();
+    label = isTerm ? displayTermName("", id) : displayNetName("", id);
+    if (!design) return nullptr;
+    const auto oid = static_cast<NLID::DesignObjectID>(id);
+    if (isTerm) {
+      auto* term = design->getTerm(oid);
+      if (term) label = displayTermName(termName(term), id);
+      return term;
+    }
+    auto* net = design->getNet(oid);
+    if (net) label = displayNetName(net->getName().getString(), id);
+    return net;
+  }
+  const json name = req.value(isTerm ? "terminal" : "net", json(""));
+  if (!name.is_string()) return nullptr;
+  label = name.get<std::string>();
+  if (label.empty() || !design) return nullptr;
+  if (isTerm) return design->getTerm(NLName(label));
+  return design->getNet(NLName(label));
+}
+
 // The source entries of the object a get_sources/load_source request names
 // -- same addressing as get_properties: "kind" (instance, term or net), the
-// (containing) instance by "id_path"/"path", "terminal"/"net" and an optional
-// "bit". `entries` is empty when the object doesn't resolve or has no source
-// information.
+// (containing) instance by "id_path"/"path", the term or net by
+// "term_id"/"net_id" or "terminal"/"net" (requestTermOrNet()) and an
+// optional "bit". `entries` is empty when the object doesn't resolve or has
+// no source information.
 //
 // An instance lists its own references (its instantiation, its origins) and
 // then its model's definition ("model_declaration"); the top design ([]) its
@@ -1739,16 +1794,14 @@ static void requestSources(SNLDesign* top, const json& req,
   const std::string at = displayChain(resolved.chain);
   const std::string kind = req.value("kind", std::string("instance"));
   if (kind == "term" || kind == "net") {
-    const json name = req.value(kind == "term" ? "terminal" : "net", json(""));
-    if (!name.is_string()) return;
-    const std::string n = name.get<std::string>();
+    std::string n;
+    auto* object = requestTermOrNet(design, req, kind, n);
     subject = at.empty() ? n : at + "/" + n;
-    if (n.empty() || !design) return;
+    if (!object) return;
     const bool hasBit = req.contains("bit") && !req["bit"].is_null();
     if (hasBit && (!req["bit"].is_number_integer())) return;
     if (kind == "term") {
-      auto* term = design->getTerm(NLName(n));
-      if (!term) return;
+      auto* term = static_cast<SNLTerm*>(object);
       if (!hasBit) { entries = objectSources(term); return; }
       auto* bus = dynamic_cast<SNLBusTerm*>(term);
       auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
@@ -1757,8 +1810,7 @@ static void requestSources(SNLDesign* top, const json& req,
       entries = objectSources(bit);
       if (entries.empty()) entries = objectSources(bus);
     } else {
-      auto* net = design->getNet(NLName(n));
-      if (!net) return;
+      auto* net = static_cast<SNLNet*>(object);
       if (!hasBit) { entries = objectSources(net); return; }
       auto* bus = dynamic_cast<SNLBusNet*>(net);
       auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
@@ -1784,7 +1836,8 @@ static void requestSources(SNLDesign* top, const json& req,
 
 // Addressing keys of a get_sources/load_source request, echoed in replies so
 // the viewer can name the same object again (load_source from the list).
-static const char* const kSourceAddressKeys[] = {"kind", "id_path", "path", "terminal", "net", "bit"};
+static const char* const kSourceAddressKeys[] = {"kind", "id_path", "path", "terminal", "net",
+                                                 "term_id", "net_id", "bit"};
 
 std::string LocalSNLProvider::buildSourcesResponse(const json& req) const {
   std::string subject;
@@ -1958,8 +2011,9 @@ std::string LocalSNLProvider::buildSourceResponse(const json& req) const {
 // containing the term/net) is named the same way DiagnosisItem names
 // things -- "id_path" (instance ids, preferred) or "path" (instance names),
 // root excluded -- see resolveRequestPath() and CLAUDE.md's "Path matching
-// convention". Unknown/unresolvable objects yield an empty properties list
-// rather than an error, matching "no properties" semantics.
+// convention"; the term or net by id or name (requestTermOrNet()).
+// Unknown/unresolvable objects yield an empty properties list rather than an
+// error, matching "no properties" semantics.
 std::string LocalSNLProvider::buildPropertiesResponse(const json& req) const {
   json properties = json::array();
   std::string subject;
@@ -1979,46 +2033,44 @@ std::string LocalSNLProvider::buildPropertiesResponse(const json& req) const {
     if (!resolved.ok) {
       Console::Error("get_properties: could not resolve instance path");
     } else if (kind == "term") {
-      std::string terminal = req.value("terminal", std::string(""));
+      std::string terminal;
+      auto* term = static_cast<SNLTerm*>(requestTermOrNet(design, req, kind, terminal));
       subject = at.empty() ? terminal : at + "/" + terminal;
-      if (design && !terminal.empty()) {
-        if (auto* term = design->getTerm(NLName(terminal))) {
-          if (req.contains("bit") && !req["bit"].is_null()) {
-            auto* bus = dynamic_cast<SNLBusTerm*>(term);
-            auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
-            if (bit) {
-              emit("Name",      termName(bit));
-              emit("Direction", directionLabel(wireDirection(bit)));
-              emit("Bit",       std::to_string(bit->getBit()));
-            }
-          } else {
-            emit("Name",      termName(term));
-            emit("Direction", directionLabel(wireDirection(term)));
-            if (auto* bus = dynamic_cast<SNLBusTerm*>(term)) {
-              emit("MSB", std::to_string(bus->getMSB()));
-              emit("LSB", std::to_string(bus->getLSB()));
-            }
+      if (term) {
+        if (req.contains("bit") && !req["bit"].is_null()) {
+          auto* bus = dynamic_cast<SNLBusTerm*>(term);
+          auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
+          if (bit) {
+            emit("Name",      termName(bit));
+            emit("Direction", directionLabel(wireDirection(bit)));
+            emit("Bit",       std::to_string(bit->getBit()));
+          }
+        } else {
+          emit("Name",      termName(term));
+          emit("Direction", directionLabel(wireDirection(term)));
+          if (auto* bus = dynamic_cast<SNLBusTerm*>(term)) {
+            emit("MSB", std::to_string(bus->getMSB()));
+            emit("LSB", std::to_string(bus->getLSB()));
           }
         }
       }
     } else if (kind == "net") {
-      std::string netName = req.value("net", std::string(""));
+      std::string netName;
+      auto* net = static_cast<SNLNet*>(requestTermOrNet(design, req, kind, netName));
       subject = at.empty() ? netName : at + "/" + netName;
-      if (design && !netName.empty()) {
-        if (auto* net = design->getNet(NLName(netName))) {
-          if (req.contains("bit") && !req["bit"].is_null()) {
-            auto* bus = dynamic_cast<SNLBusNet*>(net);
-            auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
-            if (bit) {
-              emit("Name", bit->getName().getString());
-              emit("Bit",  std::to_string(bit->getBit()));
-            }
-          } else {
-            emit("Name", net->getName().getString());
-            if (auto* bus = dynamic_cast<SNLBusNet*>(net)) {
-              emit("MSB", std::to_string(bus->getMSB()));
-              emit("LSB", std::to_string(bus->getLSB()));
-            }
+      if (net) {
+        if (req.contains("bit") && !req["bit"].is_null()) {
+          auto* bus = dynamic_cast<SNLBusNet*>(net);
+          auto* bit = bus ? bus->getBit(static_cast<NLID::Bit>(req["bit"].get<int>())) : nullptr;
+          if (bit) {
+            emit("Name", bit->getName().getString());
+            emit("Bit",  std::to_string(bit->getBit()));
+          }
+        } else {
+          emit("Name", net->getName().getString());
+          if (auto* bus = dynamic_cast<SNLBusNet*>(net)) {
+            emit("MSB", std::to_string(bus->getMSB()));
+            emit("LSB", std::to_string(bus->getLSB()));
           }
         }
       }

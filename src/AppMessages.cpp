@@ -323,7 +323,7 @@ void setupProvider(AppState& state) {
       for (const auto& entry : j.value("sources", json::array()))
         refs.push_back(parseSourceRef(entry));
       json address = json::object();
-      for (const char* key : {"kind", "id_path", "path", "terminal", "net", "bit"})
+      for (const char* key : {"kind", "id_path", "path", "terminal", "net", "term_id", "net_id", "bit"})
         if (j.contains(key)) address[key] = j[key];
       const bool any = !refs.empty();
       SourceStore::setReferences(j.value("subject", std::string("")), address, std::move(refs));

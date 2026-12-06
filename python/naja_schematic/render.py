@@ -500,17 +500,24 @@ def parse_instance_arg(text):
 
 def parse_pin_arg(text):
     """--net/--trace: INST:TERM, INST:TERM[BIT], or TERM / TERM[BIT] for a
-    top-level port (INST matched as for --instance); or JSON, {"id_path"
-    or "path": the instance ([] or absent = a top-level port), "terminal":
-    "A", "bit": 0}. Returns (instance id path, term id, bit or None), a
-    pin session.net_pin() takes."""
+    top-level port (INST matched as for --instance), where TERM may be
+    #ID, the term's id (an unnamed term has no other name: naja's gates
+    for operators); or JSON, {"id_path" or "path": the instance ([] or
+    absent = a top-level port), "terminal": "A" or "term_id": 2, "bit": 0}.
+    Returns (instance id path, term id, bit or None), a pin
+    session.net_pin() takes."""
     value = _json_arg(text)
     if value is not None:
-        if not isinstance(value, dict) or not isinstance(value.get("terminal"), str):
+        by_id = isinstance(value, dict) and value.get("term_id") is not None
+        if not isinstance(value, dict) or not (
+                by_id or isinstance(value.get("terminal"), str)):
             raise ValueError("expected a JSON object like "
-                             "{\"id_path\": [3, 7], \"terminal\": \"A\", \"bit\": 0}")
+                             "{\"id_path\": [3, 7], \"terminal\": \"A\", \"bit\": 0} "
+                             "(or \"term_id\": 2 for the terminal)")
         path = value.get("id_path", value.get("path", []))
         ids = session.instance_paths(path)[1] if path else []
+        if by_id:
+            return _pin_by_id(ids, value["term_id"], value.get("bit"), text)
         return _pin_on(ids, value["terminal"], value.get("bit"), text)
 
     pins = set()
@@ -523,6 +530,12 @@ def parse_pin_arg(text):
                     pins.add(_pin_on(ids, name, bit, text))
                 except ValueError:
                     pass
+                term_id = name[1:] if name.startswith("#") else ""
+                if term_id.isdigit():
+                    try:
+                        pins.add(_pin_by_id(ids, int(term_id), bit, text))
+                    except ValueError:
+                        pass
     if not pins:
         raise ValueError(f"no pin {text} in the design (INST:TERM, INST:TERM[BIT], or TERM "
                          "for a top-level port; a bus needs a bit)")
@@ -546,6 +559,20 @@ def _pin_on(ids, terminal, bit, text):
     term = design.getTerm(terminal)
     if term is None:
         raise ValueError(f"{text}: no terminal {terminal!r} on {design.getName()}")
+    return _pin_of_term(ids, term, terminal, bit, text)
+
+
+def _pin_by_id(ids, term_id, bit, text):
+    if not protocol._is_id(term_id):
+        raise ValueError(f"{text}: a term id is a non-negative integer, got {term_id!r}")
+    design = session._model_at(ids)
+    term = design.getTermByID(term_id)
+    if term is None:
+        raise ValueError(f"{text}: no term with id {term_id} on {design.getName()}")
+    return _pin_of_term(ids, term, term.getName() or f"<pin #{term_id}>", bit, text)
+
+
+def _pin_of_term(ids, term, terminal, bit, text):
     if isinstance(term, naja.SNLBusTerm):
         if bit is None or term.getBusTermBit(bit) is None:
             raise ValueError(f"{text}: {terminal} is a bus "
@@ -576,8 +603,10 @@ def build_arg_parser():
     parser.add_argument("--net", action="append", default=[], metavar="INST:TERM[BIT]",
                         dest="nets",
                         help="Net on a pin, drawn as a colored trace (repeatable): "
-                             "u1/u2:A, u1:D[3], or y for a top-level port; or JSON "
-                             "{\"id_path\":[3,7],\"terminal\":\"A\",\"bit\":0}")
+                             "u1/u2:A, u1:D[3], or y for a top-level port, u1:#2 for "
+                             "the term with id 2 (an unnamed one); or JSON "
+                             "{\"id_path\":[3,7],\"terminal\":\"A\",\"bit\":0} "
+                             "(\"term_id\":2 for the terminal)")
     parser.add_argument("--trace", action="append", default=[], metavar="INST:TERM[BIT]",
                         dest="traces",
                         help="Fan-in cone of a pin, back to flops, ports and blackboxes "

@@ -343,6 +343,10 @@ void from_json(const json& j, DiagnosisItem& d) {
   }
 
   d.terminal = j.value("terminal", std::string(""));
+  d.termId.reset();
+  d.bit.reset();
+  if (j.contains("term_id") && isInstanceId(j["term_id"])) d.termId = j["term_id"].get<unsigned>();
+  if (j.contains("bit") && j["bit"].is_number_integer()) d.bit = j["bit"].get<int>();
   d.severity = diagnosisSeverityFromString(j.value("severity", std::string("info")));
   d.message  = j.value("message", std::string(""));
   d.source   = j.value("source", std::string(""));

@@ -28,7 +28,9 @@ void viewModeTooltip(bool clearView) {
 
 // "Show Sources" (when the provider flagged the object) and "Show
 // Properties" for the object `address` names (kind, path/id_path,
-// terminal/net, bit): get_sources and get_properties take the same address.
+// term_id/net_id and terminal/net, bit): get_sources and get_properties
+// take the same address. The id is what the host resolves (an unnamed
+// term or net has no other name); the name is for older hosts.
 void inspectMenuItems(INetlistProvider* provider, json address, bool hasSources) {
   if (hasSources && ImGui::MenuItem("Show Sources")) {
     address["request"] = "get_sources";
@@ -662,6 +664,7 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
       req["kind"]     = "term";
       writePath(req, getInstancePath());
       req["terminal"] = getTermBaseName();
+      req["term_id"]  = getChildID();
       if (isBusBit()) req["bit"] = getBusBit();
       inspectMenuItems(getTree()->getProvider(), req, hasSources());
       if (review.anchor) ReviewView::commentMenuItem(*review.anchor, review.label);
@@ -675,6 +678,7 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
       req["kind"]     = "term";
       writePath(req, getInstancePath());
       req["terminal"] = getTermBaseName();
+      req["term_id"]  = getChildID();
       inspectMenuItems(getTree()->getProvider(), req, hasSources());
       if (review.anchor) ReviewView::commentMenuItem(*review.anchor, review.label);
       ImGui::EndPopup();
@@ -685,6 +689,7 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
       req["kind"] = "net";
       writePath(req, getInstancePath());
       req["net"]  = getNetBaseName();
+      if (auto netId = getNetID()) req["net_id"] = *netId;
       if (isBusBit()) req["bit"] = getBusBit();
       inspectMenuItems(getTree()->getProvider(), req, hasSources());
       if (review.anchor) ReviewView::commentMenuItem(*review.anchor, review.label);

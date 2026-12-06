@@ -40,11 +40,14 @@ std::optional<json> parseFocusArg(const std::string& arg, std::string& error) {
 
 std::optional<json> parseTermArg(const std::string& arg, std::string& error) {
   json j = json::parse(arg, nullptr, /*allow_exceptions=*/false);
-  if (j.is_object() && j.contains("terminal") && j["terminal"].is_string()) {
+  // A pin by "terminal" (its name) or "term_id" (an unnamed one's only name).
+  if (j.is_object() && ((j.contains("terminal") && j["terminal"].is_string()) ||
+                        (j.contains("term_id") && j["term_id"].is_number_integer()))) {
     if (!j.contains("id_path") && !j.contains("path")) j["id_path"] = json::array();
     return j;
   }
-  error = "expected a JSON object like {\"id_path\":[3,7],\"terminal\":\"A\",\"bit\":0}, got: " + arg;
+  error = "expected a JSON object like {\"id_path\":[3,7],\"terminal\":\"A\",\"bit\":0} "
+          "(or \"term_id\": 2 for the terminal), got: " + arg;
   return std::nullopt;
 }
 
