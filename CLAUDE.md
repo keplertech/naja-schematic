@@ -145,7 +145,8 @@ one of these:
   colored as a one-net trace like the tree's "Show Equipotential".
 
 A `--trace`/`--equipotential` argument names a terminal,
-`{"id_path"|"path": <containing instance>, "terminal": "A", "bit": 0}`,
+`{"id_path"|"path": <containing instance>, "terminal": "A", "bit": 0}`
+(or `"term_id": 2` for the terminal: an unnamed one has no other name),
 where no path or `[]` means a top-level port. It's resolved to term ids by
 `LocalSNLProvider::termRequest()` (native only, no protocol change). The
 exit code is non-zero, and nothing is written, if the design didn't load,
@@ -569,6 +570,19 @@ for a label already ending in `[bit]`) and `<net #id>` (`displayNetName()`)
 -- distinct from an instance's `<#id>`. Display only, never parsed: terms
 and nets are addressed by id. A gate symbol's bus pin draws only its range
 (`[1:0]`); the full name is in its tooltip.
+
+So everything that names a pin or net takes its id, preferred over the
+name, as everything naming an instance takes `id_path`: `term_id`/`net_id`
+in `get_properties`/`get_sources`/`load_source` (`requestTermOrNet()`/
+`request_term_or_net()`; the viewer sends both, the name for older
+hosts), `term_id` (+ optional `bit`) on `net` diagnosis items
+(`DiagnosisStore::findTermItems()`, matched by id only), `"term_id"` in
+the native `--trace`/`--equipotential` JSON and a page's `trace`
+(`termRequest()`), and `render`'s `--net`/`--trace` (`"term_id"` in the
+JSON, `INST:#ID` in the text). Never a made-up name. Shared cases:
+`tests/data/unnamed_term_protocol_cases.json` (a built netlist; a term
+or net named `""` there is created unnamed, and a pin's term may be
+given by id).
 
 **Unknown cells.** With unknown designs allowed (off by default in both
 hosts), naja loads an instance of a module nothing defines as an *auto
@@ -997,6 +1011,8 @@ the already-loaded netlist rather than loading anything:
       "id_path": [3, 7],           // instance ids, root excluded; [] = top level (preferred)
       "path": ["u1", "u2"],        // instance names; used when id_path is absent
       "terminal": "Q",             // pin/port base name, no bus-bit suffix; "net" only
+      "term_id": 2,                // or the pin's term id (preferred; an unnamed term's only name); "net" only
+      "bit": 0,                    // with term_id, optional: one bit of a bus term
       "severity": "error",         // "info" | "warning" | "error"
       "message": "...",
       "source": "kepler-formal"    // free-form, shown in the UI
@@ -1298,7 +1314,9 @@ backends resolve it by walking down from the top design:
                               // "term"/"net": path to the *containing* instance ([] = a top-level port/design net)
   "path": ["u1", "u2"],      // instance names, used when id_path is absent
   "terminal": "Q",           // "term" only: pin/port base name, no bus-bit suffix
+  "term_id": 2,              // "term" only: the term's id, preferred over "terminal" (an unnamed term's only name)
   "net": "internal_bus",     // "net" only: net base name, no "[bit]" suffix
+  "net_id": 5,               // "net" only: the net's id, preferred over "net"
   "bit": 3                   // "term"/"net" only, optional: a specific bus bit
 }
 // response

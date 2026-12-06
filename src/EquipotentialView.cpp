@@ -178,7 +178,8 @@ static std::optional<int> bitOfLabel(const std::string& label) {
 
 // Host styling (StyleStore::termStyle) on one pin of `inst`, a box or a
 // top-level port's flag ({}): the pin's term by id where the view knows it
-// (a merged bus pin: the whole bus, no bit), else by its name.
+// (a merged bus pin: the whole bus, no bit), else by its name. Also its
+// diagnoses by term id.
 static void applyPinStyle(const InstanceShape& inst, Port& p) {
     std::optional<unsigned> termId;
     std::optional<int> bit;
@@ -195,6 +196,10 @@ static void applyPinStyle(const InstanceShape& inst, Port& p) {
     p.styleColor = style.color;
     p.styleWidth = style.width;
     p.label      = style.label;
+    // Diagnoses naming the pin by term id (the pin's name ones were
+    // applied where it was built).
+    if (termId)
+        p.color = DiagnosisStore::worseColor(p.color, DiagnosisStore::termColor(path, *termId, bit));
 }
 
 // Pins the host found unconnected (markUnconnected()).

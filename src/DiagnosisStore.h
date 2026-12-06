@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,9 +31,19 @@ class DiagnosisStore {
     static std::vector<const DiagnosisItem*> netDiagnostics(const InstancePath& path,
                                                              const std::string& terminal);
 
+    // Items naming a pin by term id: `termId` in the instance at `path`
+    // ({} == a top-level port), `bit` the drawn pin's bit (nullopt: a scalar
+    // pin or a whole merged bus pin, which every bit's items flag).
+    static std::vector<const DiagnosisItem*> termDiagnostics(const InstancePath& path,
+                                                              unsigned termId,
+                                                              std::optional<int> bit);
+
     // Convenience: color for the worst severity at this path, 0 if unflagged.
     static ImU32 instanceColor(const InstancePath& path);
     static ImU32 netColor(const InstancePath& path, const std::string& terminal);
+    static ImU32 termColor(const InstancePath& path, unsigned termId, std::optional<int> bit);
+    // The color of the worse severity of two (0: unflagged).
+    static ImU32 worseColor(ImU32 a, ImU32 b);
 
     static ImU32 colorForSeverity(DiagnosisSeverity sev);
 
@@ -42,4 +53,7 @@ class DiagnosisStore {
     static std::vector<const DiagnosisItem*> findInstanceItems(const InstancePath& path);
     static std::vector<const DiagnosisItem*> findNetItems(const InstancePath& path,
                                                           const std::string& terminal);
+    static std::vector<const DiagnosisItem*> findTermItems(const InstancePath& path,
+                                                           unsigned termId,
+                                                           std::optional<int> bit);
 };

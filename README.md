@@ -259,7 +259,9 @@ the module the gates are in.
 
 A pin is `{"path": ["u1"], "terminal": "A", "bit": 0}`: `path` is the
 instance that holds it (leave it out for a top-level port), `bit` is only
-for buses.
+for buses. A pin with no name, as on the gates naja builds for operators
+(`and_2`, `or_2`, ...), is given by its term id instead: `"term_id": 0`
+in place of `"terminal"`.
 
 `--png out.png` writes the same drawing as a PNG instead (or as well),
 `--scale 3` pixels per SVG pixel (default 1): text, strokes and shapes

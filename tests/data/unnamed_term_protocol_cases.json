@@ -1,0 +1,342 @@
+{
+ "comment": [
+  "Terms and nets addressed by id (term_id/net_id), the only way to reach",
+  "an unnamed one: naja's gates for SystemVerilog/VHDL operators (and_2,",
+  "or_2, ...) have unnamed terms, and elaboration leaves nets unnamed. Run by",
+  "python/tests/test_unnamed_terms.py against protocol.py and by",
+  "tests/provider/LocalSNLProviderProtocolTest.cpp against LocalSNLProvider.",
+  "The design is built as in anonymous_protocol_cases.json (see its comment",
+  "for the format and how replies are matched), plus: a term or net named \"\"",
+  "is created unnamed, and a pin's term may be given by id (a number).",
+  "OR2's terms are unnamed: inputs ids 0 and 1, output id 2."
+ ],
+ "design": {
+  "primitives": [
+   {
+    "name": "OR2",
+    "terms": [
+     [
+      "",
+      "input"
+     ],
+     [
+      "",
+      "input"
+     ],
+     [
+      "",
+      "output"
+     ]
+    ]
+   }
+  ],
+  "designs": [
+   {
+    "name": "top_unnamed",
+    "terms": [
+     [
+      "a",
+      "input"
+     ],
+     [
+      "b",
+      "input"
+     ],
+     [
+      "y",
+      "output"
+     ]
+    ],
+    "instances": [
+     [
+      "u_or",
+      "OR2"
+     ],
+     [
+      "",
+      "OR2"
+     ]
+    ],
+    "nets": [
+     {
+      "name": "a",
+      "term": "a",
+      "pins": [
+       [
+        0,
+        0
+       ],
+       [
+        1,
+        0
+       ]
+      ]
+     },
+     {
+      "name": "b",
+      "term": "b",
+      "pins": [
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     },
+     {
+      "name": "y",
+      "term": "y",
+      "pins": [
+       [
+        0,
+        2
+       ]
+      ]
+     },
+     {
+      "name": "",
+      "pins": [
+       [
+        1,
+        2
+       ]
+      ]
+     }
+    ]
+   }
+  ],
+  "top": "top_unnamed"
+ },
+ "cases": [
+  {
+   "name": "an unnamed term's properties, by term_id",
+   "request": {
+    "request": "get_properties",
+    "kind": "term",
+    "id_path": [
+     0
+    ],
+    "term_id": 2
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "u_or/<pin #2>",
+     "properties": [
+      {
+       "name": "Name",
+       "value": ""
+      },
+      {
+       "name": "Direction",
+       "value": "Output"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an unnamed term of an anonymous instance, by ids only",
+   "request": {
+    "request": "get_properties",
+    "kind": "term",
+    "id_path": [
+     1
+    ],
+    "term_id": 0
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "<#1>/<pin #0>",
+     "properties": [
+      {
+       "name": "Name",
+       "value": ""
+      },
+      {
+       "name": "Direction",
+       "value": "Input"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "term_id wins over terminal",
+   "request": {
+    "request": "get_properties",
+    "kind": "term",
+    "id_path": [
+     0
+    ],
+    "term_id": 1,
+    "terminal": "no_such_pin"
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "u_or/<pin #1>",
+     "properties": [
+      {
+       "name": "Name",
+       "value": ""
+      },
+      {
+       "name": "Direction",
+       "value": "Input"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a named top-level port by term_id",
+   "request": {
+    "request": "get_properties",
+    "kind": "term",
+    "id_path": [],
+    "term_id": 2
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "y",
+     "properties": [
+      {
+       "name": "Name",
+       "value": "y"
+      },
+      {
+       "name": "Direction",
+       "value": "Output"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a term_id with no term has no properties",
+   "request": {
+    "request": "get_properties",
+    "kind": "term",
+    "id_path": [
+     0
+    ],
+    "term_id": 9
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "u_or/<pin #9>",
+     "properties": []
+    }
+   ]
+  },
+  {
+   "name": "an unnamed term still can't be found by its empty name",
+   "request": {
+    "request": "get_properties",
+    "kind": "term",
+    "id_path": [
+     0
+    ],
+    "terminal": ""
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "u_or/",
+     "properties": []
+    }
+   ]
+  },
+  {
+   "name": "an unnamed net's properties, by net_id",
+   "request": {
+    "request": "get_properties",
+    "kind": "net",
+    "id_path": [],
+    "net_id": 3
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "<net #3>",
+     "properties": [
+      {
+       "name": "Name",
+       "value": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a named net by net_id",
+   "request": {
+    "request": "get_properties",
+    "kind": "net",
+    "id_path": [],
+    "net_id": 0
+   },
+   "expect": [
+    {
+     "response": "properties_response",
+     "subject": "a",
+     "properties": [
+      {
+       "name": "Name",
+       "value": "a"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an unnamed term's sources, by term_id, echo the address",
+   "request": {
+    "request": "get_sources",
+    "kind": "term",
+    "id_path": [
+     0
+    ],
+    "term_id": 2
+   },
+   "expect": [
+    {
+     "response": "sources_response",
+     "subject": "u_or/<pin #2>",
+     "sources": [],
+     "kind": "term",
+     "id_path": [
+      0
+     ],
+     "term_id": 2
+    }
+   ]
+  },
+  {
+   "name": "an unnamed net's sources, by net_id, echo the address",
+   "request": {
+    "request": "get_sources",
+    "kind": "net",
+    "id_path": [],
+    "net_id": 3
+   },
+   "expect": [
+    {
+     "response": "sources_response",
+     "subject": "<net #3>",
+     "sources": [],
+     "kind": "net",
+     "id_path": [],
+     "net_id": 3
+    }
+   ]
+  }
+ ]
+}

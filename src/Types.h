@@ -466,6 +466,11 @@ struct DiagnosisItem {
   std::vector<std::string>             path;
   std::optional<std::vector<unsigned>> idPath;
   std::string               terminal;          // pin/port base name (no bus-bit suffix); Kind::Net only
+  // Kind::Net: the pin's term by id in the containing instance's model
+  // (preferred: the only way to name an unnamed term, as naja's operator
+  // gates have), and optionally one bit of a bus term (absent: every bit).
+  std::optional<unsigned>   termId;
+  std::optional<int>        bit;
   DiagnosisSeverity          severity = DiagnosisSeverity::Info;
   std::string               message;
   std::string               source;            // e.g. "kepler-formal", "naja-scope"

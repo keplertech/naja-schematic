@@ -46,9 +46,12 @@ void DiagnosisView::render() {
     ImGui::PopStyleColor();
 
     const std::string at = itemDisplayPath(item);
+    // A pin given by term id alone reads "<pin #id>", as on the schematic.
+    std::string pin = item.termId ? displayTermName(item.terminal, *item.termId) : item.terminal;
+    if (item.bit) pin += "[" + std::to_string(*item.bit) + "]";
     std::string where = item.kind == DiagnosisKind::Instance
       ? (at.empty() ? std::string("<top>") : at)
-      : (at.empty() ? item.terminal : at + "/" + item.terminal);
+      : (at.empty() ? pin : at + "/" + pin);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", where.c_str());
 

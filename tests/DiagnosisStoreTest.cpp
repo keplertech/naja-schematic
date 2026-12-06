@@ -138,3 +138,39 @@ TEST_F(DiagnosisStoreTest, NetItemsMatchByIdPathAndTerminal) {
   EXPECT_TRUE(DiagnosisStore::findNetItems(InstancePath{{0, ""}}, "Q").empty());
   EXPECT_TRUE(DiagnosisStore::findNetItems(InstancePath{{1, ""}}, "D").empty());
 }
+
+// A pin named by term id (an unnamed term has no other name) matches that
+// term only, never by name; a bit item flags its bit and the merged bus pin.
+TEST_F(DiagnosisStoreTest, TermItemsMatchByTermIdAndBit) {
+  DiagnosisItem whole;
+  whole.kind    = DiagnosisKind::Net;
+  whole.idPath  = std::vector<unsigned>{1};
+  whole.termId  = 2;
+  whole.message = "whole";
+  DiagnosisItem bit;
+  bit.kind    = DiagnosisKind::Net;
+  bit.idPath  = std::vector<unsigned>{1};
+  bit.termId  = 0;
+  bit.bit     = 1;
+  bit.message = "bit";
+  DiagnosisStore::setDiagnostics({whole, bit});
+  const InstancePath u1{{1, ""}};
+  EXPECT_EQ(messages(DiagnosisStore::findTermItems(u1, 2, std::nullopt)),
+            std::vector<std::string>{"whole"});
+  EXPECT_TRUE(DiagnosisStore::findTermItems(InstancePath{{0, ""}}, 2, std::nullopt).empty());
+  EXPECT_EQ(messages(DiagnosisStore::findTermItems(u1, 0, 1)), std::vector<std::string>{"bit"});
+  EXPECT_TRUE(DiagnosisStore::findTermItems(u1, 0, 0).empty());
+  EXPECT_EQ(messages(DiagnosisStore::findTermItems(u1, 0, std::nullopt)),
+            std::vector<std::string>{"bit"});
+  // Not by name: the item has none, and an unnamed pin's "" names nothing.
+  EXPECT_TRUE(DiagnosisStore::findNetItems(u1, "").empty());
+}
+
+TEST_F(DiagnosisStoreTest, WorseColorKeepsTheWorseSeverity) {
+  const ImU32 error = DiagnosisStore::colorForSeverity(DiagnosisSeverity::Error);
+  const ImU32 info  = DiagnosisStore::colorForSeverity(DiagnosisSeverity::Info);
+  EXPECT_EQ(DiagnosisStore::worseColor(0, info), info);
+  EXPECT_EQ(DiagnosisStore::worseColor(info, 0), info);
+  EXPECT_EQ(DiagnosisStore::worseColor(info, error), error);
+  EXPECT_EQ(DiagnosisStore::worseColor(error, info), error);
+}

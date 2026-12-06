@@ -22,6 +22,9 @@ std::map<NamePath, Items> g_instanceByName;
 // (containing instance, terminal) -> items.
 std::map<std::tuple<IdPath, std::string>, Items>   g_netById;
 std::map<std::tuple<NamePath, std::string>, Items> g_netByName;
+// (containing instance, term id) -> items naming their pin by term id.
+std::map<std::tuple<IdPath, unsigned>, Items>   g_termById;
+std::map<std::tuple<NamePath, unsigned>, Items> g_termByName;
 
 // A name path with an anonymous (empty) segment matches every anonymous
 // sibling there, so it can't identify anything: such an item needs an
@@ -37,8 +40,16 @@ void rebuildIndex() {
   g_instanceByName.clear();
   g_netById.clear();
   g_netByName.clear();
+  g_termById.clear();
+  g_termByName.clear();
   for (const auto& item : g_items) {
     const bool isInstance = item.kind == DiagnosisKind::Instance;
+    if (!isInstance && item.termId) {
+      // A pin by term id: matched by id only, never by its name.
+      if (item.idPath)                g_termById[{*item.idPath, *item.termId}].push_back(&item);
+      else if (!isAmbiguous(item.path)) g_termByName[{item.path, *item.termId}].push_back(&item);
+      continue;
+    }
     if (item.idPath) {
       if (isInstance) g_instanceById[*item.idPath].push_back(&item);
       else            g_netById[{*item.idPath, item.terminal}].push_back(&item);
@@ -102,6 +113,26 @@ std::vector<const DiagnosisItem*> DiagnosisStore::findNetItems(const InstancePat
   return found;
 }
 
+std::vector<const DiagnosisItem*> DiagnosisStore::termDiagnostics(const InstancePath& path,
+                                                                   unsigned termId,
+                                                                   std::optional<int> bit) {
+  if (kDiagnosisUIHidden) return {};
+  return findTermItems(path, termId, bit);
+}
+
+std::vector<const DiagnosisItem*> DiagnosisStore::findTermItems(const InstancePath& path,
+                                                                unsigned termId,
+                                                                std::optional<int> bit) {
+  Items candidates;
+  appendFound(candidates, g_termById, std::tuple{pathIds(path), termId});
+  appendFound(candidates, g_termByName, std::tuple{pathNames(path), termId});
+  // An item on one bit flags that bit's pin, and a merged bus pin (no bit).
+  Items found;
+  for (const auto* item : candidates)
+    if (!bit || !item->bit || *item->bit == *bit) found.push_back(item);
+  return found;
+}
+
 ImU32 DiagnosisStore::colorForSeverity(DiagnosisSeverity sev) {
   switch (sev) {
     case DiagnosisSeverity::Error:   return IM_COL32(230,  60,  60, 255);
@@ -121,4 +152,19 @@ ImU32 DiagnosisStore::netColor(const InstancePath& path, const std::string& term
   auto items = netDiagnostics(path, terminal);
   if (items.empty()) return 0;
   return colorForSeverity(worstOf(items));
+}
+
+ImU32 DiagnosisStore::termColor(const InstancePath& path, unsigned termId, std::optional<int> bit) {
+  auto items = termDiagnostics(path, termId, bit);
+  if (items.empty()) return 0;
+  return colorForSeverity(worstOf(items));
+}
+
+ImU32 DiagnosisStore::worseColor(ImU32 a, ImU32 b) {
+  auto rank = [](ImU32 c) {
+    for (auto sev : {DiagnosisSeverity::Error, DiagnosisSeverity::Warning, DiagnosisSeverity::Info})
+      if (c == colorForSeverity(sev)) return int(sev) + 1;
+    return 0;
+  };
+  return rank(b) > rank(a) ? b : a;
 }

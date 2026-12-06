@@ -333,6 +333,17 @@ TEST(DiagnosisItemJson, ParsesIdPath) {
   EXPECT_TRUE(d.idPath->empty());
 }
 
+TEST(DiagnosisItemJson, ParsesTermIdAndBit) {
+  DiagnosisItem d = json::parse(R"({"kind": "net", "id_path": [0], "term_id": 2, "bit": 1})")
+                        .get<DiagnosisItem>();
+  EXPECT_EQ(d.termId, std::optional<unsigned>(2));
+  EXPECT_EQ(d.bit, std::optional<int>(1));
+  EXPECT_EQ(d.terminal, "");
+  d = json::parse(R"({"kind": "net", "terminal": "Q", "term_id": -1})").get<DiagnosisItem>();
+  EXPECT_FALSE(d.termId.has_value());
+  EXPECT_FALSE(d.bit.has_value());
+}
+
 TEST(DiagnosisItemJson, MalformedIdPathIsIgnored) {
   for (const char* bad : {R"({"path": ["u1"], "id_path": [-1]})",
                           R"({"path": ["u1"], "id_path": ["1"]})",
