@@ -2,11 +2,21 @@
 #include "SchematicInteraction.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace SchematicInteraction {
 
 float pinHitRadius(float scale) {
     return std::min(kPinHitRadiusPx / std::max(0.01f, scale), kPinHitMaxWorld);
+}
+
+float flagHalfHeight(float scale) {
+    return std::max(SchematicLayout::kPortFlagHalfH,
+                    SchematicLayout::kPortFlagMinHalfHPx / std::max(0.01f, scale));
+}
+
+float flagLength(float scale) {
+    return (SchematicLayout::kPortFlagBodyHalfHs + 1.0f) * flagHalfHeight(scale);
 }
 
 // Squared distance from p to the segment [a, b].
@@ -21,17 +31,22 @@ static float distSqToSegment(ImVec2 p, ImVec2 a, ImVec2 b) {
 std::optional<PinHit> pickPin(const std::vector<InstanceShape>& instances,
                               ImVec2 world, float scale) {
     const float r = pinHitRadius(scale);
-    float best = r * r;
+    // A flag is grabbed anywhere on its body, however tall it's drawn, and
+    // within the pin radius of its center line (so not much past its ends).
+    const float flagHalfH = flagHalfHeight(scale), flagLen = flagLength(scale);
+    float best = std::max(r, flagHalfH) * std::max(r, flagHalfH);
     std::optional<PinHit> hit;
     for (const auto& inst : instances) {
         if (inst.isHierGroup) continue;
         const bool isFlag = inst.w <= 0.f && inst.h <= 0.f;
         for (const auto& port : inst.ports) {
             ImVec2 a = portAnchor(inst, port);
-            ImVec2 b = isFlag ? ImVec2(a.x + kFlagHitLenWorld, a.y)
+            ImVec2 b = isFlag ? ImVec2(a.x + (port.isInput ? -flagLen : flagLen), a.y)
                               : ImVec2(a.x + (port.lx < 0.f ? -kPinTickWorld : kPinTickWorld), a.y);
             float d = distSqToSegment(world, a, b);
-            if (d <= best) { best = d; hit = PinHit{inst.id, port.id}; }
+            const bool onBody = isFlag && world.x >= std::min(a.x, b.x) && world.x <= std::max(a.x, b.x) &&
+                                std::abs(world.y - a.y) <= flagHalfH;
+            if ((d <= r * r || onBody) && d <= best) { best = d; hit = PinHit{inst.id, port.id}; }
         }
     }
     return hit;

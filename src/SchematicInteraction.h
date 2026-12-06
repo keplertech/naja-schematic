@@ -25,9 +25,9 @@ namespace SchematicInteraction {
 inline constexpr float kPinHitRadiusPx = 18.0f;
 inline constexpr float kPinHitMaxWorld = 20.0f;
 inline constexpr float kPinTickWorld   = SchematicLayout::kPinTick;
-// Zero-size shapes are top-level port flags: the flag body extends right of
-// the anchor (see drawBoundaryPortInstance), so that's where they're grabbed.
-inline constexpr float kFlagHitLenWorld = 30.0f;
+// Zero-size shapes are top-level port flags, grabbed over their drawn body
+// (see SchematicLayout's kPortFlag*): left of the anchor for an input, right
+// of it for an output, never over the wires next to it.
 
 struct PinHit {
     int instanceId = -1;
@@ -36,6 +36,11 @@ struct PinHit {
 
 // World-space radius of a pin's hit capsule at the given zoom scale.
 float pinHitRadius(float scale);
+
+// A port flag's drawn half-height and length (base to tip), in world units
+// at the given zoom scale.
+float flagHalfHeight(float scale);
+float flagLength(float scale);
 
 // The pin whose hit capsule contains `world`, nearest first; nullopt if none.
 // Hierarchy frames have no pins and are skipped.

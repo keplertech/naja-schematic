@@ -21,11 +21,12 @@ InstanceShape box(int id, std::vector<std::tuple<int, float, float>> pins,
 }
 
 // Top-level port flag: a zero-size shape whose single pin sits at (x, y).
-InstanceShape flag(int id, int pid, float x, float y) {
+// An input flag's body is left of it (tip on the anchor), an output's right.
+InstanceShape flag(int id, int pid, float x, float y, bool isInput = true) {
   InstanceShape s;
   s.id = id; s.x = x; s.y = y; s.w = 0.f; s.h = 0.f; s.modelName = "port";
   Port p;
-  p.id = pid; p.lx = 1.0f;
+  p.id = pid; p.lx = isInput ? 1.0f : -1.0f; p.isInput = isInput;
   s.ports.push_back(p);
   return s;
 }
@@ -108,11 +109,41 @@ TEST(PickPin, RadiusFollowsZoomOnScreenButIsCappedInWorld) {
   EXPECT_EQ(pickedPort(shapes, {0.f, 50.f}, 3.f), -1);
 }
 
-TEST(PickPin, TopLevelPortFlagIsGrabbedAlongItsBody) {
+TEST(PickPin, InputPortFlagIsGrabbedOnItsBodyLeftOfItsTip) {
   std::vector<InstanceShape> shapes = {flag(1, 9, 100.f, 100.f)};
-  EXPECT_EQ(pickedPort(shapes, {100.f, 100.f}), 9);
-  EXPECT_EQ(pickedPort(shapes, {100.f + kFlagHitLenWorld, 104.f}), 9);
-  EXPECT_EQ(pickedPort(shapes, {100.f + kFlagHitLenWorld + kPinHitRadiusPx + 1.f, 100.f}), -1);
+  const float len = flagLength(1.f);
+  EXPECT_FLOAT_EQ(len, 3.f * SchematicLayout::kPortFlagHalfH);
+  EXPECT_EQ(pickedPort(shapes, {100.f, 100.f}), 9);                    // its tip
+  EXPECT_EQ(pickedPort(shapes, {100.f - len, 100.f + 6.f}), 9);        // its base corner
+  EXPECT_EQ(pickedPort(shapes, {100.f - len - kPinHitRadiusPx - 1.f, 100.f}), -1);
+}
+
+TEST(PickPin, OutputPortFlagIsGrabbedOnItsBodyRightOfItsBase) {
+  std::vector<InstanceShape> shapes = {flag(1, 9, 100.f, 100.f, /*isInput=*/false)};
+  const float len = flagLength(1.f);
+  EXPECT_EQ(pickedPort(shapes, {100.f + len, 104.f}), 9);
+  EXPECT_EQ(pickedPort(shapes, {100.f + len + kPinHitRadiusPx + 1.f, 100.f}), -1);
+}
+
+// Zoomed in on a sheet edge, the wires run in the channel right of the
+// input flags: hovering them must not grab a flag (it used to, over a fixed
+// 30 world units -- over a hundred pixels there -- right of the tip).
+TEST(PickPin, ZoomedInTheWiresNextToAnInputFlagDontGrabIt) {
+  const float scale = 4.5f;
+  std::vector<InstanceShape> shapes = {flag(1, 9, 100.f, 100.f)};
+  const float r = pinHitRadius(scale);
+  EXPECT_EQ(pickedPort(shapes, {100.f + 0.5f * r, 100.f}, scale), 9);   // just past the tip
+  EXPECT_EQ(pickedPort(shapes, {100.f + 2.f * r, 100.f}, scale), -1);   // the channel's wires
+  EXPECT_EQ(pickedPort(shapes, {100.f + 20.f, 100.f}, scale), -1);
+  // The whole body is grabbed, even where it's taller than the pin radius.
+  EXPECT_EQ(pickedPort(shapes, {100.f - flagLength(scale), 100.f + 7.f}, scale), 9);
+}
+
+TEST(PickPin, ZoomedOutAFlagIsGrabbedAtItsFlooredSize) {
+  const float scale = 0.1f;  // 8 world = 0.8px: drawn at the 3px floor
+  EXPECT_FLOAT_EQ(flagHalfHeight(scale), SchematicLayout::kPortFlagMinHalfHPx / scale);
+  std::vector<InstanceShape> shapes = {flag(1, 9, 100.f, 100.f)};
+  EXPECT_EQ(pickedPort(shapes, {100.f - flagLength(scale) + 1.f, 100.f}, scale), 9);
 }
 
 TEST(PickPin, HierarchyFramesAreSkipped) {

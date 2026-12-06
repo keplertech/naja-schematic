@@ -1271,7 +1271,7 @@ TEST_F(SchematicClicks, ClickingAnOpenTopPortLoadsItsNetWithTheTopPath) {
   const InstanceShape* b0 = portFlag(sv(), "b[0]");
   ASSERT_NE(b0, nullptr);
   const ImVec2 at = portAnchor(*b0, b0->ports[0]);
-  moveTo(toScreen(ImVec2(at.x + 4.f, at.y)));
+  moveTo(toScreen(ImVec2(at.x - 4.f, at.y)));  // on the input flag's body
   click();
 
   auto reqs = sent("load_equipotential");
@@ -1313,7 +1313,7 @@ TEST_F(SchematicClicks, AClickOnATopBusLoadsEveryBitAndADoubleClickShowsThem) {
 
   // A click loads every bit's net, and the flag stays one...
   const ImVec2 at = portAnchor(*bus, bus->ports[0]);
-  moveTo(toScreen(ImVec2(at.x + 4.f, at.y)));
+  moveTo(toScreen(ImVec2(at.x - 4.f, at.y)));  // on the input flag's body
   click();
   frame();
   auto reqs = sent("load_equipotential");
@@ -1346,7 +1346,7 @@ TEST_F(SchematicClicks, AClickOnATopBusLoadsEveryBitAndADoubleClickShowsThem) {
   // A double-click shows the bits, one flag each...
   frame(30);  // long after the click above
   const ImVec2 at2 = portAnchor(*bus, bus->ports[0]);
-  moveTo(toScreen(ImVec2(at2.x + 4.f, at2.y)));
+  moveTo(toScreen(ImVec2(at2.x - 4.f, at2.y)));  // on the input flag's body
   doubleClick();
   frame();
   EXPECT_EQ(portFlag(sv(), "d[3:0]"), nullptr);
@@ -1371,7 +1371,7 @@ TEST_F(SchematicClicks, AClickOnATopBusLoadsEveryBitAndADoubleClickShowsThem) {
   frame(30);
   const InstanceShape* d2 = portFlag(sv(), "d[2]");
   const ImVec2 at3 = portAnchor(*d2, d2->ports[0]);
-  moveTo(toScreen(ImVec2(at3.x + 4.f, at3.y)));
+  moveTo(toScreen(ImVec2(at3.x - 4.f, at3.y)));  // on the input flag's body
   doubleClick();
   frame();
   EXPECT_NE(portFlag(sv(), "d[3:0]"), nullptr);
@@ -1419,7 +1419,7 @@ TEST_F(SchematicClicks, AWiredBitStaysInItsBusFlag) {
   EXPECT_EQ(sv().nets[0].srcInstance, bus->id);
 
   const ImVec2 at = portAnchor(*bus, bus->ports[0]);
-  moveTo(toScreen(ImVec2(at.x + 4.f, at.y)));
+  moveTo(toScreen(ImVec2(at.x - 4.f, at.y)));  // on the input flag's body
   click();
   auto reqs = sent("load_equipotential");
   ASSERT_EQ(reqs.size(), 2u);
