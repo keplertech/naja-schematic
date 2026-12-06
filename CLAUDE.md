@@ -796,12 +796,20 @@ re-click nor a trace re-listing a shown net draws its wires twice.
 Every pin of an equipotential (`terms` and `occurrences` entries) also
 carries the net it's on at its own level -- the instance's parent design,
 or the top for a port -- as `"net"` (`"name[bit]"` for a bus-net bit,
-`""`/`"[bit]"` when unnamed) and `"net_id"` (a bus bit's: its bus's id),
-absent when unconnected: `setNet()` in `LocalSNLProvider.cpp`,
-`net_fields()` in `protocol.py` (`BitTerm::net`/`netId`). A wire tree is
+`""`/`"[bit]"` when unnamed), `"net_id"` (a bus bit's: its bus's id) and,
+on a bus-net bit, `"net_bit"`, all absent when unconnected: `setNet()` in
+`LocalSNLProvider.cpp`, `net_fields()` in `protocol.py`
+(`BitTerm::net`/`netId`/`netBit`). A wire tree is
 named by its driver's net (`Item::netName`, `displayNetLabel()` for an
 unnamed one): the SVG's `data-net`, and the bus label. Older hosts send
-no net: the driver pin's label is used.
+no net: the driver pin's label is used. Each drawn wire tree also keeps
+its net as `get_sources`/`get_properties` address one (`NetAddress`:
+the design's instance path, `net_id`, `bit`; `NetRoute::net`) -- read
+from the segment's graph node when the net is split at frame pins (the
+net *in that frame*), else from the driver pin -- and right-clicking a
+wire (after pins, before box bodies, as a click) selects it and offers
+its Show Sources/Show Properties, never the enclosing frame's. A merged
+bus wire's has no bit.
 
 An equipotential body (`equipotential_response`, each `trace_driver_response`
 net) also carries the net's **structure across the hierarchy**, `"graph"`,

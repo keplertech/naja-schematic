@@ -151,6 +151,7 @@ static void readPinNet(const json& j, BitTerm& term) {
   if (j.contains("net") && j["net"].is_string()) term.net = j["net"].get<std::string>();
   if (j.contains("net_id") && j["net_id"].is_number_integer() && j["net_id"].get<long long>() >= 0)
     term.netId = j["net_id"].get<unsigned>();
+  if (j.contains("net_bit") && j["net_bit"].is_number_integer()) term.netBit = j["net_bit"].get<int>();
 }
 
 // [name, child_id, model] levels, as occurrence paths carry them.
@@ -187,6 +188,9 @@ static std::optional<NetGraph> readNetGraph(const json& j, const Equipotential& 
         !indices(nj.value("terms", json::array()), e.terms.size(), n.terms))
       return std::nullopt;
     if (nj.contains("net") && nj["net"].is_string()) n.net = nj["net"].get<std::string>();
+    if (nj.contains("net_id") && nj["net_id"].is_number_integer() && nj["net_id"].get<long long>() >= 0)
+      n.netId = nj["net_id"].get<unsigned>();
+    if (nj.contains("bit") && nj["bit"].is_number_integer()) n.bit = nj["bit"].get<int>();
     g.nodes.push_back(std::move(n));
   }
   for (const auto& ej : j["edges"]) {

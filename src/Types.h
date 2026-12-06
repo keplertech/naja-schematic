@@ -237,6 +237,7 @@ struct BitTerm {
   // sent them (older hosts don't; an unconnected pin has none).
   std::optional<std::string> net;
   unsigned netId = 0;
+  std::optional<int> netBit;  // "net_bit": the bit, when the net is a bus-net bit
   // naja's direction, or inferred, or none (an unknown cell's pin).
   DirectionStatus directionStatus = DirectionStatus::Declared;
 
@@ -387,6 +388,8 @@ struct NetGraphNode {
   std::string         net;    // "name", "name[bit]"
   std::vector<size_t> occurrences;
   std::vector<size_t> terms;
+  std::optional<unsigned> netId;  // "net_id": a bus bit's is its bus's
+  std::optional<int>      bit;    // a bus-net bit's
 };
 struct NetGraphEdge {
   bool   port = true;          // false: an assign
@@ -689,6 +692,17 @@ struct SchematicNetRef {
     friend auto operator<=>(const SchematicNetRef&, const SchematicNetRef&) = default;
 };
 
+// A net as get_sources/get_properties address it (kind "net"): the
+// instance whose design holds it ({} = the top), its id (a bus bit's: its
+// bus's) and, for one bit of a bus, the bit.
+struct NetAddress {
+    InstancePath       path;
+    unsigned           netId = 0;
+    std::optional<int> bit;
+
+    friend bool operator==(const NetAddress&, const NetAddress&) = default;
+};
+
 struct NetWire {
     int id = 0;
     int srcInstance = 0;
@@ -729,6 +743,10 @@ struct NetWire {
     // or the InternalNet name for hierarchy-embedded nets), shown next to
     // the bus slash mark on a merged bus wire -- see SchematicView::drawNet.
     std::string netName;
+    // The net this wire draws, when the host said (older hosts don't): what
+    // a right-click on it asks Show Sources/Show Properties about. A bus
+    // wire's has no bit.
+    std::optional<NetAddress> net;
 };
 
 // World-space point where a pin meets its box (and where its wire attaches):

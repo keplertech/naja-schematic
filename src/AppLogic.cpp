@@ -146,7 +146,7 @@ static void renderShortcutsWindow(bool& open) {
     {"Click a box's + glyph",        "Open the instance: its contents, laid out, in its frame"},
     {"Click a frame's - glyph",      "Close the opened instance: its box again"},
     {"Click a review badge",         "Open its thread in the Review tab"},
-    {"Right-click",                  "Context menu: trace, sources, properties, comment, open/close, fit, clear"},
+    {"Right-click",                  "Context menu of the pin, wire (its net) or box under it: trace, sources, properties, comment, open/close, fit, clear"},
     {"Right-click a tree, pin or net row", "Its menu; Add Comment... starts a review thread (with --review)"},
     {"Tree's Show menu (top right)", "Check Pins / Nets to list them in the tree; uncheck Primitives for modules only"},
   };

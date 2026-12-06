@@ -362,6 +362,9 @@ struct Item {
     // The pin's net at its own level, for display (displayNetLabel()); ""
     // when the host didn't say (older hosts) or the pin is unconnected.
     std::string            netName;
+    // The same net as get_sources/get_properties address it (NetAddress):
+    // absent when netName is.
+    std::optional<NetAddress> net;
     std::vector<unsigned>  pathIds;
     // Only meaningful for instance occurrences (isTerm == false): whether
     // this instance's model has sub-instances worth expanding into a nested
@@ -416,6 +419,7 @@ struct SegmentEnd {
 struct NetSegment {
     InstancePath            scope;    // the design it's in (the outermost, if it spans several)
     std::string             net;      // the net at its source: the driver's, or on the source pin
+    std::optional<size_t>   node;     // the graph node `net` is read from
     SegmentEnd              source;
     std::vector<SegmentEnd> receivers;
 };

@@ -620,11 +620,13 @@ def net_display_name(net):
 def net_fields(net):
     # The net a pin is on, at the pin's own level: "net" (net_display_name)
     # and "net_id" (a bus bit's: its bus's id); nothing for an unconnected
-    # pin. Same as LocalSNLProvider.cpp's setNet().
+    # pin; and "net_bit" on a bus-net bit. Same as LocalSNLProvider.cpp's
+    # setNet().
     if net is None:
         return {}
-    net_id = net.getBus().getID() if isinstance(net, naja.SNLBusNetBit) else net.getID()
-    return {"net": net_display_name(net), "net_id": net_id}
+    if isinstance(net, naja.SNLBusNetBit):
+        return {"net": net_display_name(net), "net_id": net.getBus().getID(), "net_bit": net.getBit()}
+    return {"net": net_display_name(net), "net_id": net.getID()}
 
 
 def inst_term_json(parent_path, inst_term):
