@@ -7,6 +7,7 @@
 // tests/SchematicLayoutTest.cpp).
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <optional>
@@ -34,7 +35,20 @@ inline constexpr float kLeftMargin = 20.0f;
 inline constexpr float kChannelMin = 50.0f;  // narrowest routing channel between columns
 inline constexpr float kPinTick    = 10.0f;  // a pin's tick, drawn out of its box
 inline constexpr float kTrackPitch = 10.0f;  // extra channel width per vertical wire track
-inline constexpr float kPortGap    = 50.0f;  // top-level ports -> nearest box
+inline constexpr float kPortGap    = 50.0f;  // top-level ports -> nearest box, with no wire between
+// The routing channel between a sheet edge's port flags and the nearest
+// box: kPortGap plus a track for each net wired to a flag on that edge, so
+// the trunks there are no closer than kTrackPitch (as between columns).
+inline float portGap(int wiredPorts) { return kPortGap + kTrackPitch * float(std::max(wiredPorts, 0)); }
+// A top-level port flag (drawn by SchematicView, grabbed by
+// SchematicInteraction::pickPin()): half-height in world units, floored at
+// kPortFlagMinHalfHPx on screen so it never vanishes on zoom-out; its body
+// is kPortFlagBodyHalfHs half-heights long and its tip one more. An input
+// flag's tip is on its anchor, its body to the left; an output flag's base
+// is on its anchor, its tip to the right.
+inline constexpr float kPortFlagHalfH      = 8.0f;
+inline constexpr float kPortFlagMinHalfHPx = 3.0f;
+inline constexpr float kPortFlagBodyHalfHs = 2.0f;
 inline constexpr float kBandGap    = kRowSpacing + 2.0f * kPinPitch;  // between two drivers' sink bands
 
 // Hierarchy grouping (module frames around traced leaves).

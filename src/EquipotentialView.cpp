@@ -2369,6 +2369,16 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     for (const auto& st : leftStubs)
         if (st.ei != kNoEqui && !styleLabelByEi[st.ei].empty())
             leftPortRoom = std::max(leftPortRoom, 2.f * kNetLabelGap + netLabelWidth(styleLabelByEi[st.ei]));
+    // Each wired flag's net has a trunk in the channel between its edge and
+    // the nearest box: that channel gets a track per wired flag
+    // (SchematicLayout::portGap()), or a sheet with many ports packs its
+    // wires there too close to tell apart.
+    auto wiredFlags = [&](const std::vector<PortStub>& stubs) {
+        int n = 0;
+        for (const auto& st : stubs) n += (st.ei != kNoEqui || !st.members.empty()) ? 1 : 0;
+        return n;
+    };
+    const float leftGap = portGap(wiredFlags(leftStubs)), rightGap = portGap(wiredFlags(rightStubs));
     for (auto* stubs : { &leftStubs, &rightStubs }) {
         std::vector<float> want;
         for (const auto& st : *stubs) want.push_back(st.wantY);
@@ -2393,7 +2403,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             InstanceShape inst;
             inst.id = nextInstId++;
             flagIdOfStub[i] = inst.id;
-            inst.x  = isInput ? sheetX0 - kPortGap - leftPortRoom : sheetX1 + kPortGap;
+            inst.x  = isInput ? sheetX0 - leftGap - leftPortRoom : sheetX1 + rightGap;
             inst.y  = ys[i];
             inst.w  = 0.f; inst.h = 0.f;
             inst.partialInterface = false;

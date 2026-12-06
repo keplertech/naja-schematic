@@ -78,15 +78,12 @@ constexpr float kMinPartialGapPx = 2.0f;
 constexpr float kJunctionDotBaseR = 3.0f;
 constexpr float kMinJunctionDotR  = 1.25f;
 
-// Top-level design port "flag" half-height (see drawBoundaryPortInstance).
-// Unlike pin ticks, a flag never vanishes on zoom-out: it follows its
-// neighboring instance boxes (which are always drawn) and is only floored at
-// a minimum screen size, so the design boundary stays readable at any zoom.
-constexpr float kBoundaryPortHalfHBase = 8.0f;
-constexpr float kMinBoundaryPortHalfH  = 3.0f;
-// A flag's body length, in half-heights (its tip adds one more), and the
-// gap between the flag and its name, outside it.
-constexpr float kBoundaryPortBodyHalfHs = 2.0f;
+// Top-level design port "flag" geometry: SchematicLayout's kPortFlag*
+// (shared with the pin hit test, SchematicInteraction::pickPin()).
+constexpr float kBoundaryPortHalfHBase  = SchematicLayout::kPortFlagHalfH;
+constexpr float kMinBoundaryPortHalfH   = SchematicLayout::kPortFlagMinHalfHPx;
+constexpr float kBoundaryPortBodyHalfHs = SchematicLayout::kPortFlagBodyHalfHs;
+// The gap between a flag and its name, outside it.
 constexpr float kBoundaryPortLabelGap   = 4.0f;
 // The bracket of an expanded bus (drawBusBrackets(), drawPortBrackets()),
 // world units: its line this far from the box edge (or past the flags'
