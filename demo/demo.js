@@ -13,9 +13,18 @@
 // Trace to Driver draws them ({path: instance names, terminal, bit}).
 // shown: what that first view is, said in the footer and the tour (tour.js);
 // hint: a design's own suggestion, in the footer.
+// kind: 'netlist' (read as it is) or 'rtl' (elaborated by naja's newer
+// SystemVerilog/VHDL frontends), labeled on the landing page's card.
+// source: where the design comes from, linked from its card ({url, label,
+// what}); for a fetched design, its repository at the commit
+// demo/designs.toml pins.
 var NAJA_DEMO_DESIGNS = {
   tinyrocket: {
     title: 'tinyRocket',
+    kind: 'netlist',
+    // Synthesized from this RTL; the netlist itself is kept in this repository.
+    source: {url: 'https://github.com/chipsalliance/rocket-chip',
+             label: 'chipsalliance/rocket-chip', what: 'RTL synthesized from'},
     summary: 'A small RISC-V core: the Rocket core tile with its caches, ' +
              'about 20,000 cells.',
     verilog: ['designs/tinyrocket.v.gz'],
@@ -27,6 +36,10 @@ var NAJA_DEMO_DESIGNS = {
   },
   ibex: {
     title: 'Ibex',
+    kind: 'rtl',
+    // The commit demo/designs.toml fetches it at (assemble_site.py checks).
+    source: {url: 'https://github.com/lowRISC/ibex/tree/743aa1ac58a274d569e91814fc1b53e54ff804dd',
+             label: 'lowRISC/ibex @ 743aa1a', what: 'Source'},
     summary: 'A 32-bit RISC-V core from lowRISC, as SystemVerilog RTL: ' +
              'naja elaborates it in your browser.',
     // Its RTL, by directory under designs/ibex/, and the file list that
@@ -73,6 +86,9 @@ var NAJA_DEMO_DESIGNS = {
   },
   microwatt: {
     title: 'Microwatt',
+    kind: 'rtl',
+    source: {url: 'https://github.com/antonblanchard/microwatt/tree/0a93a0562b752b9b7fad30fad94106a0478bd6ef',
+             label: 'antonblanchard/microwatt @ 0a93a05', what: 'Source'},
     summary: 'A 64-bit POWER core, as VHDL RTL: naja elaborates it in your ' +
              'browser, about 100,000 cells (allow 15 seconds or more).',
     dir: 'designs/microwatt/',

@@ -67,6 +67,13 @@ def assemble_site(build_dir: Path, site_dir: Path, cache: Path | None) -> None:
         shutil.copy2(path, designs_dir / path.name)
         notices.append((path.name, False, [([path.name], *reuse_notice(by_path, path))]))
     fetched = {design["name"]: design for design in fetched_designs()}
+    # The landing page links each fetched design's source at its commit.
+    demo_js = (DEMO / "demo.js").read_text(encoding="utf-8")
+    for design in fetched.values():
+        tree = f"{design['repository']}/tree/{design['commit']}"
+        if tree not in demo_js:
+            raise SystemExit(f"demo.js: {design['name']}'s source should link to {tree}, "
+                             "the commit designs.toml pins")
     own_dirs = {path.name for path in (DEMO / "designs").iterdir() if path.is_dir()}
     for name in sorted(own_dirs | set(fetched)):
         groups = []

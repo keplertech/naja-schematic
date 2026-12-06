@@ -6,7 +6,10 @@ SystemVerilog or VHDL RTL: no server, no host.
 `.github/workflows/pages.yml` builds it and publishes it to GitHub Pages
 from `main`.
 
-- `index.html`: the landing page, listing the designs.
+- `index.html`: the landing page, listing the designs: each card says
+  whether naja reads it as a netlist or elaborates it from RTL (its newer,
+  less mature frontends; a note under the title says what that means) and
+  links to its source (`kind`, `source` in `demo.js`).
 - `demo.js`: the designs, and the one the viewer page loads
   (`viewer.html?design=<id>`). Run before the viewer's script, it sets
   `Module.najaFiles` (the files to fetch: path in the viewer's file system
