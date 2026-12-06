@@ -1099,6 +1099,7 @@ static void setNet(json& entry, const SNLBitNet* net) {
   if (auto* bit = dynamic_cast<const SNLBusNetBit*>(net)) {
     entry["net"]    = bit->getBus()->getName().getString() + "[" + std::to_string(bit->getBit()) + "]";
     entry["net_id"] = static_cast<unsigned>(bit->getBus()->getID());
+    entry["net_bit"] = bit->getBit();
   } else {
     entry["net"]    = net->getName().getString();
     entry["net_id"] = static_cast<unsigned>(net->getID());

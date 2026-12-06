@@ -99,6 +99,9 @@ static int                g_ctxInstanceId    = -1;
 static int                g_ctxPortId        = -1;
 // Shape id of the fanout summary right-clicked, or -1.
 static int                g_ctxSummaryId     = -1;
+// The wire right-clicked (its route in g_schematic.routes, copied: routes
+// are rebuilt every frame), for the net menu.
+static std::optional<SchematicView::NetRoute> g_ctxRoute;
 
 // The review badge of an instance box or module frame (ReviewStore).
 // --- Opened instances (see openInstance()) ---
@@ -1050,10 +1053,19 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         g_ctxInstanceId = -1;
         g_ctxPortId     = -1;
         g_ctxSummaryId  = -1;
-        if (auto hit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale))
-            if (g_portEquiByPortId.count(hit->portId) || g_busGroupByPortId.count(hit->portId))
-                g_ctxPortId = hit->portId;
-        for (auto rit = g_schematic.instances.rbegin(); rit != g_schematic.instances.rend(); ++rit) {
+        g_ctxRoute.reset();
+        const auto pinHit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale);
+        if (pinHit && (g_portEquiByPortId.count(pinHit->portId) || g_busGroupByPortId.count(pinHit->portId)))
+            g_ctxPortId = pinHit->portId;
+        // On a wire (as a left click: after pins, before box bodies -- a
+        // wire inside a module frame is the net's, not the frame's): the
+        // net's menu, and the net selected.
+        if (!pinHit)
+            if (auto wire = pickRoute(wp)) {
+                g_ctxRoute = g_schematic.routes[*wire];
+                SelectionStore::selectNet(g_ctxRoute->ref);
+            }
+        for (auto rit = g_schematic.instances.rbegin(); rit != g_schematic.instances.rend() && !g_ctxRoute; ++rit) {
             if (rit->w <= 0.f || rit->h <= 0.f) continue;
             if (wp.x < rit->x || wp.x > rit->x + rit->w) continue;
             if (wp.y < rit->y || wp.y > rit->y + rit->h) continue;
@@ -1121,6 +1133,24 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 break;
             }
             if (ImGui::MenuItem("Expand Bus")) toggleBus(g_ctxPortId);
+        } else if (g_ctxRoute) {
+            // Addressed by ids (NetAddress): the net in the design the wire
+            // is drawn in -- inside a module frame, that module's net.
+            const std::optional<NetAddress>& net = g_ctxRoute->net;
+            auto netRequest = [&](const char* request) {
+                json req;
+                req["request"] = request;
+                req["kind"]    = "net";
+                writePath(req, net->path);
+                req["net_id"]  = net->netId;
+                if (net->bit) req["bit"] = *net->bit;
+                g_provider->send(req.dump());
+            };
+            if (!g_ctxRoute->netName.empty()) ImGui::TextDisabled("%s", g_ctxRoute->netName.c_str());
+            if (ImGui::MenuItem("Show Sources", nullptr, false, net.has_value()) && g_provider) netRequest("get_sources");
+            if (ImGui::MenuItem("Show Properties", nullptr, false, net.has_value()) && g_provider) netRequest("get_properties");
+            ImGui::Separator();
+            canvasMenuItems();
         } else if (auto sumIt = g_summaryByShapeId.find(g_ctxSummaryId); sumIt != g_summaryByShapeId.end()) {
             const auto* shape = g_schematic.findInstanceById(g_ctxSummaryId);
             const std::string item = "Expand " + std::to_string(shape ? shape->summaryCount : 0) + " Sinks";
@@ -1309,6 +1339,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // the SVG's data-net. The driving pin's label when the host sent no net
     // name (older hosts).
     std::vector<std::string> netNameByEi(equipotentials.size());
+    // And the same net as get_sources/get_properties address it.
+    std::vector<std::optional<NetAddress>> netByEi(equipotentials.size());
     // The visible traces each net is on, and whether only hidden traces keep
     // it in the view; per instance, the visible traces reaching it -- two or
     // more make it a convergence point.
@@ -1359,7 +1391,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         const std::vector<Item>& receivers = fanNets[ei].receivers;
         totalItems += int(drivers.size() + receivers.size());
         if (!drivers.empty())
+        {
             netNameByEi[ei] = drivers[0].netName.empty() ? drivers[0].label : drivers[0].netName;
+            netByEi[ei]     = drivers[0].net;
+        }
 
         for (int pass = 0; pass < 2; ++pass) {
             const auto& items = pass == 0 ? drivers : receivers;
@@ -2468,7 +2503,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         // Wired from its driver to every other end -- or, split into
         // segments, from each segment's source to its receivers, through
         // the frame pins' faces.
-        struct WirePair { WR src, dst; std::string netName; };
+        struct WirePair { WR src, dst; std::string netName; std::optional<NetAddress> net; };
         std::vector<WirePair> pairs;
         if (segmentsByEi[ei]) {
             auto resolve = [&](const SegmentEnd& se) -> std::optional<WR> {
@@ -2487,16 +2522,24 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 if (instId < 0) return std::nullopt;
                 return WR{ instId, renderedPort(we.portId) };
             };
+            const NetGraph& graph = *equipotentials[ei]->graph;
             for (const auto& seg : segmentsByEi[ei]->segments) {
                 auto src = resolve(seg.source);
                 if (!src) continue;
                 segmentScopeOf[{ src->instId, src->portId }] = seg.scope;
+                // The segment's own net (the net in that frame), from its
+                // graph node.
+                std::optional<NetAddress> net = netByEi[ei];
+                if (seg.node && *seg.node < graph.nodes.size()) {
+                    const NetGraphNode& node = graph.nodes[*seg.node];
+                    if (node.netId) net = NetAddress{ node.path, *node.netId, node.bit };
+                }
                 for (const auto& r : seg.receivers)
                     if (auto dst = resolve(r))
-                        pairs.push_back({ *src, *dst, seg.net.empty() ? netNameByEi[ei] : seg.net });
+                        pairs.push_back({ *src, *dst, seg.net.empty() ? netNameByEi[ei] : seg.net, net });
             }
         } else {
-            for (size_t i = 1; i < wrs.size(); ++i) pairs.push_back({ wrs[0], wrs[i], netNameByEi[ei] });
+            for (size_t i = 1; i < wrs.size(); ++i) pairs.push_back({ wrs[0], wrs[i], netNameByEi[ei], netByEi[ei] });
         }
 
         for (const auto& pair : pairs) {
@@ -2507,6 +2550,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             n.dstInstance = pair.dst.instId;
             n.dstPortId   = pair.dst.portId;
             n.netName     = pair.netName;
+            n.net         = pair.net;
             n.traceIds    = traceIdsByEi[ei];
             n.faint       = faintByEi[ei];
             n.styleColor  = netStyle.color;
@@ -2555,6 +2599,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (m.label.empty()) m.label = n.label;
             if (portIsBus(n.srcInstance, n.srcPortId) || portIsBus(n.dstInstance, n.dstPortId)) {
                 m.isBus = true;
+                // Several bits: the wire is the bus, not one of them.
+                if (m.net && m.net != n.net) m.net->bit.reset();
             }
             // else: the same net drawn twice (e.g. overlapping trace nets) --
             // just one wire, not a bus.
@@ -2651,6 +2697,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 SchematicView::NetRoute r;
                 r.color   = n.color;
                 r.netName = n.netName;
+                r.net     = n.net;
                 r.ref     = srcInst->modelName == "port"
                     ? SchematicNetRef{ srcInst->path, srcPort->name, true }
                     : SchematicNetRef{ srcInst->path, srcPort->name, false };

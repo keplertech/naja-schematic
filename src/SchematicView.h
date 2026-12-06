@@ -78,6 +78,9 @@ public:
         // (SelectionStore): drawn over a selection-colored halo.
         SchematicNetRef ref;
         bool        selected = false;
+        // Its net, as the host addresses it (NetWire::net): what the wire's
+        // context menu asks Show Sources/Show Properties about.
+        std::optional<NetAddress> net;
     };
     std::vector<NetRoute> routes;
     // An expanded top-level bus: its bit flags, stacked together on one

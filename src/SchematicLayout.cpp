@@ -19,7 +19,10 @@ void buildItems(const Equipotential* eq,
         item.isTerm      = true;
         item.termChildId = bt.child_id;
         item.termBit     = bt.bit;
-        if (bt.net) item.netName = displayNetLabel(*bt.net, bt.netId);
+        if (bt.net) {
+            item.netName = displayNetLabel(*bt.net, bt.netId);
+            item.net     = NetAddress{ {}, bt.netId, bt.netBit };  // a top-level port's: the top's
+        }
         (bt.direction == Direction::Input ? drivers : receivers).push_back(std::move(item));
     }
     for (const auto& occ : eq->occurrences) {
@@ -35,7 +38,12 @@ void buildItems(const Equipotential* eq,
         item.directionStatus = occ.term.directionStatus;
         item.blackbox    = occ.blackbox;
         item.inverted    = occ.term.inverted;
-        if (occ.term.net) item.netName = displayNetLabel(*occ.term.net, occ.term.netId);
+        if (occ.term.net) {
+            item.netName = displayNetLabel(*occ.term.net, occ.term.netId);
+            // In the instance's parent design.
+            InstancePath parent(occ.path.begin(), occ.path.empty() ? occ.path.end() : occ.path.end() - 1);
+            item.net = NetAddress{ std::move(parent), occ.term.netId, occ.term.netBit };
+        }
         item.pathIds     = occ.pathIds;
         item.hasInstances = occ.has_instances;
         item.bitTermCount = occ.bit_term_count;
@@ -1706,6 +1714,7 @@ std::optional<NetSegments> splitNet(const NetGraph& graph, const std::vector<std
                 NetSegment& beyond = segment(there);
                 beyond.source = { -1, pi, entering };
                 beyond.net    = graph.nodes[entering ? edge.to : edge.from].net;  // on the pin, that side
+                beyond.node   = entering ? edge.to : edge.from;
                 queue.push_back(there);
             } else {
                 segment(there).receivers.push_back({ -1, pi, entering });
@@ -1721,6 +1730,7 @@ std::optional<NetSegments> splitNet(const NetGraph& graph, const std::vector<std
         if (!sourced && drives[i] && s == root) {
             seg.source = { int(i), -1, false };
             seg.net    = graph.nodes[*endNodes[i]].net;  // the driver's own net
+            seg.node   = *endNodes[i];
             sourced    = true;
             continue;
         }

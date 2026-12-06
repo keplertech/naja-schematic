@@ -3,7 +3,8 @@
   "Net graphs across an assign and through bus pins, the same from both",
   "backends (see crossing_protocol_cases.json, same runners). crossing/top.v:",
   "net n enters u_thru, whose output is assigned from its input, and leaves",
-  "as net m; bus b enters u_bus bit by bit."
+  "as net m; bus b enters u_bus bit by bit.",
+  "A pin on a bus-net bit says which bit (\"net_bit\"); a scalar net's doesn't."
  ],
  "source_root": "crossing",
  "design": {
@@ -33,7 +34,8 @@
          "RCV"
         ]
        ],
-       "name": "A"
+       "name": "A",
+       "net_bit": "$absent"
       },
       {
        "path": [
@@ -43,7 +45,8 @@
          "DRV"
         ]
        ],
-       "name": "Y"
+       "name": "Y",
+       "net_bit": "$absent"
       }
      ],
      "graph": {
@@ -166,7 +169,9 @@
          "RCV"
         ]
        ],
-       "name": "A"
+       "name": "A",
+       "net": "d[0]",
+       "net_bit": 0
       },
       {
        "path": [
@@ -176,7 +181,9 @@
          "DRV"
         ]
        ],
-       "name": "Y"
+       "name": "Y",
+       "net": "b[0]",
+       "net_bit": 0
       }
      ],
      "graph": {

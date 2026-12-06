@@ -15,6 +15,7 @@
 #include "ViewOptions.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>  // the context menu's popup window
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -1542,6 +1543,86 @@ TEST_F(SchematicClicks, ClickingAWireSelectsItsNetAndDrawsItSelected) {
   EXPECT_TRUE(sv().routes[0].selected);
   // Nothing is asked of the provider: a net selection stays in the view.
   EXPECT_TRUE(sent("load_equipotential").empty());
+}
+
+namespace {
+// The top-level port t, into the module c (c's net is i, id 1) to the gate
+// g0 in it: with Show Hierarchy, a wire at the top and one inside c's frame.
+Equipotential portIntoFrame() {
+  return nlohmann::json::parse(R"({
+    "response": "equipotential_response", "found": true,
+    "terms": [{"name": "t", "child_id": 0, "direction": 0, "net": "t", "net_id": 0}],
+    "occurrences": [{"path": [["c", 4, "cg"], ["g0", 6, "BUF"]], "name": "I", "child_id": 0,
+                     "direction": 0, "primitive_type": "buf", "bit_term_count": 2,
+                     "net": "i", "net_id": 1}],
+    "graph": {
+      "nodes": [{"path": [], "net": "t", "net_id": 0, "occurrences": [], "terms": [0]},
+                {"path": [["c", 4, "cg"]], "net": "i", "net_id": 1, "occurrences": [0], "terms": []}],
+      "edges": [{"kind": "port", "from": 0, "to": 1,
+                 "pin": {"path": [["c", 4, "cg"]], "name": "i", "child_id": 0, "direction": 0}}]}
+  })").get<Equipotential>();
+}
+}  // namespace
+
+TEST_F(SchematicClicks, EachWireKnowsTheNetItDrawsInItsOwnDesign) {
+  Equipotential e = portIntoFrame();
+  add(e);
+  frame(3);
+  ASSERT_EQ(sv().routes.size(), 2u);
+  std::vector<NetAddress> nets;
+  for (const auto& r : sv().routes) {
+    ASSERT_TRUE(r.net.has_value()) << r.netName;
+    nets.push_back(*r.net);
+  }
+  const NetAddress top{{}, 0, std::nullopt}, inC{{{4, "c"}}, 1, std::nullopt};
+  EXPECT_NE(std::find(nets.begin(), nets.end(), top), nets.end());
+  EXPECT_NE(std::find(nets.begin(), nets.end(), inC), nets.end());
+}
+
+TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
+  Equipotential e = portIntoFrame();
+  add(e);
+  frame(3);
+  const SchematicView::NetRoute* inner = nullptr;
+  for (const auto& r : sv().routes)
+    if (r.net && !r.net->path.empty()) inner = &r;
+  ASSERT_NE(inner, nullptr);
+  const SchematicNetRef ref = inner->ref;
+  const ImVec2 at = wireScreen(sv(), *inner);
+
+  // Clicks the menu's row `row` (0: the net's name, 1: Show Sources,
+  // 2: Show Properties) after a right-click on the wire.
+  auto menuRow = [&](int row) {
+    moveTo(at);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    frame();
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ASSERT_FALSE(g.OpenPopupStack.empty());
+    ImGuiWindow* popup = g.OpenPopupStack.back().Window;
+    ASSERT_NE(popup, nullptr);
+    const float rowH = ImGui::GetFontSize() + g.Style.ItemSpacing.y;
+    moveTo(ImVec2(popup->DC.CursorStartPos.x + 20.f,
+                  popup->DC.CursorStartPos.y + rowH * (float(row) + 0.5f)));
+    click();
+  };
+  menuRow(1);
+  EXPECT_TRUE(SelectionStore::isNetSelected(ref));
+  EXPECT_FALSE(SelectionStore::hasSelection());  // not the frame
+  const auto sources = sent("get_sources");
+  ASSERT_EQ(sources.size(), 1u);
+  EXPECT_EQ(sources[0]["kind"], "net");
+  EXPECT_EQ(sources[0]["id_path"], nlohmann::json::array({4}));
+  EXPECT_EQ(sources[0]["net_id"], 1);
+  EXPECT_FALSE(sources[0].contains("bit"));
+
+  menuRow(2);
+  const auto props = sent("get_properties");
+  ASSERT_EQ(props.size(), 1u);
+  EXPECT_EQ(props[0]["kind"], "net");
+  EXPECT_EQ(props[0]["id_path"], nlohmann::json::array({4}));
+  EXPECT_EQ(props[0]["net_id"], 1);
 }
 
 TEST_F(SchematicClicks, SelectingAnInstanceDropsTheNetSelectionAndBack) {

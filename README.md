@@ -337,7 +337,7 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Click a box's `+` glyph | Open the instance: its contents, laid out like a trace, in its frame; wires reaching its pins go on inside, and its pins with nothing outside are port flags in the frame |
 | Click an opened instance's frame `-` glyph | Close it: its box again |
 | Click a review badge (numbered disc) | Open its thread in the Review tab |
-| Right-click | Menu: trace to driver, sources, properties, comment, open / close instance, fit, clear |
+| Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
 
 Below the tree, the selected instance's signals (the top's when none is)
 are one list: its pins (the top's ports), each with an arrow for its
