@@ -291,7 +291,8 @@ netlist (naja reads it as it is; tinyRocket, with the sky130 Liberty) or a
 directory of RTL as upstream wrote it, loaded through a slang file list
 naming its files at their place in the viewer's file system (Ibex:
 `ibex/ibex.f`, `/demo/ibex/...`; `demo.js` fetches every file its
-`files` lists), each with its upstream copyright and license in
+`files` lists) or with its sources named in `demo.js` itself
+(Microwatt's VHDL, top `core`), each with its upstream copyright and license in
 `REUSE.toml` (a directory's files listed one by one), which
 `assemble_site.py` turns into the site's `designs/NOTICE.txt` (plus the
 license texts it names): never hand-write that notice.
@@ -1480,9 +1481,9 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   previous DB back) and logs why. In the browser there's no thread: the
   load runs on the main thread from `takeResult()`, once the dialog has
   been drawn (`kBrowserFramesBeforeLoad`), and can't be cancelled
-  (`kCanCancel`). SystemVerilog loads write no
-  `naja_sv_diagnostics.log`: the diagnostics are logged, so they reach the
-  Log tab. `tests/provider/DesignLoaderTest.cpp`.
+  (`kCanCancel`). SystemVerilog and VHDL loads write no
+  `naja_sv_diagnostics.log`/`naja_vhdl_diagnostics.log`: the diagnostics
+  are logged, so they reach the Log tab. `tests/provider/DesignLoaderTest.cpp`.
 - **`WebSocketClient`** — low-level Emscripten WebSocket binding used by
   `WebSocketProvider`.
 - **`DiagnosisStore`** — global static store (same pattern as

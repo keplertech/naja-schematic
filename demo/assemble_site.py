@@ -76,7 +76,7 @@ def write_notices(designs: list[Path], out_dir: Path) -> None:
     The site redistributes the designs, so it carries what their licenses
     ask a redistribution to keep: each copyright notice and the license
     text. A directory's files are listed by license, as its annotations
-    group them; its own NOTICE file, if any, is served with it."""
+    group them; its own NOTICE or LICENSE file, if any, is served with it."""
     by_path = annotations()
     lines = [
         "The designs served here, their copyright holders and licenses.",
@@ -105,8 +105,9 @@ def write_notices(designs: list[Path], out_dir: Path) -> None:
                 lines.append(design.name)
             lines += [f"  Copyright (c) {holder}" for holder in holders]
             lines += [f"  License: {expression}", ""]
-        if design.is_dir() and (design / "NOTICE").is_file():
-            lines += [f"{design.name}/NOTICE: the project's own notice.", ""]
+        for own in ("NOTICE", "LICENSE"):
+            if design.is_dir() and (design / own).is_file():
+                lines += [f"{design.name}/{own}: the project's own {own.lower()}.", ""]
     licenses -= {"AND", "OR", "WITH"}
     (out_dir / "LICENSES").mkdir()
     for name in sorted(licenses):

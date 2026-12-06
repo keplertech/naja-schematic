@@ -1,8 +1,8 @@
 # Live demo
 
 A static site where the viewer, built with naja linked in, loads and
-explores a design entirely in the browser, a gate-level netlist or
-SystemVerilog RTL: no server, no host.
+explores a design entirely in the browser, a gate-level netlist,
+SystemVerilog or VHDL RTL: no server, no host.
 `.github/workflows/pages.yml` builds it and publishes it to GitHub Pages
 from `main`.
 
@@ -39,7 +39,9 @@ from `main`.
   and headers at their paths in the upstream repository, and `ibex.f`, the
   file list slang reads (`+define+SYNTHESIS`, include directories, the
   sources), naming them where `demo.js` puts them in the viewer's file
-  system (`/demo/ibex/...`).
+  system (`/demo/ibex/...`), and `microwatt/`, VHDL RTL: its sources,
+  which `demo.js` names one by one (naja finds the units across them, in
+  any order).
 
 To try it locally:
 
@@ -54,7 +56,7 @@ python3 -m http.server -d ../naja-schematic-build/site 8080
 
 ## The designs
 
-Two open-source RISC-V cores.
+Three open-source cores: two RISC-V, one POWER.
 
 **tinyRocket** (`tinyrocket.v.gz`, top `RocketTile`, ~20,300 cells;
 BSD-3-Clause (Berkeley) and Apache-2.0 (SiFive)): a gate-level netlist,
@@ -73,5 +75,17 @@ and University of Bologna, Microsoft), the two stream cells SHL-0.51 (ETH
 Zurich and University of Bologna). naja elaborates it in the page (slang),
 in about three seconds. To update it, copy the same files from a newer
 checkout and check `ibex.f` still names them all.
+
+**Microwatt** (`microwatt/`, top `core`, ~100,000 cells): VHDL RTL from
+[antonblanchard/microwatt](https://github.com/antonblanchard/microwatt) at
+`0a93a05`, unchanged: the files the `core` entity needs, with the
+project's `LICENSE` (CC-BY-4.0, IBM). The core is loaded with its
+generics' defaults (FPU and branch target cache on, not the simulation
+build), with no SoC or FPGA wrapper around it. naja elaborates it in the
+page, in about fifteen seconds; its registers are word-level flip-flops,
+as wide as the VHDL signal or record they hold. To update it, copy the
+same files from a newer checkout, add any new one the core needs to
+`demo.js`, and check the start trace (from the `dmi_ack` port) still
+draws its cone.
 
 `REUSE.toml` records each file's copyright holders and license.

@@ -56,12 +56,14 @@
              alt="naja-schematic on tinyRocket: a fan-in trace across module boundaries, two overlaid traces with striped shared wires, a net followed through the hierarchy, a large clock net summarized, then Show Sources on a gate">
         <h3>The designs</h3>
         <p>
-          Two open-source RISC-V cores. tinyRocket is a gate-level netlist,
+          Three open-source cores. tinyRocket is a gate-level netlist,
           synthesized to the open SkyWater 130 nm high-density standard
           cells, whose Liberty file defines the gates (memories are left as
           empty modules). Ibex is SystemVerilog RTL as its authors wrote it:
           naja elaborates it in your browser into word-level operators,
           multiplexers and flip-flops, each pointing back to its source line.
+          Microwatt, a POWER core, is VHDL RTL, elaborated the same way: at
+          about 100,000 cells it takes a few more seconds to load.
         </p>
         <p>
           The designs' copyright holders and licenses:

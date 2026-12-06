@@ -380,6 +380,51 @@ path = [
 SPDX-FileCopyrightText = "2018-2020 ETH Zurich and University of Bologna"
 SPDX-License-Identifier = "SHL-0.51"
 
+# Microwatt's RTL (antonblanchard/microwatt at 0a93a05, the files the core
+# entity needs, unchanged, and the project's LICENSE). The files carry no
+# headers: the project's LICENSE names IBM and CC-BY-4.0 for the whole core.
+[[annotations]]
+path = [
+  "demo/designs/microwatt/LICENSE",
+  "demo/designs/microwatt/bitsort.vhdl",
+  "demo/designs/microwatt/cache_ram.vhdl",
+  "demo/designs/microwatt/common.vhdl",
+  "demo/designs/microwatt/control.vhdl",
+  "demo/designs/microwatt/core.vhdl",
+  "demo/designs/microwatt/core_debug.vhdl",
+  "demo/designs/microwatt/countbits.vhdl",
+  "demo/designs/microwatt/cr_file.vhdl",
+  "demo/designs/microwatt/crhelpers.vhdl",
+  "demo/designs/microwatt/dcache.vhdl",
+  "demo/designs/microwatt/decode1.vhdl",
+  "demo/designs/microwatt/decode2.vhdl",
+  "demo/designs/microwatt/decode_types.vhdl",
+  "demo/designs/microwatt/divider.vhdl",
+  "demo/designs/microwatt/execute1.vhdl",
+  "demo/designs/microwatt/fetch1.vhdl",
+  "demo/designs/microwatt/fpu.vhdl",
+  "demo/designs/microwatt/helpers.vhdl",
+  "demo/designs/microwatt/icache.vhdl",
+  "demo/designs/microwatt/insn_helpers.vhdl",
+  "demo/designs/microwatt/loadstore1.vhdl",
+  "demo/designs/microwatt/logical.vhdl",
+  "demo/designs/microwatt/mmu.vhdl",
+  "demo/designs/microwatt/multiply-32s.vhdl",
+  "demo/designs/microwatt/multiply.vhdl",
+  "demo/designs/microwatt/nonrandom.vhdl",
+  "demo/designs/microwatt/plrufn.vhdl",
+  "demo/designs/microwatt/pmu.vhdl",
+  "demo/designs/microwatt/ppc_fx_insns.vhdl",
+  "demo/designs/microwatt/predecode.vhdl",
+  "demo/designs/microwatt/register_file.vhdl",
+  "demo/designs/microwatt/rotator.vhdl",
+  "demo/designs/microwatt/utils.vhdl",
+  "demo/designs/microwatt/wishbone_types.vhdl",
+  "demo/designs/microwatt/writeback.vhdl",
+]
+SPDX-FileCopyrightText = "2019 IBM Corp."
+SPDX-License-Identifier = "CC-BY-4.0"
+
 [[annotations]]
 path = "demo/designs/sky130_fd_sc_hd__tt_025C_1v80.lib.gz"
 SPDX-FileCopyrightText = "2020 The SkyWater PDK Authors"

@@ -825,7 +825,11 @@ bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
     loadLiberty(libertyFiles);
     std::vector<std::filesystem::path> paths(files.begin(), files.end());
     auto* userLib = NLLibrary::create(db_, NLName("work"));
-    VHDLConstructor vhdlCtor(userLib);
+    // No report file in the current directory, as for SystemVerilog: the
+    // diagnostics are logged, so they reach the Log tab.
+    VHDLConstructor::ConstructOptions options;
+    options.diagnosticsReportPath.reset();
+    VHDLConstructor vhdlCtor(userLib, options);
     vhdlCtor.setProgressCallback(progress_);
     if (auto* top = vhdlCtor.constructFiles(paths, topEntity)) {
       db_->setTopDesign(top);
@@ -833,6 +837,7 @@ bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
     } else {
       findAndSetTop();
     }
+    Console::Log("LocalSNLProvider: VHDL loaded (" + std::to_string(paths.size()) + " files)");
   });
 }
 
