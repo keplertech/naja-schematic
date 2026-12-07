@@ -99,6 +99,7 @@ set(CORE_SOURCES
   src/LogView.cpp
   src/ShowNetStore.cpp
   src/StyleStore.cpp
+  src/SignalValueStore.cpp
   src/ReviewStore.cpp
   src/ReviewView.cpp
   src/AppMessages.cpp
@@ -135,6 +136,7 @@ set(HEADLESS_SOURCES
   src/TraceStore.cpp
   src/ShowNetStore.cpp
   src/StyleStore.cpp
+  src/SignalValueStore.cpp
   src/ReviewStore.cpp
   src/ReviewView.cpp
   src/AppMessages.cpp
@@ -422,6 +424,7 @@ if(NOT EMSCRIPTEN_BUILD)
       src/TraceStore.cpp
       src/ShowNetStore.cpp
       src/StyleStore.cpp
+      src/SignalValueStore.cpp
       src/ReviewStore.cpp
       src/ReviewView.cpp
       src/LogView.cpp

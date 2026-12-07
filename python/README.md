@@ -243,6 +243,8 @@ server.open_browser()             # or hand server.url to the user
 
 server.annotate(items)            # diagnosis overlay, kept across reloads
 server.style(items)               # colors, widths, fills, labels, kept across reloads
+server.attach_trace(trace, time=0)  # a SignalTrace with explicit pin bindings
+server.set_time(10)                 # sample captured values; no simulation runs
 server.show_instance([3, 7])      # instance ids, names, or a najaeda Instance
 server.show_net(term, color="#ff8800")  # a net as a colored trace (a najaeda Term, ...)
 svg = server.export_svg("view.svg")     # the schematic as SVG, from a viewer
@@ -283,3 +285,7 @@ export NAJA_SCHEMATIC_RENDER=$PWD/build-render/naja-schematic-render   # or copy
 
 Releases are built and published by `.github/workflows/python-package.yml`
 on a `v<version>` tag (e.g. `v0.1.0`).
+
+Captured values, reference comparisons and export samples use the viewer-independent
+[`SignalTrace` API](../docs/signal_values.md). The host supplies captures and
+explicit pin bindings; a waveform UI can drive `set_time()` independently.

@@ -300,3 +300,15 @@ def test_design_changed_drops_the_kept_nets(top, view):
     sent.clear()
     v._on_viewer_message(v, {"json": json.dumps({"request": "load_root"})}, [])
     assert sent_kinds(sent) == ["root_response"]
+
+
+def test_captured_values_are_available_through_widget_methods(top, view):
+    from naja_schematic import SignalTrace
+    v, sent = view
+    trace = SignalTrace({"q": {"width": 1, "changes": [(0, "0"), (10, "1")]}},
+                        [{"signal": "q", "target": ([], "q")}])
+    v.attach_trace(trace, time=0)
+    v.set_time(10)
+    message = json.loads(sent[-1]["json"])
+    assert message["response"] == "signal_values_response"
+    assert message["time"] == "10" and message["items"][0]["changed"]

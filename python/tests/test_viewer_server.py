@@ -342,3 +342,24 @@ def test_export_svg_refuses_to_wait_on_the_callbacks_thread(server):
 def test_export_svg_needs_a_running_server(top, bundle):
     with pytest.raises(RuntimeError, match="not running"):
         ViewerServer().export_svg(timeout=0)
+
+
+def test_captured_values_update_and_replay_over_the_socket(server):
+    from naja_schematic import SignalTrace
+    trace = SignalTrace({"q": {"width": 1, "changes": [(0, "0"), (10, "1")]}},
+                        [{"signal": "q", "target": ([], "q")}])
+    with connect(ws_url(server)) as ws:
+        ws.send(LOAD_ROOT)
+        assert recv(ws)["response"] == "root_response"
+        server.attach_trace(trace, time=0)
+        initial = recv(ws)
+        assert initial["response"] == "signal_values_response"
+        assert initial["items"][0]["value"] == "0"
+        server.set_time(10)
+        selected = recv(ws)
+        assert selected["time"] == "10" and selected["items"][0]["changed"]
+        ws.send(LOAD_ROOT)
+        assert recv(ws)["response"] == "root_response"
+        assert recv(ws) == selected
+        server.attach_trace(None)
+        assert recv(ws)["items"] == []

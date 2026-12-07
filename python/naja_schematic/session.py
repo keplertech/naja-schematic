@@ -522,6 +522,11 @@ class ViewerSession:
         self._diagnosis_push = (protocol.diagnosis_response(diagnosis)
                                 if diagnosis is not None else None)
         self._style_push = style_response(style) if style is not None else None
+        self._signal_lock = threading.RLock()  # preserve snapshot push order across host threads
+        self._signal_revision = 0
+        self._signal_trace = None
+        self._signal_time = None
+        self._signal_values_push = None
         self._view_options_push = (protocol.view_options(view_options)
                                    if view_options is not None else None)
         self._focus_push = None
@@ -571,7 +576,7 @@ class ViewerSession:
                 generation = self._generation
                 # The view options first: they shape what the others draw.
                 pushes = [p for p in (self._view_options_push, self._diagnosis_push,
-                                      self._style_push, self._focus_push) if p]
+                                      self._style_push, self._signal_values_push, self._focus_push) if p]
                 pushes += self._net_pushes
                 if self._svg_callbacks:
                     # An export asked before the view was up got lost with
@@ -733,6 +738,56 @@ class ViewerSession:
             generation = self._generation
         self._send(self._stamp(message, generation))
 
+    def attach_trace(self, trace, *, time=0):
+        """Attach captured signals to the current design; None clears values.
+
+        Resolves every binding before replacing the current trace. Kept after
+        root reloads, cleared by design_changed(). Use the host design lock
+        when attaching while another thread may replace the design.
+        """
+        with self._signal_lock:
+            self._attach_trace(trace, time=time)
+
+    def _attach_trace(self, trace, *, time):
+        from .values import SignalTrace
+        if trace is not None and not isinstance(trace, SignalTrace):
+            raise TypeError("trace must be a SignalTrace or None")
+        with self._state_lock:
+            generation, revision = self._generation, self._signal_revision
+        message = (trace.response(time) if trace is not None else
+                   {"response": "signal_values_response", "time": "0", "unit": "tick", "items": []})
+        with self._state_lock:
+            if self._generation != generation or self._signal_revision != revision:
+                raise RuntimeError("design or signal trace changed while binding")
+            self._signal_revision += 1
+            self._signal_trace, self._signal_time = trace, time if trace is not None else None
+            self._signal_values_push = message if trace is not None else None
+        self._send(self._stamp(message, generation))
+
+    def set_time(self, time):
+        """Show a captured sample at/before integer time; no simulation runs.
+
+        A missing sample stays unavailable. Changed means changed since the
+        previous selected time, not necessarily a transition at this time.
+        """
+        with self._signal_lock:
+            self._set_time(time)
+
+    def _set_time(self, time):
+        with self._state_lock:
+            trace, previous, generation = self._signal_trace, self._signal_time, self._generation
+            revision = self._signal_revision
+        if trace is None:
+            raise RuntimeError("attach a signal trace before selecting time")
+        message = trace.response(time, previous_time=previous)
+        with self._state_lock:
+            if self._generation != generation or self._signal_trace is not trace or self._signal_revision != revision:
+                raise RuntimeError("signal trace changed while selecting time")
+            self._signal_revision += 1
+            self._signal_time = time
+            self._signal_values_push = message
+        self._send(self._stamp(message, generation))
+
     def view_options(self, options=None, **kwargs):
         """Set how the viewer draws the schematic -- the text on an
         instance, the fanout grid and summaries (see
@@ -827,6 +882,10 @@ class ViewerSession:
             self._source_paths = dataclasses.replace(self._source_paths, loaded_at=time.time())
             self._diagnosis_push, self._focus_push = diagnosis_push, focus_push
             self._style_push = style_push
+            self._signal_revision += 1
+            self._signal_trace = None
+            self._signal_time = None
+            self._signal_values_push = None
             self._net_pushes = []  # they name the old design
             had_selection = self.selected_id_path is not None or self.selected_path is not None
             self.selected_path = self.selected_id_path = None

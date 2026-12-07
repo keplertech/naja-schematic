@@ -295,6 +295,23 @@ class ViewerServer:
         """
         self._session.style(items)
 
+    def attach_trace(self, trace, *, time=0):
+        """Bind a SignalTrace to the current design, or detach it with None.
+
+        Every connected viewer receives captured values, including after a
+        reload. Call under the host's design lock when replacing the design
+        concurrently. design_changed() detaches the old trace.
+        """
+        self._session.attach_trace(trace, time=time)
+
+    def set_time(self, time):
+        """Display captured values at/before integer time in the trace's unit.
+
+        This updates annotations only; it does not advance a simulator.
+        Values reach interactive views and their SVG exports identically.
+        """
+        self._session.set_time(time)
+
     def view_options(self, options=None, **kwargs):
         """Set how every connected viewer, and any that (re)loads later,
         draws the schematic: "instance_label" ("name", "model", "both"),
