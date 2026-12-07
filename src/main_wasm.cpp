@@ -222,7 +222,7 @@ int main() {
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 
   g_state.window = SDL_CreateWindow(
-    "najaeda Netlist Viewer",
+    "naja-schematic",
     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
     1280, 720,
     SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);

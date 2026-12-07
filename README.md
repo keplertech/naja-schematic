@@ -7,11 +7,13 @@
 [![Live demo](https://img.shields.io/badge/live_demo-in_your_browser-2f6fde)](https://keplertech.github.io/naja-schematic/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb)
 
-An interactive schematic viewer for netlists loaded with
+An interactive schematic viewer for SystemVerilog and VHDL RTL and for
+gate-level Verilog netlists, built on
 [naja](https://github.com/najaeda/naja): browse the design hierarchy, trace
 a signal back to its drivers, and jump from any gate to the source line it
-came from. It runs as a desktop app (macOS, Linux), in a browser, or inside
-a Jupyter/Colab/VSCode notebook.
+came from. It runs in a browser with nothing to install (naja itself is
+compiled to WebAssembly and elaborates the design in the page), as a
+desktop app (macOS, Linux), or inside a Jupyter/Colab/VSCode notebook.
 
 > **Note:** This is a beta. Expect rough edges and breaking changes.
 
@@ -20,9 +22,10 @@ a Jupyter/Colab/VSCode notebook.
 ## Quick start
 
 **In your browser**: nothing to install, [open the live
-demo](https://keplertech.github.io/naja-schematic/) and explore two
-open-source RISC-V cores synthesized to SkyWater 130 nm cells, read and
-drawn entirely in the page.
+demo](https://keplertech.github.io/naja-schematic/) and explore three
+open-source processors, read and drawn entirely in the page: a gate-level
+RISC-V core (tinyRocket, SkyWater 130 nm cells), a RISC-V core as
+SystemVerilog RTL (Ibex) and a POWER core as VHDL RTL (Microwatt).
 
 **In a notebook**: no install needed, [open the getting-started notebook
 in Colab](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb),
