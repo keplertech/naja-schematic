@@ -245,6 +245,48 @@ TEST(RevealRect, NeverZoomsOutPastMinScaleAndThenShowsTheTopLeft) {
   EXPECT_FLOAT_EQ(v.offset.x, -kMargin / 0.5f);
 }
 
+// Where a world point is drawn on the canvas.
+ImVec2 onScreen(const View& v, ImVec2 world) {
+  return ImVec2((world.x - v.offset.x) * v.scale, (world.y - v.offset.y) * v.scale);
+}
+
+TEST(KeepPointInView, ARectThatFitsKeepsTheZoomAndThePointPut) {
+  // The point (top-right corner of a 100x50 rect) was at (600, 200).
+  View v = keepPointInView(kView, ImVec2(300.f, 40.f), ImVec2(600.f, 200.f),
+                           ImVec2(200.f, 40.f), ImVec2(300.f, 90.f), kCanvas, kMargin, 0.1f);
+  EXPECT_EQ(v.scale, 2.f);
+  EXPECT_FLOAT_EQ(onScreen(v, ImVec2(300.f, 40.f)).x, 600.f);
+  EXPECT_FLOAT_EQ(onScreen(v, ImVec2(300.f, 40.f)).y, 200.f);
+}
+
+TEST(KeepPointInView, ZoomsOutAboutThePointJustEnoughForTheRect) {
+  // 400 world units left of the point, 580 px to the margin: scale 1.45.
+  View v = keepPointInView(kView, ImVec2(500.f, 0.f), ImVec2(600.f, 100.f),
+                           ImVec2(100.f, 0.f), ImVec2(500.f, 100.f), kCanvas, kMargin, 0.1f);
+  EXPECT_FLOAT_EQ(v.scale, 580.f / 400.f);
+  EXPECT_FLOAT_EQ(onScreen(v, ImVec2(500.f, 0.f)).x, 600.f);
+  EXPECT_FLOAT_EQ(onScreen(v, ImVec2(500.f, 0.f)).y, 100.f);
+  EXPECT_NEAR(onScreen(v, ImVec2(100.f, 0.f)).x, kMargin, 1e-3f);
+}
+
+TEST(KeepPointInView, APointNearAnEdgeShowsTheRectCenteredInstead) {
+  // The point 30 px from the left edge, the rect 400 wide to its left:
+  // keeping it there would draw the rect at a fraction of its size.
+  View v = keepPointInView(kView, ImVec2(500.f, 0.f), ImVec2(30.f, 100.f),
+                           ImVec2(100.f, 0.f), ImVec2(500.f, 100.f), kCanvas, kMargin, 0.1f);
+  EXPECT_FLOAT_EQ(v.scale, 2.f);  // 400x100 fits at the current zoom
+  const ImVec2 lo = onScreen(v, ImVec2(100.f, 0.f)), hi = onScreen(v, ImVec2(500.f, 100.f));
+  EXPECT_NEAR(0.5f * (lo.x + hi.x), kCanvas.x * 0.5f, 1e-3f);
+  EXPECT_NEAR(0.5f * (lo.y + hi.y), kCanvas.y * 0.5f, 1e-3f);
+}
+
+TEST(KeepPointInView, NeverZoomsIn) {
+  View zoomedOut{ImVec2(0.f, 0.f), 0.5f};
+  View v = keepPointInView(zoomedOut, ImVec2(50.f, 0.f), ImVec2(500.f, 300.f),
+                           ImVec2(0.f, 0.f), ImVec2(50.f, 20.f), kCanvas, kMargin, 0.1f);
+  EXPECT_EQ(v.scale, 0.5f);
+}
+
 // ---------------------------------------------------------------------------
 // Shape identity across layouts
 // ---------------------------------------------------------------------------

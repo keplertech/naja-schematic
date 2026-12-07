@@ -157,4 +157,6 @@ class EquipotentialView {
     static const SchematicView& schematicForTesting();
     static ImVec2 canvasOriginForTesting();
     static ImVec2 canvasSizeForTesting();
+    // The message drawn over the canvas now ("" when none).
+    static std::string canvasNoticeForTesting();
 };
