@@ -653,6 +653,9 @@ struct InstanceShape {
     // the same flat SchematicView::instances vector with parentShapeId
     // pointing back at this shape's id.
     bool hierExpanded = false;
+    // Its host refused to open it (more instances than can be drawn at
+    // once): the "+" is drawn greyed.
+    bool openRefused = false;
     // -1 = top-level box; otherwise the id of the InstanceShape this box is
     // nested inside of.
     int parentShapeId = -1;

@@ -123,6 +123,42 @@ View revealRect(View view, ImVec2 rMin, ImVec2 rMax, ImVec2 canvas, float margin
     return view;
 }
 
+View keepPointInView(View view, ImVec2 point, ImVec2 screen, ImVec2 rMin, ImVec2 rMax,
+                     ImVec2 canvas, float margin, float minScale) {
+    const ImVec2 room(canvas.x - 2.0f * margin, canvas.y - 2.0f * margin);
+    if (room.x <= 0.0f || room.y <= 0.0f) return view;
+    screen.x = std::clamp(screen.x, margin, canvas.x - margin);
+    screen.y = std::clamp(screen.y, margin, canvas.y - margin);
+    // The rect must hold the point (it's on the rect's edge, or inside).
+    rMin = ImVec2(std::min(rMin.x, point.x), std::min(rMin.y, point.y));
+    rMax = ImVec2(std::max(rMax.x, point.x), std::max(rMax.y, point.y));
+
+    // The largest zoom, at most the current one, at which every side of the
+    // rect is in the canvas with the point at `screen`.
+    float scale = view.scale;
+    auto fitSide = [&](float worldLen, float pixels) {
+        if (worldLen > 0.0f) scale = std::min(scale, std::max(pixels, 0.0f) / worldLen);
+    };
+    fitSide(point.x - rMin.x, screen.x - margin);
+    fitSide(rMax.x - point.x, canvas.x - margin - screen.x);
+    fitSide(point.y - rMin.y, screen.y - margin);
+    fitSide(rMax.y - point.y, canvas.y - margin - screen.y);
+
+    // The zoom the rect would have alone on the canvas, no closer than now.
+    const ImVec2 size(std::max(rMax.x - rMin.x, 1e-3f), std::max(rMax.y - rMin.y, 1e-3f));
+    const float alone = std::min({ view.scale, room.x / size.x, room.y / size.y });
+    if (scale < 0.5f * alone) {
+        scale = std::max(alone, minScale);
+        const ImVec2 center(0.5f * (rMin.x + rMax.x), 0.5f * (rMin.y + rMax.y));
+        view.scale  = scale;
+        view.offset = ImVec2(center.x - 0.5f * canvas.x / scale, center.y - 0.5f * canvas.y / scale);
+        return view;
+    }
+    view.scale  = std::max(scale, std::min(minScale, view.scale));
+    view.offset = ImVec2(point.x - screen.x / view.scale, point.y - screen.y / view.scale);
+    return view;
+}
+
 ShapeKey shapeKey(const InstanceShape& shape) {
     const bool flag = shape.modelName == "port" && !shape.ports.empty();
     return { shape.path, flag ? shape.ports[0].name : std::string(), shape.isHierGroup };

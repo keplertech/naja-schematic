@@ -106,6 +106,19 @@ struct View {
 View revealRect(View view, ImVec2 rMin, ImVec2 rMax, ImVec2 canvas, float margin,
                 float minScale);
 
+// The view after a change that moved `point` (world) from where it was on
+// screen, `screen` (canvas pixels): `point` put back at `screen` -- clamped
+// into the canvas, `margin` from its edges -- at the current zoom, zoomed out
+// about it (never below minScale) only as far as the world rect [rMin, rMax]
+// needs to fit beside it with `margin` around. Opening or closing an
+// instance keeps its "+"/"-" glyph under the cursor that clicked it this
+// way, its contents in view. When the point is so near an edge that the
+// rect would have to be drawn under half the size it can have on the
+// canvas, the rect is shown centered instead, as large as fits but no
+// larger than the current zoom.
+View keepPointInView(View view, ImVec2 point, ImVec2 screen, ImVec2 rMin, ImVec2 rMax,
+                     ImVec2 canvas, float margin, float minScale);
+
 // A shape's identity from one layout to the next: its instance path, a
 // top-level port flag's name (every flag's path is the top's, {}), and
 // whether it's a module frame (a frame and a box of the same instance can

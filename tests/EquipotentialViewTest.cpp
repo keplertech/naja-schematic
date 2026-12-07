@@ -17,6 +17,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>  // the context menu's popup window
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <map>
 #include <cstdio>
@@ -708,6 +709,9 @@ TEST_F(OpenInstance, AnInstanceShownAloneOpensWithItsPinsOnItsFrame) {
 
 TEST_F(OpenInstance, TooManyInstancesLeavesTheBox) {
   showU2();
+  for (int i = 0; i < 3; ++i) EquipotentialView::zoomOut();
+  frame(2);
+  const Transform before = sv().transform;
   EquipotentialView::openInstance({{2, "u2"}});
   auto reply = u2View();
   reply["contents"] = false;
@@ -717,9 +721,175 @@ TEST_F(OpenInstance, TooManyInstancesLeavesTheBox) {
   frame(2);
   EXPECT_FALSE(EquipotentialView::isOpened({{2, "u2"}}));
   EXPECT_NE(shape({{2, "u2"}}), nullptr);
+  // Its "+" is greyed and its tooltip says why; the canvas says so too,
+  // for a while; and the view hasn't moved.
+  EXPECT_TRUE(shape({{2, "u2"}})->openRefused);
+  const std::string notice = EquipotentialView::canvasNoticeForTesting();
+  EXPECT_NE(notice.find("u2"), std::string::npos) << notice;
+  EXPECT_NE(notice.find("900"), std::string::npos) << notice;
+  EXPECT_FLOAT_EQ(sv().transform.scale, before.scale);
+  EXPECT_FLOAT_EQ(sv().transform.offset.x, before.offset.x);
+  EXPECT_FLOAT_EQ(sv().transform.offset.y, before.offset.y);
+  frame(60 * 7);  // past kCanvasNoticeSeconds
+  EXPECT_EQ(EquipotentialView::canvasNoticeForTesting(), "");
 }
 
-// ---------------------------------------------------------------------------
+namespace {
+const InstancePath kBoxU2{{2, "u2"}};
+InstancePath kU2G0Box() { return {{2, "u2"}, {5, "g0"}}; }
+ImVec2 glyphCenter(const InstanceShape& s) {
+  float x0, y0, x1, y1;
+  hierToggleGlyphRect(s, x0, y0, x1, y1);
+  return ImVec2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+}
+} // namespace
+
+// The "+" straddles the box's top border, next to its first pin: hovering
+// it is the glyph's (a hand, its own tooltip), never the pin's.
+TEST_F(OpenInstance, HoveringTheGlyphIsNotHoveringAPin) {
+  Equipotential e{true, {}, {}};
+  e.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  auto sub = occ("u2", 2, "A", 20, Direction::Input, 2);
+  sub.has_instances = true;
+  e.occurrences.push_back(sub);
+  add(e);
+  frame(3);
+  const InstanceShape* u2 = shape(kBoxU2);
+  ASSERT_NE(u2, nullptr);
+  moveTo(toScreen(glyphCenter(*u2)));
+  EXPECT_EQ(sv().hoveredToggleId, shape(kBoxU2)->id);
+  EXPECT_EQ(sv().hoveredPortId, -1);
+}
+
+// Opening keeps the instance where it was on screen: its frame's "-" where
+// the box's "+" was (under the cursor), the zoom kept when the contents
+// fit -- not the whole drawing fitted again.
+TEST_F(OpenInstance, OpeningKeepsTheGlyphUnderTheCursor) {
+  showU2();
+  for (int i = 0; i < 5; ++i) EquipotentialView::zoomOut();  // not the fitted view
+  frame(2);
+  const InstanceShape* u2 = shape(kBoxU2);
+  ASSERT_NE(u2, nullptr);
+  const ImVec2 before = toScreen(ImVec2(u2->x + u2->w, u2->y));
+  const float scale = sv().transform.scale;
+  moveTo(toScreen(glyphCenter(*u2)));
+  click();
+  ASSERT_EQ(sent("load_instance_view").size(), 1u);
+  EquipotentialView::applyInstanceView(u2View());
+  frame(3);
+  const InstanceShape* fr = frameOf(kBoxU2);
+  ASSERT_NE(fr, nullptr);
+  const ImVec2 after = toScreen(ImVec2(fr->x + fr->w, fr->y));
+  EXPECT_NEAR(after.x, before.x, 0.5f);
+  EXPECT_NEAR(after.y, before.y, 0.5f);
+  EXPECT_FLOAT_EQ(sv().transform.scale, scale);
+
+  // Closing it puts the box's "+" back there. (Past the double-click time:
+  // the "-" is where the "+" was clicked.)
+  frame(30);
+  moveTo(toScreen(glyphCenter(*frameOf(kBoxU2))));
+  click();
+  frame(2);
+  EXPECT_FALSE(EquipotentialView::isOpened(kBoxU2));
+  ASSERT_NE(shape(kBoxU2), nullptr);
+  const ImVec2 closed = toScreen(ImVec2(shape(kBoxU2)->x + shape(kBoxU2)->w, shape(kBoxU2)->y));
+  EXPECT_NEAR(closed.x, before.x, 0.5f);
+  EXPECT_NEAR(closed.y, before.y, 0.5f);
+  EXPECT_FLOAT_EQ(sv().transform.scale, scale);
+}
+
+// The boxes already shown keep their columns: only the opened instance
+// changes. u3 is in the first column only because a pin click drew
+// u2.Y -> u3.B against the columns (layout hints); opening u2 joins that
+// net to g0.O inside it, and a fresh layout would move u3 right of g0.
+TEST_F(OpenInstance, OpeningKeepsTheOtherBoxesInTheirColumns) {
+  const InstancePath u1{{1, "u1"}}, u3{{3, "u3"}}, u4{{4, "u4"}};
+  auto hier = [](InstTermOccurrence o) { o.has_instances = true; o.pathModels = {"sub"}; return o; };
+  Equipotential a{true, {}, {}};
+  a.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  a.occurrences.push_back(hier(occ("u2", 2, "A", 20, Direction::Input, 2)));
+  add(a);
+  Equipotential b{true, {}, {}};
+  b.occurrences.push_back(occ("u3", 3, "Q", 30, Direction::Output, 2));
+  b.occurrences.push_back(occ("u4", 4, "A", 40, Direction::Input, 1));
+  add(b);
+  frame(3);
+  EquipotentialView::applyInstanceExpansion(kBoxU2, {
+      {"A", Direction::Input, 20, std::nullopt},
+      {"Y", Direction::Output, 21, std::nullopt},
+  });
+  frame(2);
+  moveTo(pinScreen(kBoxU2, "Y"));
+  click();
+  Equipotential y{true, {}, {}};
+  y.occurrences.push_back(hier(occ("u2", 2, "Y", 21, Direction::Output, 2)));
+  y.occurrences.push_back(occ("u3", 3, "B", 31, Direction::Input, 2));
+  add(y);
+  frame(30);
+  ASSERT_EQ(shape(u3)->x, shape(u1)->x);
+
+  open();
+  ASSERT_TRUE(EquipotentialView::isOpened(kBoxU2));
+  ASSERT_NE(shape(kU2G0Box()), nullptr);
+  EXPECT_EQ(shape(u3)->x, shape(u1)->x);  // still in the first column
+  // u4 still level with u2's contents, not pushed past u3.
+  const InstanceShape* g0 = shape(kU2G0Box());
+  EXPECT_LT(shape(u4)->x, g0->x + g0->w);
+}
+
+// Contents too large for the canvas at the current zoom: zoomed out just
+// enough, all of the opened instance in view.
+TEST_F(OpenInstance, OpeningZoomsOutOnlyAsFarAsTheContentsNeed) {
+  ImGui::GetIO().DisplaySize = ImVec2(600.f, 400.f);
+  showU2();
+  for (int i = 0; i < 40; ++i) EquipotentialView::zoomIn();
+  frame(2);
+  const float scale = sv().transform.scale;
+  open();  // (its "+" may be off the canvas this close: from its menu)
+  const InstanceShape* fr = frameOf(kBoxU2);
+  ASSERT_NE(fr, nullptr);
+  EXPECT_LT(sv().transform.scale, scale);
+  const ImVec2 origin = EquipotentialView::canvasOriginForTesting();
+  const ImVec2 size   = EquipotentialView::canvasSizeForTesting();
+  const ImVec2 lo = toScreen(ImVec2(fr->x, fr->y)), hi = toScreen(ImVec2(fr->x + fr->w, fr->y + fr->h));
+  EXPECT_GE(lo.x, origin.x);
+  EXPECT_GE(lo.y, origin.y);
+  EXPECT_LE(hi.x, origin.x + size.x);
+  EXPECT_LE(hi.y, origin.y + size.y);
+}
+
+// With Show Hierarchy off there's no frame: the contents' top-right corner
+// takes the glyph's place.
+TEST_F(OpenInstance, OpeningWithoutFramesKeepsTheContentsWhereTheBoxWas) {
+  EquipotentialView::setShowHierarchy(false);
+  showU2();
+  for (int i = 0; i < 5; ++i) EquipotentialView::zoomOut();
+  frame(2);
+  const InstanceShape* u2 = shape(kBoxU2);
+  ASSERT_NE(u2, nullptr);
+  const ImVec2 before = toScreen(ImVec2(u2->x + u2->w, u2->y));
+  const float scale = sv().transform.scale;
+  moveTo(toScreen(glyphCenter(*u2)));
+  click();
+  EquipotentialView::applyInstanceView(u2View());
+  frame(3);
+  EXPECT_EQ(frameOf(kBoxU2), nullptr);
+  ImVec2 lo(FLT_MAX, FLT_MAX), hi(-FLT_MAX, -FLT_MAX);
+  for (const auto& s2 : sv().instances) {
+    if (s2.path.size() < 2 || s2.path[0] != kBoxU2[0]) continue;
+    ImVec2 mn, mx;
+    shapeWorldExtent(s2, mn, mx);
+    lo = ImVec2(std::min(lo.x, mn.x), std::min(lo.y, mn.y));
+    hi = ImVec2(std::max(hi.x, mx.x), std::max(hi.y, mx.y));
+  }
+  EquipotentialView::setShowHierarchy(true);
+  ASSERT_LT(lo.x, hi.x);
+  const ImVec2 corner = toScreen(ImVec2(hi.x, lo.y));
+  EXPECT_NEAR(corner.x, before.x, 0.5f);
+  EXPECT_NEAR(corner.y, before.y, 0.5f);
+  EXPECT_FLOAT_EQ(sv().transform.scale, scale);
+}
+
 // A box not opened hides what's inside it (#91): a net reaching inside it
 // reaches its pins, and the instance is drawn once.
 // ---------------------------------------------------------------------------

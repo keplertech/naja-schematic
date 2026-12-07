@@ -645,13 +645,18 @@ static void drawHierToggle(SchematicPainter* dl, const InstanceShape& inst, cons
     hierToggleGlyphRect(inst, gx0, gy0, gx1, gy1);
     ImVec2 gmin, gmax;
     sv.worldRectToScreen(gx0, gy0, gx1 - gx0, gy1 - gy0, canvasPos, canvasSize, gmin, gmax);
-    dl->AddRectFilled(gmin, gmax, IM_COL32(40, 40, 40, 230), 3.0f);
+    // Hovered: lighter, so it reads as the button it is. Refused (too
+    // large to open): greyed.
+    const bool hovered = sv.hoveredToggleId == inst.id;
+    const bool refused = inst.openRefused && !inst.hierExpanded;
+    dl->AddRectFilled(gmin, gmax, refused ? IM_COL32(150, 150, 150, 200)
+                                  : hovered ? IM_COL32(80, 80, 80, 240) : IM_COL32(40, 40, 40, 230), 3.0f);
     dl->AddRect(gmin, gmax, IM_COL32(200, 200, 200, 200), 3.0f, 0, 1.5f);
     const char* glyph = inst.hierExpanded ? "-" : "+";
     ImVec2 ts = ImGui::CalcTextSize(glyph);
     ImVec2 c((gmin.x + gmax.x) * 0.5f, (gmin.y + gmax.y) * 0.5f);
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
-                IM_COL32(255, 255, 255, 255), glyph);
+                refused ? IM_COL32(230, 230, 230, 255) : IM_COL32(255, 255, 255, 255), glyph);
 }
 
 // An unknown cell (nothing loaded defines it, so its pins' directions are

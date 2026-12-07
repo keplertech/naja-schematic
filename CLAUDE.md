@@ -995,8 +995,16 @@ stub outside the edge -- a click loads its net outside. Without frames
 it's a port flag among the contents, placed like a box and turned into a
 flag (`modelName` "port", a non-empty path) once laid out. The
 frame of an opened instance shows "-", which closes it and every
-instance opened inside it. Over the cap nothing opens (the console says
-why).
+instance opened inside it. Over the cap nothing opens: the canvas says
+why for a few seconds (and the Log), and its "+" is greyed
+(`InstanceShape::openRefused`). Opening or closing keeps the instance
+where it was on screen -- the "-" where the "+" was, zoomed out about it
+only as far as the contents need
+(`SchematicInteraction::keepPointInView()`, `OpenAnchor` in
+`EquipotentialView.cpp`) -- and, like a pin click, keeps the other boxes
+in their columns (layout hints), rather than re-fitting the whole sheet.
+The glyph's hover (its own tooltip) comes before a pin's, as its click
+does.
 
 The converse: an instance drawn as a box (not opened) hides what is
 inside it. A net reaching pins inside a box -- clicking the output of a

@@ -2,6 +2,7 @@
 #include "EquipotentialView.h"
 #include "Console.h"
 
+#include <cfloat>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -112,6 +113,35 @@ static std::set<InstancePath>                 g_openPending;
 // This frame's port flags for opened instances' pins, by the flag's
 // made-up path (SchematicLayout::openInstances()).
 static std::map<InstancePath, BoundaryPin>    g_boundaryPins;
+// Instances whose load_instance_view came back with too many instances to
+// draw, and how many: their "+" is greyed and says so.
+static std::map<InstancePath, size_t>         g_openRefused;
+// Opening or closing an instance keeps it where it was on screen: the
+// corner its "+"/"-" glyph sits on (the box's or frame's top-right) stays
+// at `screen` (canvas pixels) -- under the cursor that clicked it -- and the
+// view zooms out only as far as the contents need
+// (SchematicInteraction::keepPointInView()), rather than re-fitting the
+// whole drawing. `open` says which shape to wait for: the instance's
+// contents, or its box again. Given up on after kOpenAnchorFrames frames
+// without it.
+struct OpenAnchor {
+    InstancePath path;
+    ImVec2       screen;
+    bool         open    = true;
+    bool         ready   = false;  // the change is in (a reply came, or a close)
+    int          waited  = 0;
+};
+static std::optional<OpenAnchor> g_openAnchor;
+static constexpr int             kOpenAnchorFrames = 10;
+// Set when an instance is opened or closed: the next change to what's
+// placed keeps the boxes already shown in their columns (layout hints), as a
+// pin click does, so only the opened instance's place changes.
+static bool                      g_hintNextLayout = false;
+// A short message drawn over the canvas (an instance too large to open),
+// until g_canvasNoticeUntil.
+static std::string               g_canvasNotice;
+static double                    g_canvasNoticeUntil = 0.0;
+static constexpr double          kCanvasNoticeSeconds = 6.0;
 
 // The instance a pin belongs to: a box's, the instance an opened
 // instance's port flag stands for a pin of, {} for a top-level port.
@@ -728,6 +758,10 @@ void EquipotentialView::resetLayout() {
     g_expandedBuses.clear();
     g_opened.clear();
     g_openPending.clear();
+    g_openRefused.clear();
+    g_openAnchor.reset();
+    g_hintNextLayout = false;
+    g_canvasNotice.clear();
     g_boundaryPins.clear();
     g_skipNextAutoFit = false;
     g_keepInPlacePath.clear();
@@ -761,6 +795,7 @@ void EquipotentialView::setCameraRect(std::optional<std::pair<ImVec2, ImVec2>> r
 const SchematicView& EquipotentialView::schematicForTesting() { return g_schematic; }
 ImVec2 EquipotentialView::canvasOriginForTesting() { return g_canvasOrigin; }
 ImVec2 EquipotentialView::canvasSizeForTesting()   { return g_canvasSize; }
+std::string EquipotentialView::canvasNoticeForTesting() { return g_canvasNotice; }
 
 void EquipotentialView::setShowHierarchy(bool on) {
     if (g_showHierarchy == on) return;
@@ -853,8 +888,33 @@ void EquipotentialView::applyInstanceExpansion(
     markUnconnectedPorts(pathIds(path), ports);
 }
 
+// Where the corner a shape's "+"/"-" glyph sits on (its top-right) is on
+// the canvas, for the box (open == false: the frame) drawn for `path`.
+static std::optional<ImVec2> toggleCornerOnCanvas(const InstancePath& path, bool frame) {
+    for (const auto& s : g_schematic.instances) {
+        if (s.path != path || s.isHierGroup != frame || s.modelName == "port" || s.w <= 0.f) continue;
+        const auto& t = g_schematic.transform;
+        return ImVec2((s.x + s.w - t.offset.x) * t.scale, (s.y - t.offset.y) * t.scale);
+    }
+    return std::nullopt;
+}
+
+// The shape whose open/close glyph is at `wp` (world), or null. Reverse
+// scan: an opened instance's frame comes before what's drawn in it.
+static const InstanceShape* pickToggle(ImVec2 wp) {
+    for (auto it = g_schematic.instances.rbegin(); it != g_schematic.instances.rend(); ++it) {
+        if (!canShowHierToggle(*it)) continue;
+        float x0, y0, x1, y1;
+        hierToggleGlyphRect(*it, x0, y0, x1, y1);
+        if (wp.x >= x0 && wp.x <= x1 && wp.y >= y0 && wp.y <= y1) return &*it;
+    }
+    return nullptr;
+}
+
 void EquipotentialView::openInstance(const InstancePath& path) {
     if (!g_provider || path.empty() || g_opened.count(path) || !g_openPending.insert(path).second) return;
+    if (auto at = toggleCornerOnCanvas(path, false)) g_openAnchor = OpenAnchor{ path, *at, true };
+    else                                             g_openAnchor.reset();
     json req;
     req["request"]       = "load_instance_view";
     writePath(req, path);
@@ -870,7 +930,9 @@ void EquipotentialView::closeInstance(const InstancePath& path) {
         const bool inside = p.size() >= path.size() && std::equal(path.begin(), path.end(), p.begin());
         it = inside ? g_opened.erase(it) : std::next(it);
     }
-    g_pendingFit = true;
+    g_hintNextLayout = true;
+    if (auto at = toggleCornerOnCanvas(path, true)) g_openAnchor = OpenAnchor{ path, *at, false, true };
+    else                                            g_pendingFit = true;
 }
 
 bool EquipotentialView::isOpened(const InstancePath& path) { return g_opened.count(path) > 0; }
@@ -883,18 +945,29 @@ void EquipotentialView::applyInstanceView(const json& reply) {
     }
     // Not asked for, or closed meanwhile (a reset): nothing to open.
     if (!g_openPending.erase(*path)) return;
+    const bool anchored = g_openAnchor && g_openAnchor->path == *path;
     const std::string name = displayPath(*path);
     if (!reply.value("found", false)) {
+        if (anchored) g_openAnchor.reset();
         Console::Error("No instance '" + name + "' in the design");
         return;
     }
     const size_t count = reply.value("instance_count", size_t(0));
     if (!reply.value("contents", false)) {
+        if (anchored) g_openAnchor.reset();
+        g_openRefused[*path] = count;
+        // Said on the canvas too: the click that asked has nothing else to
+        // show for it.
+        g_canvasNotice = name + " holds " + std::to_string(count) + " instances, more than the " +
+                         std::to_string(kMaxTopViewInstances) + " that can be drawn at once: not opened.\n"
+                         "Click its pins to add their nets, or right-click them to trace their fan-in.";
+        g_canvasNoticeUntil = ImGui::GetCurrentContext() ? ImGui::GetTime() + kCanvasNoticeSeconds : 0.0;
         Console::Log(name + " has " + std::to_string(count) + " instances, more than " +
                      std::to_string(kMaxTopViewInstances) + " can be drawn at once: not opened. "
                      "Click its pins to add their nets, or right-click them to trace their fan-in.");
         return;
     }
+    g_openRefused.erase(*path);
     OpenedInstance oi;
     oi.path = *path;
     if (reply.contains("nets") && reply["nets"].is_array())
@@ -909,7 +982,9 @@ void EquipotentialView::applyInstanceView(const json& reply) {
     Console::Log("Opened " + name + ": " + std::to_string(count) + " instance(s), " +
                  std::to_string(oi.nets.size()) + " net(s)");
     g_opened[*path] = std::move(oi);
-    g_pendingFit = true;
+    g_hintNextLayout = true;
+    if (anchored) g_openAnchor->ready = true;
+    else          g_pendingFit = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1213,16 +1288,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             ReviewView::showThreads(threads);
         }
         bool glyphHit = false;
-        for (const auto& inst : g_schematic.instances) {
-            if (badgeHit) break;
-            if (!canShowHierToggle(inst)) continue;
-            float gx0, gy0, gx1, gy1;
-            hierToggleGlyphRect(inst, gx0, gy0, gx1, gy1);
-            if (wp.x < gx0 || wp.x > gx1 || wp.y < gy0 || wp.y > gy1) continue;
+        if (const InstanceShape* toggle = badgeHit ? nullptr : pickToggle(wp)) {
             glyphHit = true;
-            if (inst.isHierGroup) closeInstance(inst.path);
-            else                  openInstance(inst.path);
-            break;
+            const InstancePath path = toggle->path;  // the shapes are rebuilt below
+            if (toggle->isHierGroup) closeInstance(path);
+            else                     openInstance(path);
         }
         if (badgeHit || glyphHit || clickPin(wp)) {
             // handled
@@ -1595,6 +1665,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
 
         // A box whose model has sub-instances can be opened (its "+").
         inst.hasChildren  = mi.hasInstances;
+        inst.openRefused  = g_openRefused.count(inst.path) > 0;
 
         if (isExp) {
             inst.partialInterface = false;
@@ -1853,8 +1924,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             for (const auto& d : pn.drivers)
                 for (const auto& r : pn.receivers) sig.edges.push_back({ d.node, r.node });
         if (!(sig == g_layoutSignature)) {
-            if (g_skipNextAutoFit) g_layoutHints = g_lastLayout;
-            else                   g_layoutHints.clear();
+            if (g_skipNextAutoFit || g_hintNextLayout) g_layoutHints = g_lastLayout;
+            else                                       g_layoutHints.clear();
+            g_hintNextLayout  = false;
             g_layoutSignature = std::move(sig);
         }
         for (size_t i = 0; i < placeNodes.size(); ++i) {
@@ -2834,11 +2906,57 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             g_keepInPlacePath.clear();
             g_keepInPlacePort.clear();
             g_keepInPlacePin.clear();
-        } else if (!(g_focus && g_focus->requested)) {
-            // (What a focusObject() request adds is panned to instead.)
+        } else if (!(g_focus && g_focus->requested) && !(g_openAnchor && g_openAnchor->ready)) {
+            // (What a focusObject() request adds is panned to instead, and
+            // an opened or closed instance kept in place.)
             g_schematic.requestFit(true);
         }
         lastTotal = totalItems;
+    }
+    // An instance just opened or closed: its glyph's corner back where it
+    // was on screen, its contents (or its box) in view.
+    if (g_openAnchor && g_openAnchor->ready) {
+        const OpenAnchor& a = *g_openAnchor;
+        // What it's drawn as now: closed, its box; opened, its frame and
+        // everything in it (with Show Hierarchy off there's no frame, only
+        // the contents and the flags of its pins).
+        const InstanceShape* box   = nullptr;
+        const InstanceShape* frame = nullptr;
+        ImVec2 lo(FLT_MAX, FLT_MAX), hi(-FLT_MAX, -FLT_MAX);
+        bool contents = false;
+        for (const auto& inst : g_schematic.instances) {
+            if (inst.path.size() < a.path.size() ||
+                !std::equal(a.path.begin(), a.path.end(), inst.path.begin()))
+                continue;
+            if (inst.path.size() == a.path.size() && inst.modelName != "port") {
+                if (!inst.isHierGroup) { box = &inst; continue; }
+                frame = &inst;
+            }
+            ImVec2 mn, mx;
+            shapeWorldExtent(inst, mn, mx);
+            lo = ImVec2(std::min(lo.x, mn.x), std::min(lo.y, mn.y));
+            hi = ImVec2(std::max(hi.x, mx.x), std::max(hi.y, mx.y));
+            contents = true;
+        }
+        if (a.open ? (!box && contents) : box != nullptr) {
+            ImVec2 corner;
+            if (!a.open) {
+                shapeWorldExtent(*box, lo, hi);
+                corner = ImVec2(box->x + box->w, box->y);
+            } else {
+                corner = frame ? ImVec2(frame->x + frame->w, frame->y) : ImVec2(hi.x, lo.y);
+            }
+            auto v = SchematicInteraction::keepPointInView(
+                { g_schematic.transform.offset, g_schematic.transform.scale }, corner, a.screen,
+                lo, hi, inner, kRevealMargin, g_schematic.minScale);
+            g_schematic.transform.offset = v.offset;
+            g_schematic.transform.scale  = v.scale;
+            g_openAnchor.reset();
+            g_hintNextLayout = false;
+        } else if (++g_openAnchor->waited > kOpenAnchorFrames) {
+            g_openAnchor.reset();
+            g_hintNextLayout = false;
+        }
     }
     if (g_pendingZoomGroup) {
         for (const auto& inst : g_schematic.instances) {
@@ -2883,8 +3001,35 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     } else {
         g_focusPin.reset();
     }
-    bool pinHovered = badgeHovered;
-    if (canvasHovered && !badgeHovered) {
+    // The open/close glyph next: it straddles the box's top border, often
+    // within reach of the first pin's hit area, and a click acts on it first.
+    g_schematic.hoveredToggleId = -1;
+    bool toggleHovered = false;
+    if (canvasHovered && !badgeHovered)
+        if (const InstanceShape* toggle = pickToggle(mouseWorldPos(g_schematic, cpos))) {
+            toggleHovered = true;
+            g_schematic.hoveredToggleId = toggle->id;
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ImGui::BeginTooltip();
+            if (toggle->isHierGroup) {
+                ImGui::Text("%s  (opened)", displayPath(toggle->path).c_str());
+                ImGui::TextDisabled("Click: close it, drawing it as a box again");
+            } else {
+                ImGui::Text("%s", displayPath(toggle->path).c_str());
+                if (g_openPending.count(toggle->path)) {
+                    ImGui::TextDisabled("Opening...");
+                } else if (auto r = g_openRefused.find(toggle->path); r != g_openRefused.end()) {
+                    ImGui::TextDisabled("%zu instances: too many to open (at most %d)", r->second,
+                                        int(kMaxTopViewInstances));
+                    ImGui::TextDisabled("Click its pins to add their nets instead");
+                } else {
+                    ImGui::TextDisabled("Click: open it, drawing its contents in place of the box");
+                }
+            }
+            ImGui::EndTooltip();
+        }
+    bool pinHovered = badgeHovered || toggleHovered;
+    if (canvasHovered && !pinHovered) {
         ImVec2 wp = mouseWorldPos(g_schematic, cpos);
         auto hit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale);
         InstanceShape* inst = hit ? g_schematic.findInstanceById(hit->instanceId) : nullptr;
@@ -2995,6 +3140,23 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
 
     g_schematic.colors = theme().schematic;
     g_schematic.render(dl, cpos, inner);
+    // A notice over the canvas's bottom edge, fading out at its end.
+    if (!g_canvasNotice.empty()) {
+        const double left = g_canvasNoticeUntil - ImGui::GetTime();
+        if (left <= 0.0) {
+            g_canvasNotice.clear();
+        } else {
+            const float alpha = float(std::min(1.0, left / 0.5));
+            const ImVec2 pad(ImGui::GetFontSize() * 0.6f, ImGui::GetFontSize() * 0.4f);
+            const ImVec2 ts = ImGui::CalcTextSize(g_canvasNotice.c_str());
+            const ImVec2 p0(cpos.x + std::max(pad.x, (inner.x - ts.x) * 0.5f - pad.x),
+                            cpos.y + inner.y - ts.y - 3.f * pad.y);
+            const ImVec2 p1(p0.x + ts.x + 2.f * pad.x, p0.y + ts.y + 2.f * pad.y);
+            dl->AddRectFilled(p0, p1, IM_COL32(40, 40, 40, int(225 * alpha)), 4.0f);
+            dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y), IM_COL32(255, 255, 255, int(255 * alpha)),
+                        g_canvasNotice.c_str());
+        }
+    }
     if (equipotentials.empty() && !hasStartShapes()) {
         // Nothing drawn yet: say how to fill it, which a first-time user
         // has no way to guess.
