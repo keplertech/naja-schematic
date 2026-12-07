@@ -264,7 +264,7 @@ int main(int argc, char* argv[]) {
   if (recording && !DemoRecorder::load(recordScript)) return 1;
   AppState state;
   state.window = SDL_CreateWindow(
-    "najaeda Netlist Viewer (Standalone)",
+    "naja-schematic",
     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
     recording ? DemoRecorder::width() : 1280, recording ? DemoRecorder::height() : 720,
     recording ? SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN : SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
