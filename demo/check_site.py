@@ -29,10 +29,12 @@ from playwright.sync_api import sync_playwright
 EXPECTED_TOPS = {
     "tinyrocket": "RocketTile",
     "ibex": "ibex_top",
+    "microwatt": "core",
 }
 LOAD_TIMEOUT_S = 240
 # How the viewer logs a design loaded, whatever its kind.
-LOADED = ("LocalSNLProvider: Verilog loaded", "LocalSNLProvider: SystemVerilog loaded")
+LOADED = ("LocalSNLProvider: Verilog loaded", "LocalSNLProvider: SystemVerilog loaded",
+          "LocalSNLProvider: VHDL loaded")
 # How the viewer logs each message it gets.
 RECEIVED = "Message received: "
 

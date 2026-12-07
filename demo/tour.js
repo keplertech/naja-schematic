@@ -17,11 +17,12 @@
   if (!design) return;
   var SEEN_KEY = 'naja-schematic-tour-seen';
 
-  var rtl = !!design.systemverilog;
+  // The RTL's language, or null for a gate-level netlist.
+  var rtl = design.systemverilog ? 'SystemVerilog' : design.vhdl ? 'VHDL' : null;
   var steps = [
     {
       title: 'Welcome to ' + design.title,
-      text: (rtl ? 'naja elaborated this SystemVerilog' : 'naja read this netlist') +
+      text: (rtl ? 'naja elaborated this ' + rtl : 'naja read this netlist') +
             ' in your browser: nothing leaves this page. ' +
             'On screen: ' + design.shown + '. ' +
             'Left, the design hierarchy and the selected instance\'s signals; ' +
@@ -66,7 +67,7 @@
     {
       title: 'Where is it written?',
       text: 'Right-click a box, Show Sources: the Source tab opens ' +
-            (rtl ? 'the SystemVerilog line it was elaborated from.'
+            (rtl ? 'the ' + rtl + ' line it was elaborated from.'
                  : 'the netlist line that declares it.') +
             ' Show Properties lists its details in the Properties tab.',
       top: true

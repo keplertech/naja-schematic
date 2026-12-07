@@ -286,15 +286,22 @@ touch-only device a "needs a mouse" notice that holds the wasm back
 unless every design loads with its expected top, its start trace answered
 with some nets, its tour stepped through and no console error (and a
 phone gets the notice) -- add a design to both `demo.js` and
-its `EXPECTED_TOPS`. A design in `demo/designs/` is a gzip-compressed
-netlist (naja reads it as it is; tinyRocket, with the sky130 Liberty) or a
-directory of RTL as upstream wrote it, loaded through a slang file list
-naming its files at their place in the viewer's file system (Ibex:
-`ibex/ibex.f`, `/demo/ibex/...`; `demo.js` fetches every file its
-`files` lists), each with its upstream copyright and license in
-`REUSE.toml` (a directory's files listed one by one), which
-`assemble_site.py` turns into the site's `designs/NOTICE.txt` (plus the
-license texts it names): never hand-write that notice.
+its `EXPECTED_TOPS`. A design is a gzip-compressed netlist kept in
+`demo/designs/` (naja reads it as it is; tinyRocket, with the sky130
+Liberty; its copyright and license in `REUSE.toml`), or RTL as upstream
+wrote it, **never stored in this repository**: `demo/designs.toml` pins
+its repository, commit and every file with its SHA-256, grouped by
+copyright and license, and `assemble_site.py` fetches them into the site
+(`--cache DIR`, by hash; `pages.yml` caches it on the manifest), failing
+on any mismatch. It's loaded through a slang file list of ours naming
+its files at their place in the viewer's file system (Ibex:
+`demo/designs/ibex/ibex.f`, `/demo/ibex/...`; `demo.js` fetches every
+file its `files` lists) or with its sources named in `demo.js` itself
+(Microwatt's VHDL, top `core`). `assemble_site.py` writes the site's
+`designs/NOTICE.txt` from `REUSE.toml` and `designs.toml` (and copies
+the license texts it names from `LICENSES/`, or fetches those
+`designs.toml` pins, which nothing kept here uses): never hand-write
+that notice.
 
 Otherwise the WASM app doesn't link naja — it talks to a netlist server over a
 WebSocket instead. Start the server first, optionally with `--verilog <path>`
@@ -1480,9 +1487,9 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   previous DB back) and logs why. In the browser there's no thread: the
   load runs on the main thread from `takeResult()`, once the dialog has
   been drawn (`kBrowserFramesBeforeLoad`), and can't be cancelled
-  (`kCanCancel`). SystemVerilog loads write no
-  `naja_sv_diagnostics.log`: the diagnostics are logged, so they reach the
-  Log tab. `tests/provider/DesignLoaderTest.cpp`.
+  (`kCanCancel`). SystemVerilog and VHDL loads write no
+  `naja_sv_diagnostics.log`/`naja_vhdl_diagnostics.log`: the diagnostics
+  are logged, so they reach the Log tab. `tests/provider/DesignLoaderTest.cpp`.
 - **`WebSocketClient`** — low-level Emscripten WebSocket binding used by
   `WebSocketProvider`.
 - **`DiagnosisStore`** — global static store (same pattern as

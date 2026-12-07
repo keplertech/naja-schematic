@@ -1,0 +1,152 @@
+# The live demo's RTL designs, fetched from upstream when the site is
+# assembled (demo/assemble_site.py), never stored in this repository: for
+# each, its repository, the commit, and every file the demo serves, at its
+# path there, with its SHA-256 (a file that differs fails the build),
+# grouped by copyright holders and license (the site's designs/NOTICE.txt
+# is written from them). How each design is loaded: demo/demo.js.
+
+# lowRISC/ibex at 743aa1ac: the files ibex_top needs in its default configuration, with
+# the headers they include and the project's LICENSE and NOTICE.
+[[designs]]
+name = "ibex"
+repository = "https://github.com/lowRISC/ibex"
+commit = "743aa1ac58a274d569e91814fc1b53e54ff804dd"
+
+[[designs.groups]]
+copyright = ["lowRISC contributors", "2017-2018 ETH Zurich and University of Bologna", "Microsoft Corporation"]
+license = "Apache-2.0"
+[designs.groups.files]
+"LICENSE" = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+"NOTICE" = "21b2cb02046e122bfb3671adb532f1a237110864ac060ae434b8228fd3f13d9d"
+"rtl/ibex_alu.sv" = "6fb9a6a300bb040ab62d6c12ccd9e29dc241f44d52ac2982b63e037cf66afee2"
+"rtl/ibex_branch_predict.sv" = "78d4120eac2606e34b9338581eac55e3ba3b48c718799a46a887ac9efab2240e"
+"rtl/ibex_cheriot_ex.sv" = "a7b22dac475f909b72b657b5524879b274d2cde4753bf61c9d08a15faa4525ae"
+"rtl/ibex_cheriot_pkg.sv" = "2bb73146800d94b54e350b0c84216ef0ea0bb82049032ec83b64b6afd0717823"
+"rtl/ibex_compressed_decoder.sv" = "16d4d2b3685b5f4e0f1d44f14630f5cdf9ed2711187ca37a6a46fcd007b82dfc"
+"rtl/ibex_controller.sv" = "38d2af9d737eeea652ee89ce210b3f62068815804d5d3b0c7819b5f921fa81d7"
+"rtl/ibex_core.sv" = "d64156ec45384e6a56d938610ea8ccefe031c74df93cf55f3392a4c11e3bf9a0"
+"rtl/ibex_counter.sv" = "0e953e2e05b5070833029d0f6fed6d3a48fbd3c02dc05785962fb0d451425d8e"
+"rtl/ibex_cs_registers.sv" = "3b1b8ba1783b9087597fdb938249eb9be3a358d76048a41e58b3843f7c6128bb"
+"rtl/ibex_csr.sv" = "6533fffc57e233b3961ebd94722a14a1a4320771ce4a76e69481bf2deb1d8514"
+"rtl/ibex_decoder.sv" = "c760094994e096885caf499d2c0b2c75724ab385b7e048adaa50a293afc8a1f5"
+"rtl/ibex_dummy_instr.sv" = "25808602342cc1b2b0560280d0dde76bf545a9e6565cfba3fd953369139ace0f"
+"rtl/ibex_ex_block.sv" = "aef1db1a4b922f5adc0459fe9ddda6753705e5df3bd979dd6f98f56a9b3d8924"
+"rtl/ibex_fetch_fifo.sv" = "3e0b48b771055ea50356cdff418decae16e7d9586a7f953e6799112b238bb63c"
+"rtl/ibex_icache.sv" = "b80debbb332ee277b1170efad7b7895edbe2121e6fee193f12afa0f41e4d71b7"
+"rtl/ibex_id_stage.sv" = "c57d7d6f2c707a5ed2d7b4148a8eba1c6ad0064cfb5f657888a3d7e3d0215496"
+"rtl/ibex_if_stage.sv" = "a4756cfe27a04c5542eb7a59cbd5f640b1d448f6a6312dbe0d1d46dc5edc3528"
+"rtl/ibex_load_store_unit.sv" = "84460775f62cf5db1f7e6f250a678ad61c7e733be86fd71242c6cfb1b0a4b7b0"
+"rtl/ibex_lockstep.sv" = "6d45c8d536bc3ee27d4f9c0a18be77c24387ec866461d200d6f552647169ac5a"
+"rtl/ibex_multdiv_fast.sv" = "c86ca819b58b8ce2fc4ff5db887346bcd622b868fb7815fa07dd77119c68c04a"
+"rtl/ibex_multdiv_slow.sv" = "88b7392d3e2cd1f67f2c39b7425075030c78646cba2409356d6cfce262a46db6"
+"rtl/ibex_pkg.sv" = "18c986c83664daee64660dab3a57796d9b6ae2cb95fd4fc76543753cfe57110e"
+"rtl/ibex_pmp.sv" = "a564fb312d5337b0875d16f434e8b69348e12c2560548fad93f9270f9c4b9176"
+"rtl/ibex_prefetch_buffer.sv" = "988ca05039f033c0eef9feffba996771c3449f255c64d7d78de04e1984249ccc"
+"rtl/ibex_register_file_ff.sv" = "df2ea582afcee4ba3443f629b186303a1e2b742c045520b2672af1bcf84e1641"
+"rtl/ibex_register_file_fpga.sv" = "fe61075deadb512504ed0be76c8b72a2645539e2f21f0188d2ccf5d80cc84d7d"
+"rtl/ibex_register_file_latch.sv" = "08c23c8080947625a3f83b5bac16bdab8be249d300252421fada8167330b2d74"
+"rtl/ibex_top.sv" = "a6f24fb613cc843b729afdd6a1b4a46cba96edac9d994d2ce31962a2c57489a9"
+"rtl/ibex_trvk.sv" = "5a1c0d84473121bbb705ddc096499de76de84eb70c20e37a72ef3237361aca49"
+"rtl/ibex_wb_stage.sv" = "2e27c1e3d11703f53e11c98f2e5adc6c3ce8bc17d45a9c8f094ceed63531aed7"
+"vendor/lowrisc_ip/dv/sv/dv_utils/dv_fcov_macros.svh" = "d8d02ae47a12d78f611e15e4ab6e14775b55a0bdbb0815f36fbe8ddb242984ae"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_assert.sv" = "d717d5dbcba3b5aa8a731ef9f8af18b036b49edef282f0a43a51f5ad2dd9bb40"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_assert_dummy_macros.svh" = "cac4a930105da662547de873f0b80246074fb22df9a398663e1c8ac3e7998218"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_assert_sec_cm.svh" = "25db89fe5f250c1bcbd808d0b4808206b9e85ac337b26e4ebb23f2ad569e1a13"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_assert_standard_macros.svh" = "4835706249e017eae999256ea807c526a39a49729196fc0aa18bb8818de86ab6"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_assert_yosys_macros.svh" = "d1fd8c350785a7c6d8cccc0b0c385392b71575397e7dc58c70f07716c8f9f3a3"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_cipher_pkg.sv" = "9cd66bdbc64020e3fe1f14a5baee30a93609b7887a9d21df7991929087b0973f"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_count.sv" = "d1004b35b275b79e45325e475f9570342e557d562ae66f8d332ea7f69a1c215a"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_count_pkg.sv" = "8e465ed25b7d59f29faf0f315243a774cf0e50d178ec2068d8c71983cb2f18df"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_fifo_assert.svh" = "4d695096c6582de1e723474e06ca002d3aa2cc87f85e9ffd25bb8c8275ff6118"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_fifo_sync.sv" = "2655befe56a70ee672c2f1259a82ef2beb2adf429ed0405bcf26bea7c4de3630"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_fifo_sync_cnt.sv" = "33b87939c31a6d71ccd2fe005e5a5dcaaeb343990f9425568cb8686def9f4fb7"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_flop_macros.sv" = "2e8e6c2ee484899ae5d0020eaf0c9732c31537c60c30cb2a0a0acd2e92baee03"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_lfsr.sv" = "387709e3381861bc9bb989de0b2dd39c6575d73a7629f5405f7bd8bf97db35ee"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_mubi_pkg.sv" = "11a2f1a16ddaf750d859c95e07fc48c54743fe6ad3b5c5eabe2e14a51d9fb1af"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_onehot_check.sv" = "97aefa2e7ebd26e12ea9fc691908a62315e2135bdbb127f3c3d640eeb15096ca"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_prince.sv" = "e3fa14d45eebe18e6404370540648d1037887877dbde4b22fddd83c2b43d1e0d"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_ram_1p_adv.sv" = "061419332366621648121206740d274f1239b59c12a3fa4b9c78f5d233d1f379"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_ram_1p_scr.sv" = "910a41fc9f98ca205f72e70680a7c04fdb2569caeb8bafa3de7bf2561bd88fb4"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_28_22_dec.sv" = "586cad0182d2a1d64a0ed6a1e3199281ea341beb5cd5236ce856b082400690cb"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_28_22_enc.sv" = "9aab2e87e07c62171fe468e0b8e1e8596631645b20d7e212aa925a34a4efdff2"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_39_32_dec.sv" = "04359a3170300c16bd8da489025f8bf9e9a47057097154bad4a58b0c3dc95ce3"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_39_32_enc.sv" = "e509c07a2bff0940e9472c9d81662e5bb5d2bd38e1f1eb085333669cc6fce88c"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_64_57_dec.sv" = "620150185cf885b5b9fe990e07d8ec963d604b8fef13144514ef97d88811d44a"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_inv_64_57_enc.sv" = "161e803ff13c84ce5ceedfe020491481f7f37dd4c65e5de98f68c78d1f1d59bf"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_secded_pkg.sv" = "150ef0ca05e835a1b46ba96f4eeacf315395e018869f7a44d1f506ecba546e57"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_subst_perm.sv" = "6cae23ff8a3c6d1dc775c2a55280f532cef98a9a6c787a2d717c50b5854ee3a6"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_util_get_scramble_params.svh" = "827cfe69062e975e9acc9c15c306c92c41e1d0d487cd197b1350d8bcdb62cca1"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_util_memload.svh" = "9484798c23f4f441e9e454677429af14bcefcad2d10f74d099acbe4b39475da3"
+"vendor/lowrisc_ip/ip/prim/rtl/prim_util_pkg.sv" = "12ec73502dc8115cf1e6051f10cba6fc73259f066581722d9d895d1e634676b2"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_and2.sv" = "b5b30b8fc10bab97412e0a71af50b271398a1bbff1ad3aea287effe6dabfc803"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_buf.sv" = "4eab11951a0016aa912b65f74c37334ad106a72b768cd6df37374c2fd5c83e9e"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_clock_gating.sv" = "b2474320674e645d423f32ba1ce60b25509042d40c2de8fe28dcb7760a8fa882"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_clock_mux2.sv" = "d0010a7d97322a118a3675fec879bdf59179ea6a1036ab6d0001feeada732f72"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_flop.sv" = "fb37474bc9fd82e648f7fda5f935d83f0f9269fe9193e82a8d47e458151460a8"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_ram_1p.sv" = "929616b4857236e6337a53adea525793b78ca642e2a7240461c6bf5078f9be63"
+"vendor/lowrisc_ip/ip/prim_generic/rtl/prim_ram_1p_pkg.sv" = "2dddf0db09a8514c043600a8f1f26971a3004524b6ee3b043bc16dab24ee9756"
+
+[[designs.groups]]
+copyright = ["2018-2020 ETH Zurich and University of Bologna"]
+license = "SHL-0.51"
+[designs.groups.files]
+"vendor/pulp_common_cells/rtl/stream_fork.sv" = "94aceb08b400958fe66285351ff0909b7bdd1a8555613c6aaa443c6f696afe85"
+"vendor/pulp_common_cells/rtl/stream_join_dynamic.sv" = "1c3cbfb64869114c36fbadb599379c2d639d8e7d501b983a8fad84e78dd5f128"
+
+# antonblanchard/microwatt at 0a93a05: the files the core entity needs, and the
+# project's LICENSE (the files carry no headers: it covers the whole core).
+[[designs]]
+name = "microwatt"
+repository = "https://github.com/antonblanchard/microwatt"
+commit = "0a93a0562b752b9b7fad30fad94106a0478bd6ef"
+
+[[designs.groups]]
+copyright = ["2019 IBM Corp."]
+license = "CC-BY-4.0"
+[designs.groups.files]
+"LICENSE" = "c6fd12ffdc9d11832f97c057b454837e1f92fe54adb6245f6e3e46d3f19fcc9a"
+"bitsort.vhdl" = "d1449a5dffcaa9ed46f137828a6910879a9c7def33597a6ffa2b0e21a174200a"
+"cache_ram.vhdl" = "4354d83f064124ab89a523e10b0409480f5f12301233dea33ac1640b2013b570"
+"common.vhdl" = "fd5aeb597a73dd14875a8d72fca706eeee5e74ec3537f07e33e3cac34600bd5b"
+"control.vhdl" = "44194484ebbf11bf4208be960e3444d35e3946c815fee296e9a4602b642fba0c"
+"core.vhdl" = "7b2a77eaca9a70536eac9e708d3b368080ecaa3e679d3d15f988d06393bf5186"
+"core_debug.vhdl" = "f0f8388dabf0cdaf8e1d0e5ce4c8d96a3fbf4f215952c29271528f4b4b058415"
+"countbits.vhdl" = "9538ac27f630b4b63500c48b38359a7311599160a8663348a10e359db9291942"
+"cr_file.vhdl" = "649e4e7b5847deb93fdf4b6049ee52b44c85758b0ffeca57063dc1261628198d"
+"crhelpers.vhdl" = "a16d3197cfc2a2dd827451f98e8f15a689937d48a778399cb97bdc96388f39f9"
+"dcache.vhdl" = "d3d3ac9b53febe8852ece409ecbfb6cba4ef2a17112308bff275f1f8ea1bcd46"
+"decode1.vhdl" = "b64f09111db261d6ad3db84edbddd1ccdcef2d897b82a4ae3d5429236cc7a652"
+"decode2.vhdl" = "ccc1bd873841fa61834c3b09bb77a68ff7a14944fd8c2b1531268dd863fcdb1d"
+"decode_types.vhdl" = "e9131ee14a6aa89871fee03d0db51ce100724b4ee28647ba70e2d96218705dd5"
+"divider.vhdl" = "182dccd0a7e157fd3f3ca4c8b551bea2bfcd01ee9a3a4d8ddc24c914dc3c53b1"
+"execute1.vhdl" = "4af1b94d2dc58f306417f6ae252ef1c2e93937b380424df484700021ea40e32a"
+"fetch1.vhdl" = "ceb3e6a6a554f2eadbce959c2ff457ac8743bb412a70995e379d57e990afdf6a"
+"fpu.vhdl" = "98f58831557f1dd3a7aa6cd6b481dae7c330dd7f2ccaab3718d7b0d7dfa211a0"
+"helpers.vhdl" = "993560bdfd8515d3585a34bc66cbe2a9fe7d38a4a2f7f873b4a7c2c7623ea8c4"
+"icache.vhdl" = "6438157ded49d89dffe095a660bee9d3d5ec5ae5dcd72f2309cb28eba911b3d9"
+"insn_helpers.vhdl" = "26c6139f51d52a59267c9d1f8d61f4f9ac961b730b77e25f51cfcbebe95f74d2"
+"loadstore1.vhdl" = "2d463ef913407a0c22ff0a0b98f5e95fc2c2a73aa8a09509d55703bdc4cc28c0"
+"logical.vhdl" = "acc675298920b2850166db8716a95060dcd862d1dbab44474f9cb92305584c81"
+"mmu.vhdl" = "64cf41e9f66e79b3280c2723a4831ea8e187ea69d847836cf556c6942f9b3874"
+"multiply-32s.vhdl" = "b35b91938c6dfd14ea59b862ba3b03a8013345cdc30201dfe1a35168510e9f3e"
+"multiply.vhdl" = "18b3ae844e39b20effc89a370e3a1e79784ed9c3ed19abe9606e23de8960fd95"
+"nonrandom.vhdl" = "8715fa8f4d3d0911b8cb6734e6722a2f0adb037b82b5446d01af5c446944c613"
+"plrufn.vhdl" = "695140bce99025d3222b10a1ea476b169f17cb7d3e47e93425a8c9a2a49a33e0"
+"pmu.vhdl" = "ce9a914ba37cf40a03ccc9c997e63b8c711973a59f8c073f52042f9b1cf2cdba"
+"ppc_fx_insns.vhdl" = "4126470df859995607cbe9dfa263401adb6a64f3606526d29953fd7b6a13f6bc"
+"predecode.vhdl" = "754e2c207426a6c970d47ec3fe8c1a84fc962bda89ffaee4795523cd1bf62a74"
+"register_file.vhdl" = "0489aa3cc9f063588ceb390ff8c7d3ae6ee84c48dfc9bb81e8a079044b64b588"
+"rotator.vhdl" = "0cbf936957a080abad93d537097ff8e31cecd3025b45f7f0cf9479d893ca5c98"
+"utils.vhdl" = "1443b58cb4b65b719888301eb898eeada53f9e0d31ca32218e9dc97e81b3df3a"
+"wishbone_types.vhdl" = "773e0f01c8963174cf3f31377d4b7d4831c83a3d7e7c52e789e6bf0f05d804a6"
+"writeback.vhdl" = "3e0dad17f2f72295daf47761f18ae808d17924460f8f5d916586c1780ccc5836"
+
+# License texts the designs above need that nothing kept in this
+# repository uses (so not in LICENSES/, which holds those that are), from
+# SPDX's license list at v3.29.0.
+[licenses]
+repository = "https://github.com/spdx/license-list-data"
+commit = "31ba1a50e5397e00a304dbadc76531740e89ee48"
+[licenses.files]
+"text/CC-BY-4.0.txt" = "d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744"
+"text/SHL-0.51.txt" = "3a8703a66bc3ac9a0c001549499b2528b01bc0e5a12c6fd968f7551e5b320448"

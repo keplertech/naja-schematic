@@ -4,17 +4,27 @@
 // (Module.najaDesign), and says in the page's footer what that is.
 // The viewer reads gzip-compressed files as they are.
 //
-// verilog / systemverilog / liberty: the files to load, by kind; with dir,
-// relative to it, and files: every file under dir to fetch (an RTL design's
-// sources and headers, which its file list names), by subdirectory.
-// top: the top module, when the design's kind takes one (SystemVerilog).
+// verilog / systemverilog / vhdl / liberty: the files to load, by kind; with dir,
+// relative to it, and files: any other file under dir to fetch (an RTL
+// design's sources and headers, which its file list names), by subdirectory.
+// top: the top module or entity, when the design's kind takes one
+// (SystemVerilog, VHDL).
 // trace: the pins whose fan-in cones are drawn at start, as the viewer's
 // Trace to Driver draws them ({path: instance names, terminal, bit}).
 // shown: what that first view is, said in the footer and the tour (tour.js);
 // hint: a design's own suggestion, in the footer.
+// kind: 'netlist' (read as it is) or 'rtl' (elaborated by naja's newer
+// SystemVerilog/VHDL frontends), labeled on the landing page's card.
+// source: where the design comes from, linked from its card ({url, label,
+// what}); for a fetched design, its repository at the commit
+// demo/designs.toml pins.
 var NAJA_DEMO_DESIGNS = {
   tinyrocket: {
     title: 'tinyRocket',
+    kind: 'netlist',
+    // Synthesized from this RTL; the netlist itself is kept in this repository.
+    source: {url: 'https://github.com/chipsalliance/rocket-chip',
+             label: 'chipsalliance/rocket-chip', what: 'RTL synthesized from'},
     summary: 'A small RISC-V core: the Rocket core tile with its caches, ' +
              'about 20,000 cells.',
     verilog: ['designs/tinyrocket.v.gz'],
@@ -26,6 +36,10 @@ var NAJA_DEMO_DESIGNS = {
   },
   ibex: {
     title: 'Ibex',
+    kind: 'rtl',
+    // The commit demo/designs.toml fetches it at (assemble_site.py checks).
+    source: {url: 'https://github.com/lowRISC/ibex/tree/743aa1ac58a274d569e91814fc1b53e54ff804dd',
+             label: 'lowRISC/ibex @ 743aa1a', what: 'Source'},
     summary: 'A 32-bit RISC-V core from lowRISC, as SystemVerilog RTL: ' +
              'naja elaborates it in your browser.',
     // Its RTL, by directory under designs/ibex/, and the file list that
@@ -69,6 +83,34 @@ var NAJA_DEMO_DESIGNS = {
            'back through the pending-interrupt logic of the CSRs to the ' +
            'interrupt inputs and the interrupt-enable register',
     hint: 'Right-click a box and choose Show Sources to read its RTL.'
+  },
+  microwatt: {
+    title: 'Microwatt',
+    kind: 'rtl',
+    source: {url: 'https://github.com/antonblanchard/microwatt/tree/0a93a0562b752b9b7fad30fad94106a0478bd6ef',
+             label: 'antonblanchard/microwatt @ 0a93a05', what: 'Source'},
+    summary: 'A 64-bit POWER core, as VHDL RTL: naja elaborates it in your ' +
+             'browser, about 100,000 cells (allow 15 seconds or more).',
+    dir: 'designs/microwatt/',
+    // Its VHDL, every file the core entity needs (in any order).
+    vhdl: [
+      'decode_types.vhdl', 'utils.vhdl', 'common.vhdl', 'wishbone_types.vhdl',
+      'fetch1.vhdl', 'plrufn.vhdl', 'cache_ram.vhdl', 'insn_helpers.vhdl',
+      'predecode.vhdl', 'icache.vhdl', 'decode1.vhdl', 'helpers.vhdl',
+      'control.vhdl', 'decode2.vhdl', 'register_file.vhdl', 'cr_file.vhdl',
+      'crhelpers.vhdl', 'ppc_fx_insns.vhdl', 'rotator.vhdl', 'logical.vhdl',
+      'countbits.vhdl', 'multiply.vhdl', 'multiply-32s.vhdl', 'divider.vhdl',
+      'bitsort.vhdl', 'nonrandom.vhdl', 'pmu.vhdl', 'execute1.vhdl',
+      'loadstore1.vhdl', 'mmu.vhdl', 'dcache.vhdl', 'writeback.vhdl',
+      'core_debug.vhdl', 'fpu.vhdl', 'core.vhdl'],
+    // The core entity, with its generics' defaults: no FPGA wrapper.
+    top: 'core',
+    trace: [{terminal: 'dmi_ack'}],
+    shown: 'how the debug interface acknowledges a request: its ' +
+           'acknowledge output (dmi_ack) traced back through the address ' +
+           'decode of the debug module to the acknowledges of the ' +
+           'register file, the execute and the load/store units',
+    hint: 'Right-click a box and choose Show Sources to read its VHDL.'
   }
 };
 
@@ -85,7 +127,7 @@ var NAJA_DEMO_DESIGNS = {
   // under designs/ (the file list names the RTL's files there).
   var fsPath = function (url) { return '/demo/' + url.substring('designs/'.length); };
   var urls = [];
-  if (design.dir) {
+  if (design.files) {
     Object.keys(design.files).forEach(function (sub) {
       design.files[sub].forEach(function (name) { urls.push(design.dir + sub + name); });
     });
@@ -94,11 +136,11 @@ var NAJA_DEMO_DESIGNS = {
     return (design[key] || []).map(function (url) { return fsPath((design.dir || '') + url); });
   };
   Module.najaFiles = {};
-  urls.concat(['verilog', 'systemverilog', 'liberty'].reduce(function (all, key) {
+  urls.concat(['verilog', 'systemverilog', 'vhdl', 'liberty'].reduce(function (all, key) {
     return all.concat((design[key] || []).map(function (url) { return (design.dir || '') + url; }));
   }, [])).forEach(function (url) { Module.najaFiles[fsPath(url)] = url; });
   Module.najaDesign = {};
-  ['verilog', 'systemverilog', 'liberty'].forEach(function (key) {
+  ['verilog', 'systemverilog', 'vhdl', 'liberty'].forEach(function (key) {
     if (design[key]) Module.najaDesign[key] = sources(key);
   });
   if (design.top) Module.najaDesign.top = design.top;

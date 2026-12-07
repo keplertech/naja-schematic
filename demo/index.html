@@ -9,12 +9,24 @@
       main { max-width: 860px; margin: 0 auto; padding: 48px 24px; }
       h1 { margin: 0 0 8px; font-size: 32px; }
       p.lead { margin: 0 0 32px; color: #4a5263; }
+      p.lead:has(+ p.note) { margin-bottom: 12px; }
+      p.note { margin: 0 0 32px; color: #4a5263; font-size: 14px; }
       .designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-      a.design { display: block; padding: 20px; border-radius: 8px; background: #fff; color: inherit;
-                 text-decoration: none; border: 1px solid #d9dde5; }
-      a.design:hover, a.design:focus { border-color: #2f6fde; box-shadow: 0 2px 8px rgba(47, 111, 222, .15); }
-      a.design h2 { margin: 0 0 6px; font-size: 20px; color: #2f6fde; }
-      a.design p { margin: 0; color: #4a5263; }
+      /* A card: its title is the link to the viewer, stretched over the
+         whole card; the source link sits above it. */
+      .design { position: relative; display: flex; flex-direction: column; padding: 20px;
+                border-radius: 8px; background: #fff; border: 1px solid #d9dde5; }
+      .design:hover, .design:focus-within { border-color: #2f6fde; box-shadow: 0 2px 8px rgba(47, 111, 222, .15); }
+      .design h2 { margin: 0 0 6px; font-size: 20px; }
+      .design h2 a { color: #2f6fde; text-decoration: none; }
+      .design h2 a::after { content: ""; position: absolute; inset: 0; }
+      .design h2 a:focus { outline: none; }
+      .design p { margin: 0; color: #4a5263; }
+      .design .kind { align-self: flex-start; margin: 0 0 8px; padding: 1px 8px; border-radius: 10px;
+                      font-size: 12px; background: #e7edf8; color: #2f4f86; }
+      .design .kind.rtl { background: #fff1da; color: #7a4d00; }
+      .design .source { position: relative; margin-top: auto; padding-top: 12px; font-size: 13px; }
+      .design .source a { color: #2f6fde; }
       section { margin-top: 40px; color: #4a5263; font-size: 14px; }
       section h3 { color: #1d2330; font-size: 16px; margin-bottom: 4px; }
       code { font-size: 13px; }
@@ -31,6 +43,15 @@
         A netlist viewer running entirely in your browser: the design, a
         gate-level netlist or RTL, is read and explored on this page, with
         nothing sent to a server. Pick a design to open it.
+      </p>
+      <p class="note">
+        A gate-level netlist is shown as it is. RTL first goes through
+        naja's elaboration, in the page, into a netlist of word-level
+        operators, multiplexers and flip-flops, and that is what's drawn.
+        naja's SystemVerilog and VHDL frontends are younger than its
+        netlist reader: an RTL design may take longer to load, use
+        constructs they don't support yet, or come out structured
+        differently from what a synthesis tool would make of it.
       </p>
       <p class="touch">
         The viewer needs a mouse (wheel to zoom, right-click for its menus):
@@ -56,12 +77,14 @@
              alt="naja-schematic on tinyRocket: a fan-in trace across module boundaries, two overlaid traces with striped shared wires, a net followed through the hierarchy, a large clock net summarized, then Show Sources on a gate">
         <h3>The designs</h3>
         <p>
-          Two open-source RISC-V cores. tinyRocket is a gate-level netlist,
+          Three open-source cores. tinyRocket is a gate-level netlist,
           synthesized to the open SkyWater 130 nm high-density standard
           cells, whose Liberty file defines the gates (memories are left as
           empty modules). Ibex is SystemVerilog RTL as its authors wrote it:
           naja elaborates it in your browser into word-level operators,
           multiplexers and flip-flops, each pointing back to its source line.
+          Microwatt, a POWER core, is VHDL RTL, elaborated the same way: at
+          about 100,000 cells it takes a few more seconds to load.
         </p>
         <p>
           The designs' copyright holders and licenses:
@@ -74,18 +97,40 @@
     <script src="demo.js"></script>
     <script>
       var list = document.getElementById('designs');
+      var KINDS = {
+        netlist: 'Gate-level netlist',
+        rtl: 'RTL elaborated by naja: less mature'
+      };
       Object.keys(NAJA_DEMO_DESIGNS).forEach(function (id) {
         var design = NAJA_DEMO_DESIGNS[id];
-        var link = document.createElement('a');
-        link.className = 'design';
-        link.href = 'viewer.html?design=' + encodeURIComponent(id);
+        var card = document.createElement('div');
+        card.className = 'design';
         var title = document.createElement('h2');
-        title.textContent = design.title;
+        var open = document.createElement('a');
+        open.href = 'viewer.html?design=' + encodeURIComponent(id);
+        open.textContent = design.title;
+        title.appendChild(open);
+        card.appendChild(title);
+        if (design.kind) {
+          var kind = document.createElement('span');
+          kind.className = 'kind ' + design.kind;
+          kind.textContent = KINDS[design.kind];
+          card.appendChild(kind);
+        }
         var summary = document.createElement('p');
         summary.textContent = design.summary;
-        link.appendChild(title);
-        link.appendChild(summary);
-        list.appendChild(link);
+        card.appendChild(summary);
+        if (design.source) {
+          var source = document.createElement('p');
+          source.className = 'source';
+          source.appendChild(document.createTextNode(design.source.what + ': '));
+          var link = document.createElement('a');
+          link.href = design.source.url;
+          link.textContent = design.source.label;
+          source.appendChild(link);
+          card.appendChild(source);
+        }
+        list.appendChild(card);
       });
     </script>
   </body>
