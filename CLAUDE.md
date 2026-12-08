@@ -867,6 +867,40 @@ by the net at its source (`data-net`). A net without a graph, or one
 `splitNet()` can't map (a fanout summary on it, opened instances), is drawn
 whole, crossing frames as before.
 
+**Constant sources.** A net driven by a structural constant -- a net naja
+types `Assign0`/`Supply0`, `Assign1`/`Supply1`, `AssignX` or `AssignZ`
+(an `assign n = 1'b0`, a tie-off), reached through assigns
+(`TraverseAssigns` crosses them and lists no assign pin), named aliases,
+bus bits and ports -- has no pin driving it, so both hosts say so,
+sparsely (absent on an ordinary net):
+```json
+"constant": "0",                     // naja's summary (isConst0/1/X/Z); absent if they disagree
+"constant_sources": [                // one per constant net segment kept, discovery order
+  {"value": "0", "path": [],         // "0" | "1" | "x" | "z"; the design it's in ([] = top)
+   "net": "", "net_id": 0}]          // as pins name nets (+ "net_bit" on a bus-net bit)
+```
+on every equipotential body (`equipotential_response`, each
+`trace_driver_response` net, top/instance view bodies), and `"constant"`
+on the graph node of a constant net, which pruning never drops (it drives
+the net, even with no pin on it). From naja's net type only
+(`netConstant()`/`equipotentialConstant()` in `LocalSNLProvider.cpp`,
+`net_constant()`/`equipotential_constant()` in `protocol.py`), never from
+a name or a captured value (`SignalValueStore` never makes one). A pin a
+constant drives is never `unconnected` (`aloneOnNet()`/`_alone_on_net()`),
+and a reply with a constant is never marked so (`noteUnconnectedReply()`).
+Shared cases: `tests/data/constant_protocol_cases.json` (on
+`tests/data/constants/top.v`: 0/1/x/z, aliases, mixed bus bits, a
+constant in a module, an undriven and an ordinary net). The viewer turns
+each source into a made-up one-pin driver, `SchematicLayout::
+addConstantSources()` (before `foldIntoBoxes()`, so one inside a closed box
+becomes the box's pin): a path in the constant's design plus an id from
+`kConstantIdBase`, on its graph node, `PrimitiveType::Constant`, pin
+"1'b0".."1'bz". It's never sent to the host (`g_constantPinById`, not
+`g_portEquiByPortId`; no selection, no menu) and drawn as a tag with its
+value, 0/1/X/Z (`drawConstantInstance()`; SVG `class="constant"`,
+`data-value`, `data-scope`; its net's `data-constant`). An undriven net
+has none. Older replies (no fields) draw as before.
+
 Occurrence `path` entries (in `equipotential_response` and each
 `trace_driver_response` net) are `[name, child_id, model_name]`; the third
 element is optional on parse (`InstTermOccurrence::pathModels`, `""` when
@@ -941,8 +975,10 @@ max_instances`; default `kMaxTopViewInstances`/`MAX_TOP_VIEW_INSTANCES`,
 top's own instances (one level, hierarchical ones too, as boxes with the
 hierarchy toggle) in `occurrences` -- so the whole equipotential pipeline
 (placement, routing, fanout summaries, traces, styles) draws it unchanged.
-Nets an assign joins are one body (assign pins left out); anonymous
-constant nets and nets with under two pins are skipped.
+Nets an assign joins are one body (assign pins left out); nets with
+under two pins are skipped, unless a constant drives the body (it carries
+`constant`/`constant_sources`, see "Constant sources", and is kept with a
+single pin).
 `buildTopViewResponse()`/`_handle_load_top_view()`, shared cases in
 `tests/data/top_view_protocol_cases.json`. The cap exists because the
 layout is rebuilt every frame and grows superlinearly (release build,

@@ -94,6 +94,11 @@ Unknown or unavailable actual values use a neutral wire color. Other known
 values retain the existing style or trace color. Reference `X`, `Z` or missing
 samples do not produce a known mismatch.
 
+A sampled value is never structural: a net captured at `0` (or `X`, `Z`) is
+only labeled. A net the design itself ties to a constant gets a constant
+source drawn as its driver from the host's `constant_sources`, whatever is
+sampled; see "Constant sources" in `CLAUDE.md`.
+
 Value text is appended to a host style label when one exists; otherwise it
 uses the binding label. Widths and other style attributes are preserved. A
 value mismatch overrides a host wire color; diagnosis colors, when enabled,

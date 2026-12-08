@@ -1800,3 +1800,131 @@ TEST(EdgePins, KeptAPitchApartAndInsideTheEdge) {
   for (size_t k = 1; k < ys.size(); ++k) EXPECT_GE(ys[k] - ys[k - 1], kPinPitch - 1e-3f);
   EXPECT_LE(ys.back(), 100.f);
 }
+
+// ---------------------------------------------------------------------------
+// Constant sources (addConstantSources())
+// ---------------------------------------------------------------------------
+namespace {
+
+// sub_o (top) -> port o of ts -> o inside ts, assigned from ts's 1 net.
+Equipotential constantInModule() {
+  Equipotential eq{true, {}, {}};
+  InstTermOccurrence rs;
+  rs.path = {{13, "rs"}};
+  rs.pathIds = {13};
+  rs.pathModels = {"RCV"};
+  rs.term = BitTerm{"A", 0, Direction::Input, std::nullopt};
+  eq.occurrences.push_back(rs);
+  NetGraph g;
+  NetGraphNode top;  top.net = "sub_o"; top.netId = 14; top.occurrences = {0};
+  NetGraphNode o;    o.path = {{12, "ts"}}; o.pathModels = {"tie_hi"}; o.net = "o"; o.netId = 2;
+  NetGraphNode c;    c.path = {{12, "ts"}}; c.pathModels = {"tie_hi"}; c.net = ""; c.netId = 1; c.constant = '1';
+  g.nodes = {top, o, c};
+  NetGraphEdge port;
+  port.from = 0; port.to = 1;
+  port.path = {{12, "ts"}};
+  port.pathModels = {"tie_hi"};
+  port.pin = BitTerm{"o", 0, Direction::Output, std::nullopt};
+  NetGraphEdge assign;
+  assign.port = false; assign.from = 2; assign.to = 1;
+  g.edges = {port, assign};
+  eq.graph = g;
+  eq.constant = '1';
+  ConstantSource src;
+  src.value = '1';
+  src.path = {{12, "ts"}};
+  src.pathModels = {"tie_hi"};
+  src.netId = 1;
+  eq.constantSources = {src};
+  return eq;
+}
+
+unsigned fixedId(const ConstantKey&) { return kConstantIdBase + 7; }
+
+} // namespace
+
+TEST(ConstantSources, NothingToAddWithoutAConstant) {
+  Equipotential eq{true, {}, {}};
+  eq.constant = '0';  // naja's summary alone: no source to place
+  EXPECT_FALSE(addConstantSources(eq, fixedId));
+}
+
+TEST(ConstantSources, TheSourceDrivesTheNetFromItsOwnSegment) {
+  const auto out = addConstantSources(constantInModule(), fixedId);
+  ASSERT_TRUE(out);
+  ASSERT_EQ(out->occurrences.size(), 2u);
+  const InstTermOccurrence& src = out->occurrences[1];
+  EXPECT_EQ(src.primitiveType, PrimitiveType::Constant);
+  EXPECT_EQ(src.constantValue, '1');
+  EXPECT_EQ(src.term.direction, Direction::Output);
+  EXPECT_EQ(src.term.name, "1'b1");
+  // In ts, where the constant is: Show Hierarchy frames it there.
+  EXPECT_EQ(src.path, (InstancePath{{12, "ts"}, {kConstantIdBase + 7, ""}}));
+  EXPECT_EQ(src.pathIds, (std::vector<unsigned>{12, kConstantIdBase + 7}));
+  EXPECT_EQ(src.pathModels, (std::vector<std::string>{"tie_hi", ""}));
+  EXPECT_TRUE(isConstantSourcePath(src.path));
+  EXPECT_FALSE(isConstantSourcePath(out->occurrences[0].path));
+  // Its net: the constant net, what the wire's menu asks about.
+  EXPECT_EQ(src.term.netId, 1u);
+  // On the constant's graph node, not the others.
+  ASSERT_TRUE(out->graph);
+  EXPECT_EQ(out->graph->nodes[2].occurrences, std::vector<size_t>{1});
+  EXPECT_EQ(out->graph->nodes[0].occurrences, std::vector<size_t>{0});
+  EXPECT_TRUE(out->graph->nodes[1].occurrences.empty());
+  // Items: the source is the net's driver.
+  std::vector<Item> drivers, receivers;
+  buildItems(&*out, drivers, receivers);
+  ASSERT_EQ(drivers.size(), 1u);
+  EXPECT_EQ(drivers[0].constantValue, '1');
+  EXPECT_EQ(receivers.size(), 1u);
+}
+
+TEST(ConstantSources, OneKeyOneSource) {
+  std::map<ConstantKey, unsigned> ids;
+  auto idOf = [&](const ConstantKey& k) {
+    return ids.emplace(k, kConstantIdBase + unsigned(ids.size())).first->second;
+  };
+  const auto a = addConstantSources(constantInModule(), idOf);
+  const auto b = addConstantSources(constantInModule(), idOf);
+  ASSERT_TRUE(a && b);
+  EXPECT_EQ(a->occurrences[1].path, b->occurrences[1].path);
+  Equipotential other = constantInModule();
+  other.constantSources[0].netId = 5;  // another constant net
+  const auto c = addConstantSources(other, idOf);
+  EXPECT_NE(c->occurrences[1].path, a->occurrences[1].path);
+}
+
+TEST(ConstantSources, FramePinsSplitTheNetFromTheConstant) {
+  const auto out = addConstantSources(constantInModule(), fixedId);
+  ASSERT_TRUE(out);
+  // Ends as the view lists them: the source (driving), then rs.A.
+  const std::vector<std::optional<size_t>> endNodes{ 2, 0 };
+  const auto segs = splitNet(*out->graph, endNodes, { true, false }, { InstancePath{{12, "ts"}} });
+  ASSERT_TRUE(segs);
+  ASSERT_EQ(segs->pins.size(), 1u);
+  EXPECT_EQ(segs->pins[0].frame, (InstancePath{{12, "ts"}}));
+  EXPECT_EQ(segs->pins[0].name, "o");
+  EXPECT_FALSE(segs->pins[0].entering);  // out of ts: its right edge
+  ASSERT_EQ(segs->segments.size(), 2u);
+  EXPECT_EQ(segs->segments[0].source.end, 0);  // the constant drives the first
+}
+
+TEST(ConstantSources, AConstantInsideAClosedBoxIsTheBoxsPin) {
+  const auto sourced = addConstantSources(constantInModule(), fixedId);
+  ASSERT_TRUE(sourced);
+  InstTermOccurrence box;
+  box.path = {{12, "ts"}};
+  box.pathIds = {12};
+  box.pathModels = {"tie_hi"};
+  std::map<InstancePath, InstTermOccurrence> boxes{{box.path, box}};
+  const auto folded = foldIntoBoxes(*sourced, boxes);
+  ASSERT_TRUE(folded);
+  // ts drives the net through its pin o; the source inside isn't drawn.
+  ASSERT_EQ(folded->occurrences.size(), 2u);
+  bool boxDrives = false;
+  for (const auto& o : folded->occurrences) {
+    EXPECT_NE(o.primitiveType, PrimitiveType::Constant);
+    if (o.path == box.path && o.term.name == "o" && o.term.direction == Direction::Output) boxDrives = true;
+  }
+  EXPECT_TRUE(boxDrives);
+}

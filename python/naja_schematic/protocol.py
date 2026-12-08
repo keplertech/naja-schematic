@@ -207,6 +207,42 @@ def is_anonymous_constant_net(net):
             and not isinstance(net, naja.SNLBusNet)
             and (net.isConstant0() or net.isConstant1()))
 
+
+# A bit net's structural constant value: what an Assign0/Supply0 ("0"),
+# Assign1/Supply1 ("1"), AssignX ("x") or AssignZ ("z") net drives; None
+# for an ordinary net. naja's net type, never a name or a sampled value.
+# Same as LocalSNLProvider.cpp's netConstant().
+_NET_CONSTANTS = (("isConstant0", "0"), ("isConstant1", "1"),
+                  ("isConstantX", "x"), ("isConstantZ", "z"))
+_EQUIPOTENTIAL_CONSTANTS = (("isConst0", "0"), ("isConst1", "1"),
+                            ("isConstX", "x"), ("isConstZ", "z"))
+
+
+def net_constant(net):
+    if net is None:
+        return None
+    for check, value in _NET_CONSTANTS:
+        if getattr(net, check)():
+            return value
+    return None
+
+
+def equipotential_constant(equipotential):
+    # naja's own summary of the equipotential: the value its constant nets
+    # drive, None when it has none or they disagree.
+    for check, value in _EQUIPOTENTIAL_CONSTANTS:
+        if getattr(equipotential, check)():
+            return value
+    return None
+
+
+def constant_source_json(path_levels, net, value):
+    # One "constant_sources" entry: a constant net segment driving the
+    # equipotential, at `path_levels` ([name, child_id, model] each, [] =
+    # the top), named as pins name their nets (net_fields()).
+    return {"value": value, "path": path_levels, **net_fields(net)}
+
+
 def is_port_net(net):
     # Every bit on a term of its design: a port's net, which the selection
     # panel lists as the port rather than again as a net. A bus with only
@@ -707,8 +743,18 @@ def equipotential_to_json(equipotential, sinks=None):
             continue
         term_index[term_key(term)] = len(terms)
         terms.append(bit_term_json(term))
-    return {"occurrences": occurrences, "terms": terms,
-            "graph": graph_json(equipotential, occurrence_index, term_index)}
+    sources = []
+    body = {"occurrences": occurrences, "terms": terms,
+            "graph": graph_json(equipotential, occurrence_index, term_index, sources)}
+    # Constant drivers: naja's summary ("constant"), and each constant net
+    # segment the graph kept ("constant_sources"), so the viewer can draw a
+    # source where the constant is. Sparse: absent on an ordinary net.
+    constant = equipotential_constant(equipotential)
+    if constant is not None:
+        body["constant"] = constant
+    if sources:
+        body["constant_sources"] = sources
+    return body
 
 
 def equipotential_with_graph(start):
@@ -721,7 +767,7 @@ def _path_entry(instance):
     return [instance.getName(), instance.getID(), instance.getModel().getName()]
 
 
-def graph_json(equipotential, occurrence_index, term_index):
+def graph_json(equipotential, occurrence_index, term_index, constant_sources=None):
     # The net's structure across the hierarchy, from naja's equipotential
     # graph: one node per net segment (a net occurrence: the net in one
     # design, at one path), the leaves and top terms on it as indices into
@@ -732,15 +778,20 @@ def graph_json(equipotential, occurrence_index, term_index):
     # an assign (input -> output). Every branch holding none of the listed
     # pins is pruned: a module the net enters but reaches nothing in, or, in
     # a trace's partial net, the way to a reader it doesn't list. Nodes keep
-    # naja's discovery order. Same as LocalSNLProvider.cpp's graphJson().
+    # naja's discovery order. A segment whose net is a constant (its
+    # "constant" value, net_constant()) drives the net, so it's kept like a
+    # listed one, and added to `constant_sources` (constant_source_json()).
+    # Same as LocalSNLProvider.cpp's graphJson().
     out = {"nodes": [], "edges": []}
     graph = equipotential.getGraph()
     if graph is None:
         return out
     nodes, edges = graph
-    is_listed = [any(occurrence_key(leaf) in occurrence_index for leaf in leaves) or
+    constants = [net_constant(net_occurrence.getObject()) for net_occurrence, _, _ in nodes]
+    is_listed = [constants[i] is not None or
+                 any(occurrence_key(leaf) in occurrence_index for leaf in leaves) or
                  any(term_key(term) in term_index for term in node_terms)
-                 for _, leaves, node_terms in nodes]
+                 for i, (_, leaves, node_terms) in enumerate(nodes)]
     alive = [True] * len(nodes)
     degree = [0] * len(nodes)
     incident = [[] for _ in nodes]
@@ -777,6 +828,10 @@ def graph_json(equipotential, occurrence_index, term_index):
         entry["occurrences"] = [occurrence_index[k] for k in map(occurrence_key, leaves)
                                 if k in occurrence_index]
         entry["terms"] = [term_index[k] for k in map(term_key, node_terms) if k in term_index]
+        if constants[i] is not None:
+            entry["constant"] = constants[i]
+            if constant_sources is not None:
+                constant_sources.append(constant_source_json(entry["path"], net, constants[i]))
         out["nodes"].append(entry)
     for kind, crossing, a, b in edges:
         if a == b or not alive[a] or not alive[b]:
@@ -1030,10 +1085,13 @@ def _handle_trace_driver(u, request):
 
 
 def _alone_on_net(component):
-    # Whether a pin is the only thing on its net (no net counts too).
+    # Whether a pin is the only thing on its net (no net counts too). A
+    # constant net drives it: it's not alone.
     net = component.getNet() if component is not None else None
     if net is None:
         return True
+    if net_constant(net) is not None:
+        return False
     count = 0
     for _ in net.getComponents():
         count += 1
@@ -1159,8 +1217,10 @@ def _handle_resolve_instance(u, request):
 # top's own instances, one level deep, in "occurrences"), so the viewer lays
 # it out like any other set of nets, with no frame around it. Nets joined by
 # an assign are one body (the viewer hides assigns, as the tree does);
-# anonymous constant tie-off nets are left out, as in nets_response. Mirrors
-# LocalSNLProvider.cpp's buildTopViewResponse().
+# a body holding a constant net (a tie-off included) carries it as
+# "constant"/"constant_sources", as an equipotential does, and is kept with
+# a single pin: the constant drives it. Mirrors LocalSNLProvider.cpp's
+# buildTopViewResponse().
 MAX_TOP_VIEW_INSTANCES = 250
 
 
@@ -1220,19 +1280,27 @@ def top_view_nets(top, parent_path=()):
         groups.setdefault(find(i), []).append(i)
     bodies = []
     for members in groups.values():
-        if all(is_anonymous_constant_net(bit_nets[i]) for i in members):
-            continue
-        terms, occurrences = [], []
+        terms, occurrences, sources = [], [], []
         for i in members:
+            value = net_constant(bit_nets[i])
+            if value is not None:
+                sources.append(constant_source_json(list(parent_path), bit_nets[i], value))
             for comp in bit_nets[i].getComponents():
                 if isinstance(comp, naja.SNLInstTerm):
                     if not _is_assign_instance(comp.getInstance()):
                         occurrences.append(inst_term_json(parent_path, comp))
                 elif isinstance(comp, naja.SNLBitTerm):
                     terms.append(bit_term_json(comp))
-        if len(terms) + len(occurrences) < 2:
-            continue  # nothing to wire
-        bodies.append({"terms": terms, "occurrences": occurrences})
+        # Nothing to wire: under two pins, or a constant driving none.
+        if len(terms) + len(occurrences) < (1 if sources else 2):
+            continue
+        body = {"terms": terms, "occurrences": occurrences}
+        values = {s["value"] for s in sources}
+        if len(values) == 1:  # as naja's equipotential: none when they disagree
+            body["constant"] = values.pop()
+        if sources:
+            body["constant_sources"] = sources
+        bodies.append(body)
     return bodies
 
 

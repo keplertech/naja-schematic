@@ -191,6 +191,9 @@ static std::optional<NetGraph> readNetGraph(const json& j, const Equipotential& 
     if (nj.contains("net_id") && nj["net_id"].is_number_integer() && nj["net_id"].get<long long>() >= 0)
       n.netId = nj["net_id"].get<unsigned>();
     if (nj.contains("bit") && nj["bit"].is_number_integer()) n.bit = nj["bit"].get<int>();
+    if (nj.contains("constant") && nj["constant"].is_string())
+      n.constant = constantValueFromString(nj["constant"].get<std::string>());
+    n.pathModels = std::move(models);
     g.nodes.push_back(std::move(n));
   }
   for (const auto& ej : j["edges"]) {
@@ -305,6 +308,30 @@ void from_json(const json& j, Equipotential& e) {
     }
   }
   if (j.contains("graph") && j["graph"].is_object()) e.graph = readNetGraph(j["graph"], e);
+  if (j.contains("constant") && j["constant"].is_string())
+    e.constant = constantValueFromString(j["constant"].get<std::string>());
+  // Each constant net, skipped when malformed (a value it can't draw, a
+  // bad path): the rest of the net still loads.
+  if (j.contains("constant_sources") && j["constant_sources"].is_array()) {
+    for (const auto& sj : j["constant_sources"]) {
+      if (!sj.is_object() || !sj.contains("value") || !sj["value"].is_string()) continue;
+      ConstantSource src;
+      src.value = constantValueFromString(sj["value"].get<std::string>());
+      if (!src.value || !readLevels(sj.value("path", json::array()), src.path, src.pathModels)) continue;
+      if (sj.contains("net") && sj["net"].is_string()) src.net = sj["net"].get<std::string>();
+      if (sj.contains("net_id") && sj["net_id"].is_number_integer() && sj["net_id"].get<long long>() >= 0)
+        src.netId = sj["net_id"].get<unsigned>();
+      if (sj.contains("net_bit") && sj["net_bit"].is_number_integer()) src.netBit = sj["net_bit"].get<int>();
+      e.constantSources.push_back(std::move(src));
+    }
+  }
+}
+
+char constantValueFromString(const std::string& s) {
+  if (s == "0" || s == "1") return s[0];
+  if (s == "x" || s == "X") return 'x';
+  if (s == "z" || s == "Z") return 'z';
+  return 0;
 }
 
 // An instance ID on the wire: a non-negative integer (nlohmann keeps

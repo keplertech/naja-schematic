@@ -521,3 +521,49 @@ TEST(UnknownCells, InstanceEntriesCarryTheBlackBoxKind) {
   j.erase("blackbox");
   EXPECT_EQ(j.get<InstanceResponseJson>().blackbox, BlackBoxKind::None);
 }
+
+// Constant drivers ("constant", "constant_sources", a graph node's
+// "constant"): parsed when sent, nothing when not (an older host), and a
+// malformed source skipped without losing the rest of the net.
+TEST(EquipotentialJson, ReadsConstantSources) {
+  const auto eq = nlohmann::json::parse(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["rb1", 15, "RCV"]], "child_id": 0, "name": "A", "direction": 0}],
+    "graph": {"nodes": [{"path": [["ts", 12, "tie_hi"]], "net": "", "net_id": 1, "occurrences": [], "terms": [],
+                         "constant": "1"}], "edges": []},
+    "constant": "1",
+    "constant_sources": [
+      {"value": "1", "path": [["ts", 12, "tie_hi"]], "net": "", "net_id": 1},
+      {"value": "X", "path": [], "net": "m[1]", "net_id": 15, "net_bit": 1},
+      {"value": "2", "path": []},
+      {"value": "0", "path": "top"},
+      "z"]})").get<Equipotential>();
+  EXPECT_EQ(eq.constant, '1');
+  ASSERT_EQ(eq.constantSources.size(), 2u);
+  const ConstantSource& a = eq.constantSources[0];
+  EXPECT_EQ(a.value, '1');
+  EXPECT_EQ(a.path, (InstancePath{{12, "ts"}}));
+  EXPECT_EQ(a.pathModels, std::vector<std::string>{"tie_hi"});
+  EXPECT_EQ(a.net, "");
+  EXPECT_EQ(a.netId, 1u);
+  EXPECT_FALSE(a.netBit);
+  const ConstantSource& b = eq.constantSources[1];
+  EXPECT_EQ(b.value, 'x');  // either case on the wire
+  EXPECT_TRUE(b.path.empty());
+  EXPECT_EQ(b.net, "m[1]");
+  EXPECT_EQ(b.netBit, 1);
+  ASSERT_TRUE(eq.graph);
+  EXPECT_EQ(eq.graph->nodes[0].constant, '1');
+  EXPECT_EQ(eq.graph->nodes[0].pathModels, std::vector<std::string>{"tie_hi"});
+  ASSERT_EQ(eq.occurrences.size(), 1u);
+}
+
+TEST(EquipotentialJson, AnOlderNetHasNoConstant) {
+  const auto eq = nlohmann::json::parse(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["u", 1]], "child_id": 0, "name": "A", "direction": 0}]})").get<Equipotential>();
+  EXPECT_EQ(eq.constant, 0);
+  EXPECT_TRUE(eq.constantSources.empty());
+  EXPECT_EQ(constantValueFromString("1"), '1');
+  EXPECT_EQ(constantValueFromString("z"), 'z');
+  EXPECT_EQ(constantValueFromString("unavailable"), 0);
+  EXPECT_EQ(constantValueFromString(""), 0);
+}

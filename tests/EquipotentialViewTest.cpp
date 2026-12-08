@@ -10,7 +10,9 @@
 #include "ReviewStore.h"
 #include "ReviewView.h"
 #include "SchematicView.h"
+#include "SchematicLayout.h"
 #include "SelectionStore.h"
+#include "SignalValueStore.h"
 #include "TraceStore.h"
 #include "ViewOptions.h"
 
@@ -2739,4 +2741,268 @@ TEST_F(SchematicClicks, NoTrunkRunsUnderAPinTickInAFlatOrFramedCone) {
     frame(3);
     expectNoTrunkUnderAPinTick(sv());
   }
+}
+
+// ---------------------------------------------------------------------------
+// Constant sources (SchematicLayout::addConstantSources()): a net a
+// structural constant drives, as the hosts send it ("constant",
+// "constant_sources"; tests/data/constant_protocol_cases.json), draws the
+// constant as its driver, wired to every sink.
+// ---------------------------------------------------------------------------
+namespace {
+
+Equipotential parseNet(const char* text) { return nlohmann::json::parse(text).get<Equipotential>(); }
+
+// `wire mask = 1'b0; ... ~mask`: naja's equipotential holds the inverter's
+// input only (TraverseAssigns crossed the assign), plus its constant.
+constexpr const char* kZeroIntoInverter = R"({"found": true, "terms": [],
+  "occurrences": [{"path": [["inv0", 6, "INV"]], "child_id": 0, "name": "A", "direction": 0,
+                   "primitive_type": "inv", "bit_term_count": 2, "net": "mask", "net_id": 9}],
+  "graph": {"nodes": [{"path": [], "net": "mask", "net_id": 9, "occurrences": [0], "terms": []},
+                      {"path": [], "net": "", "net_id": 0, "occurrences": [], "terms": [], "constant": "0"}],
+            "edges": [{"kind": "assign", "from": 1, "to": 0}]},
+  "constant": "0", "constant_sources": [{"value": "0", "path": [], "net": "", "net_id": 0}]})";
+
+std::vector<const InstanceShape*> constantShapes(const SchematicView& sv) {
+  std::vector<const InstanceShape*> out;
+  for (const auto& s : sv.instances)
+    if (s.constantValue) out.push_back(&s);
+  return out;
+}
+
+bool near(ImVec2 a, ImVec2 b) { return std::abs(a.x - b.x) < 0.5f && std::abs(a.y - b.y) < 0.5f; }
+
+// Whether a drawn wire tree starts at `from`'s pin and reaches `to`'s pin
+// `toPin`: its driver is `from`, and one of its segments ends at each pin.
+bool wired(const SchematicView& sv, const InstanceShape& from, const InstanceShape& to,
+           const std::string& toPin) {
+  const Port* src = from.ports.empty() ? nullptr : &from.ports[0];
+  const Port* dst = nullptr;
+  for (const auto& p : to.ports) if (p.name == toPin) dst = &p;
+  if (!src || !dst) return false;
+  const ImVec2 a = portAnchor(from, *src), b = portAnchor(to, *dst);
+  for (const auto& r : sv.routes) {
+    if (r.ref.path != from.path) continue;
+    bool hasA = false, hasB = false;
+    for (const auto& s : r.segments) {
+      hasA = hasA || near(s.a, a) || near(s.b, a);
+      hasB = hasB || near(s.a, b) || near(s.b, b);
+    }
+    if (hasA && hasB) return true;
+  }
+  return false;
+}
+
+} // namespace
+
+TEST_F(SchematicClicks, AConstantZeroDrivesTheInverterItFeeds) {
+  add(parseNet(kZeroIntoInverter));
+  frame(3);
+  const auto sources = constantShapes(sv());
+  ASSERT_EQ(sources.size(), 1u);
+  const InstanceShape& src = *sources[0];
+  EXPECT_EQ(src.constantValue, '0');
+  EXPECT_EQ(src.primitiveType, PrimitiveType::Constant);
+  ASSERT_EQ(src.ports.size(), 1u);
+  EXPECT_EQ(src.ports[0].name, "1'b0");
+  EXPECT_EQ(src.ports[0].direction, Direction::Output);
+  EXPECT_GT(src.ports[0].lx, 0.f);  // its output, on the right
+  EXPECT_TRUE(SchematicLayout::isConstantSourcePath(src.path));
+  EXPECT_TRUE(src.path.size() == 1);  // in the top, where the constant is
+  const InstanceShape* inv = shape({{6, "inv0"}});
+  ASSERT_NE(inv, nullptr);
+  EXPECT_TRUE(wired(sv(), src, *inv, "A"));
+  // Left of what it drives, like any driver.
+  EXPECT_LT(src.x + src.w, inv->x);
+}
+
+TEST_F(SchematicClicks, AConstantOneFeedingSeveralSinksIsTheirOneDriver) {
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [
+      {"path": [["r1", 7, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1},
+      {"path": [["r2", 8, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1},
+      {"path": [["rb1", 15, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1}],
+    "constant": "1", "constant_sources": [{"value": "1", "path": [], "net": "", "net_id": 1}]})"));
+  frame(3);
+  const auto sources = constantShapes(sv());
+  ASSERT_EQ(sources.size(), 1u);
+  EXPECT_EQ(sources[0]->constantValue, '1');
+  for (const auto& [id, name] : std::vector<std::pair<unsigned, std::string>>{{7, "r1"}, {8, "r2"}, {15, "rb1"}}) {
+    const InstanceShape* sink = shape({{id, name}});
+    ASSERT_NE(sink, nullptr) << name;
+    EXPECT_TRUE(wired(sv(), *sources[0], *sink, "A")) << name;
+  }
+}
+
+TEST_F(SchematicClicks, MixedBusBitsKeepTheirOwnConstants) {
+  // `assign m = 2'b10`: m[0] is on the 0 net, m[1] on the 1 net.
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["rb0", 14, "RCV"]], "child_id": 0, "name": "A", "direction": 0,
+                     "bit_term_count": 1, "net": "m[0]", "net_id": 15, "net_bit": 0}],
+    "constant": "0", "constant_sources": [{"value": "0", "path": [], "net": "", "net_id": 0}]})"));
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["rb1", 15, "RCV"]], "child_id": 0, "name": "A", "direction": 0,
+                     "bit_term_count": 1, "net": "m[1]", "net_id": 15, "net_bit": 1}],
+    "constant": "1", "constant_sources": [{"value": "1", "path": [], "net": "", "net_id": 1}]})"));
+  frame(3);
+  const auto sources = constantShapes(sv());
+  ASSERT_EQ(sources.size(), 2u);
+  const InstanceShape* rb0 = shape({{14, "rb0"}});
+  const InstanceShape* rb1 = shape({{15, "rb1"}});
+  ASSERT_TRUE(rb0 && rb1);
+  for (const auto* s : sources) {
+    const InstanceShape* sink = s->constantValue == '0' ? rb0 : rb1;
+    const InstanceShape* other = s->constantValue == '0' ? rb1 : rb0;
+    EXPECT_TRUE(wired(sv(), *s, *sink, "A")) << s->constantValue;
+    EXPECT_FALSE(wired(sv(), *s, *other, "A")) << s->constantValue;
+  }
+  EXPECT_NE(sources[0]->constantValue, sources[1]->constantValue);
+}
+
+TEST_F(SchematicClicks, XAndZConstantsAreSourcesAnUndrivenNetIsNot) {
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["rx", 9, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1}],
+    "constant": "x", "constant_sources": [{"value": "x", "path": [], "net": "", "net_id": 17}]})"));
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["rz", 10, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1}],
+    "constant": "Z", "constant_sources": [{"value": "Z", "path": [], "net": "", "net_id": 18}]})"));
+  // An undriven net: a sink and nothing else, no constant.
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["ru", 11, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1},
+                    {"path": [["rv", 12, "RCV"]], "child_id": 0, "name": "A", "direction": 0, "bit_term_count": 1}]})"));
+  frame(3);
+  std::map<char, const InstanceShape*> byValue;
+  for (const auto* s : constantShapes(sv())) byValue[s->constantValue] = s;
+  ASSERT_EQ(byValue.size(), 2u);
+  ASSERT_TRUE(byValue.count('x') && byValue.count('z'));
+  EXPECT_TRUE(wired(sv(), *byValue['x'], *shape({{9, "rx"}}), "A"));
+  EXPECT_TRUE(wired(sv(), *byValue['z'], *shape({{10, "rz"}}), "A"));
+  // Nothing drives the undriven net: no route starts at a constant there.
+  for (const auto* s : constantShapes(sv())) {
+    EXPECT_FALSE(wired(sv(), *s, *shape({{11, "ru"}}), "A"));
+    EXPECT_FALSE(wired(sv(), *s, *shape({{12, "rv"}}), "A"));
+  }
+}
+
+TEST_F(SchematicClicks, AnOrdinaryNetGetsNoConstantSource) {
+  showFirstNet();
+  EXPECT_TRUE(constantShapes(sv()).empty());
+}
+
+TEST_F(SchematicClicks, AMessageWithoutConstantMetadataStillLoads) {
+  // An older host: no "constant", no "constant_sources", no node constant.
+  const Equipotential eq = parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["u1", 1, "M"]], "child_id": 10, "name": "Q", "direction": 1, "bit_term_count": 1},
+                    {"path": [["u2", 2, "M"]], "child_id": 20, "name": "A", "direction": 0, "bit_term_count": 1}],
+    "graph": {"nodes": [{"path": [], "net": "n", "net_id": 3, "occurrences": [0, 1], "terms": []}], "edges": []}})");
+  EXPECT_EQ(eq.constant, 0);
+  EXPECT_TRUE(eq.constantSources.empty());
+  ASSERT_TRUE(eq.graph);
+  EXPECT_EQ(eq.graph->nodes[0].constant, 0);
+  add(eq);
+  frame(3);
+  EXPECT_TRUE(constantShapes(sv()).empty());
+  ASSERT_TRUE(shape({{1, "u1"}}) && shape({{2, "u2"}}));
+  EXPECT_TRUE(wired(sv(), *shape({{1, "u1"}}), *shape({{2, "u2"}}), "A"));
+}
+
+TEST_F(SchematicClicks, ClickingAConstantSourceAsksTheHostNothing) {
+  add(parseNet(kZeroIntoInverter));
+  frame(3);
+  const auto sources = constantShapes(sv());
+  ASSERT_EQ(sources.size(), 1u);
+  const InstanceShape src = *sources[0];
+  provider.sent.clear();
+  const ImVec2 a = portAnchor(src, src.ports[0]);
+  moveTo(toScreen(ImVec2(a.x + 4.f, a.y)));
+  click();
+  moveTo(toScreen(ImVec2(src.x + src.w * 0.3f, src.y + src.h * 0.5f)));
+  click();
+  doubleClick();
+  for (const auto& s : provider.sent) {
+    const auto j = nlohmann::json::parse(s);
+    // Its made-up path never reaches the host.
+    const auto path = readPath(j);
+    EXPECT_FALSE(path && SchematicLayout::isConstantSourcePath(*path)) << s;
+    EXPECT_NE(j.value("request", ""), "load_equipotential") << s;
+    EXPECT_NE(j.value("request", ""), "instance_selected") << s;
+  }
+  EXPECT_FALSE(SelectionStore::hasSelection());
+}
+
+TEST_F(SchematicClicks, AConstantInAModuleIsDrawnInItsFrame) {
+  // `tie_hi ts(.o(sub_o)); RCV rs(.A(sub_o))`, ts assigning 1'b1 to o: the
+  // constant is inside ts, reached through its pin o.
+  EquipotentialView::setShowHierarchy(true);
+  add(parseNet(R"({"found": true, "terms": [],
+    "occurrences": [{"path": [["rs", 13, "RCV"]], "child_id": 0, "name": "A", "direction": 0,
+                     "bit_term_count": 2, "net": "sub_o", "net_id": 14}],
+    "graph": {"nodes": [
+        {"path": [], "net": "sub_o", "net_id": 14, "occurrences": [0], "terms": []},
+        {"path": [["ts", 12, "tie_hi"]], "net": "o", "net_id": 2, "occurrences": [], "terms": []},
+        {"path": [["ts", 12, "tie_hi"]], "net": "", "net_id": 1, "occurrences": [], "terms": [], "constant": "1"}],
+      "edges": [
+        {"kind": "port", "from": 0, "to": 1,
+         "pin": {"name": "o", "child_id": 0, "path": [["ts", 12, "tie_hi"]], "direction": 1}},
+        {"kind": "assign", "from": 2, "to": 1}]},
+    "constant": "1",
+    "constant_sources": [{"value": "1", "path": [["ts", 12, "tie_hi"]], "net": "", "net_id": 1}]})"));
+  frame(3);
+  const auto sources = constantShapes(sv());
+  ASSERT_EQ(sources.size(), 1u);
+  const InstanceShape& src = *sources[0];
+  ASSERT_EQ(src.path.size(), 2u);
+  EXPECT_EQ(src.path[0].id, 12u);  // under ts
+  EXPECT_TRUE(SchematicLayout::shownName(src, [](const std::string& s) { return 7.f * float(s.size()); }).empty());
+  const InstanceShape* frame = nullptr;
+  for (const auto& s : sv().instances)
+    if (s.isHierGroup && s.path == InstancePath{{12, "ts"}}) frame = &s;
+  ASSERT_NE(frame, nullptr) << "ts gets a frame";
+  EXPECT_GE(src.x, frame->x);
+  EXPECT_LE(src.x + src.w, frame->x + frame->w);
+  EXPECT_GE(src.y, frame->y);
+  EXPECT_LE(src.y + src.h, frame->y + frame->h);
+  // Its wire leaves ts through a frame pin (o), on to rs.A.
+  const InstanceShape* rs = shape({{13, "rs"}});
+  ASSERT_NE(rs, nullptr);
+  bool reachesRs = false, crossesEdgeOnce = false;
+  for (const auto& r : sv().routes)
+    for (const auto& s : r.segments) {
+      const ImVec2 a = portAnchor(*rs, rs->ports[0]);
+      reachesRs = reachesRs || near(s.a, a) || near(s.b, a);
+    }
+  for (const auto& s : sv().instances)
+    for (const auto& p : s.ports)
+      if (p.framePin && p.name == "o") crossesEdgeOnce = true;
+  EXPECT_TRUE(reachesRs);
+  EXPECT_TRUE(crossesEdgeOnce);
+}
+
+TEST_F(SchematicClicks, AConstantReplyIsNotAnUnconnectedPin) {
+  const nlohmann::json reply = nlohmann::json::parse(kZeroIntoInverter);
+  nlohmann::json withStart = reply;
+  withStart["start"] = {{"path", {6}}, {"term_id", 0}};
+  EXPECT_FALSE(EquipotentialView::noteUnconnectedReply(withStart, withStart.get<Equipotential>()));
+  // The same pin alone on a net nothing drives is not connected.
+  nlohmann::json alone = withStart;
+  alone.erase("constant");
+  alone.erase("constant_sources");
+  alone.erase("graph");
+  EXPECT_TRUE(EquipotentialView::noteUnconnectedReply(alone, alone.get<Equipotential>()));
+}
+
+TEST_F(SchematicClicks, ASampledZeroIsNoConstant) {
+  // A captured value of 0 on an ordinary net labels its wire; it never
+  // makes the net structurally constant.
+  showFirstNet();
+  std::string error;
+  ASSERT_TRUE(SignalValueStore::setResponse(nlohmann::json::parse(R"({
+    "response": "signal_values_response", "time": "5", "unit": "ns",
+    "items": [{"id_path": [1], "term_id": 10, "value": "0", "label": "q"}]})"), &error)) << error;
+  frame(3);
+  bool labeled = false;
+  for (const auto& r : sv().routes) labeled = labeled || r.label == "q = 0";
+  EXPECT_TRUE(labeled) << "the overlay still labels the sampled net";
+  EXPECT_TRUE(constantShapes(sv()).empty());
+  SignalValueStore::clear();
 }
