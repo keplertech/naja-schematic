@@ -174,6 +174,10 @@ struct PortEquiRequest {
 };
 static std::map<int, OccurrenceInfo>  g_occInfoByShapeId;
 static std::map<int, PortEquiRequest> g_portEquiByPortId;
+// A constant source's pin (SchematicLayout::addConstantSources()), by port
+// id: kept apart from g_portEquiByPortId, which offers the host's pin
+// actions, only to find its graph node.
+static std::map<int, PortEquiRequest> g_constantPinById;
 // The term a merged bus pin stands for (no bit: the whole bus), for its
 // review threads. Rebuilt every frame.
 static std::map<int, PortEquiRequest> g_busTermByPortId;
@@ -306,6 +310,8 @@ void EquipotentialView::markUnconnected(const std::vector<unsigned>& pathIds, un
 bool EquipotentialView::noteUnconnectedReply(const json& reply, const Equipotential& eq) {
     if (!reply.value("found", false) || !reply.contains("start") || !reply["start"].is_object())
         return false;
+    // A constant drives it: connected, even with no other pin.
+    if (eq.constant || !eq.constantSources.empty()) return false;
     const json& s = reply["start"];
     // Ids, signed or not as JSON numbers go (the request's own encoding).
     auto isId = [](const json& v) { return v.is_number_integer() && v.get<long long>() >= 0; };
@@ -1035,6 +1041,15 @@ ImU32 styledWireColor(ImU32 color, ImU32 styleColor, const std::vector<int>& tra
 }
 } // namespace
 
+// A constant source's made-up path segment id (SchematicLayout::
+// addConstantSources()): one per constant net, the same every frame.
+static unsigned constantSourceId(const ConstantKey& key) {
+    static std::map<ConstantKey, unsigned> ids;
+    auto it = ids.find(key);
+    if (it == ids.end()) it = ids.emplace(key, kConstantIdBase + unsigned(ids.size())).first;
+    return it->second;
+}
+
 // ---------------------------------------------------------------------------
 // renderSchematic
 // ---------------------------------------------------------------------------
@@ -1073,9 +1088,15 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         }
         g_boxes = boxes;
         s_foldedNets.clear();
-        s_foldedNets.reserve(shownNets.size());  // pointers into it are kept
+        s_foldedNets.reserve(2 * shownNets.size());  // pointers into it are kept
         for (auto*& eq : viewNets) {
             if (!eq) continue;
+            // A constant driving the net: its source, then folded like any
+            // driver (a constant inside a closed box is the box's pin).
+            if (auto sourced = addConstantSources(*eq, constantSourceId)) {
+                s_foldedNets.push_back(std::move(*sourced));
+                eq = &s_foldedNets.back();
+            }
             if (auto folded = foldIntoBoxes(*eq, boxes)) {
                 s_foldedNets.push_back(std::move(*folded));
                 eq = &s_foldedNets.back();
@@ -1087,8 +1108,22 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         equipotentials = viewNets;
         g_boundaryPins.clear();
     } else {
+        // The opened instances' constants too, with the same ids: a
+        // constant a shown net reaches inside one is one source.
+        static std::map<InstancePath, OpenedInstance> s_openedSourced;
+        const std::map<InstancePath, OpenedInstance>* opened = &g_opened;
+        bool anyConstant = false;
+        for (const auto& [path, oi] : g_opened)
+            for (const auto& net : oi.nets) anyConstant = anyConstant || !net.constantSources.empty();
+        if (anyConstant) {
+            s_openedSourced = g_opened;
+            for (auto& [path, oi] : s_openedSourced)
+                for (auto& net : oi.nets)
+                    if (auto sourced = addConstantSources(net, constantSourceId)) net = std::move(*sourced);
+            opened = &s_openedSourced;
+        }
         s_openedView = openInstances(std::vector<const Equipotential*>(viewNets.begin(), viewNets.end()),
-                                     g_opened);
+                                     *opened);
         for (auto& net : s_openedView.nets) equipotentials.push_back(&net);
         g_boundaryPins = s_openedView.boundary;
     }
@@ -1365,6 +1400,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     g_schematic.nets.clear();
     g_occInfoByShapeId.clear();
     g_portEquiByPortId.clear();
+    g_constantPinById.clear();
     g_busGroupByPortId.clear();
     g_expandedBusGroupByPortId.clear();
     g_busOpenBitsByPortId.clear();
@@ -1397,6 +1433,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::vector<std::string> pathModels;
         std::vector<unsigned>    pathIds;   // pathIds(path), for pin requests
         std::vector<PortSlot> ports;
+        char                     constantValue = 0;  // a constant source's
     };
     std::map<InstancePath, MInst> minsts;
 
@@ -1511,11 +1548,21 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     ps.inverted    = item.inverted;
                     ps.pathIds     = item.pathIds;
                     mi.ports.push_back(std::move(ps));
-                    g_portEquiByPortId[pid] = { item.pathIds, item.termChildId, item.termBit };
-                    // This pin's net is in the view now: its request is done.
-                    g_pendingPinNets.resolve(pinRequestKey(g_portEquiByPortId[pid]));
+                    // A constant source's pin is no host pin: nothing to
+                    // request or trace from it.
+                    if (item.primitiveType == PrimitiveType::Constant) {
+                        g_constantPinById[pid] = { item.pathIds, item.termChildId, item.termBit };
+                    } else {
+                        g_portEquiByPortId[pid] = { item.pathIds, item.termChildId, item.termBit };
+                        // This pin's net is in the view now: its request is done.
+                        g_pendingPinNets.resolve(pinRequestKey(g_portEquiByPortId[pid]));
+                    }
                 }
                 equiEnds[ei].push_back({ false, item.path, "", pid, -1, pass == 0 });
+                if (item.primitiveType == PrimitiveType::Constant) {
+                    mi.constantValue = item.constantValue;
+                    continue;
+                }
                 // Only the traces whose reply listed this instance on the
                 // net: another reader of a net a trace shares isn't on it.
                 for (int id : traceIdsByEi[ei]) {
@@ -1636,6 +1683,25 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         inst.name      = displayPath(key);
         inst.primitiveType = mi.primitiveType;
         inst.blackbox  = mi.blackbox;
+        if (mi.primitiveType == PrimitiveType::Constant) {
+            // A constant source: its value drawn in it, no name, nothing
+            // the host can be asked about (it's no instance).
+            inst.constantValue = mi.constantValue;
+            inst.name.clear();
+            pathToInstId[key] = inst.id;
+            for (const auto& ps : mi.ports) {
+                Port p;
+                p.id        = ps.portId;
+                p.name      = ps.name;
+                p.direction = ps.direction;
+                p.isInput   = false;
+                p.lx        = 0.5f;  // its output, on the right
+                inst.ports.push_back(std::move(p));
+            }
+            applySymbolGeometry(inst, 0.f);
+            g_schematic.instances.push_back(std::move(inst));
+            continue;
+        }
         inst.diagOutline = DiagnosisStore::instanceColor(key);
         applyInstanceStyle(inst);
         // A gate two visible traces go through: where they converge -- not
@@ -1995,10 +2061,14 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             bool mapped = true;
             for (const auto& we : equiEnds[ei]) {
                 endNodesByEi[ei].emplace_back();
-                auto req = g_portEquiByPortId.find(we.portId);
-                if (req != g_portEquiByPortId.end()) {
-                    auto node = nodeOfPin.find(PinKey{ we.isTerm ? InstancePath{} : we.path, req->second.termId,
-                                                       req->second.bit });
+                const PortEquiRequest* req = nullptr;
+                if (auto it = g_portEquiByPortId.find(we.portId); it != g_portEquiByPortId.end())
+                    req = &it->second;
+                else if (auto c = g_constantPinById.find(we.portId); c != g_constantPinById.end())
+                    req = &c->second;
+                if (req) {
+                    auto node = nodeOfPin.find(PinKey{ we.isTerm ? InstancePath{} : we.path, req->termId,
+                                                       req->bit });
                     if (node != nodeOfPin.end()) endNodesByEi[ei].back() = node->second;
                 }
                 mapped = mapped && endNodesByEi[ei].back().has_value();
@@ -3046,6 +3116,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 ImGui::Text("%s  (top-level port)", port->name.c_str());
             else if (inst->modelName == "port")
                 ImGui::Text("%s  (pin of %s)", port->name.c_str(), displayPath(pinOwnerPath(*inst)).c_str());
+            else if (inst->constantValue)
+                ImGui::Text("Constant %s", port->name.c_str());
             else                           ImGui::Text("%s / %s", inst->name.c_str(), port->name.c_str());
             switch (action) {
                 case PinAction::LoadBus:   ImGui::TextDisabled("Click: add the bus's nets to the view"); break;
@@ -3079,6 +3151,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             ImGui::BeginTooltip();
             if (r.ref.port) ImGui::Text("Net of %s  (top-level port)", r.ref.pin.c_str());
+            else if (isConstantSourcePath(r.ref.path))
+                ImGui::Text("Net driven by the constant %s", r.ref.pin.c_str());
             else            ImGui::Text("Net of %s / %s", displayPath(r.ref.path).c_str(), r.ref.pin.c_str());
             if (!r.selected) ImGui::TextDisabled("Click: select this net");
             ImGui::EndTooltip();
@@ -3101,6 +3175,13 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 ImGui::BeginTooltip();
                 ImGui::Text("%d sinks of this net, gathered: %s", inst.summaryCount, inst.name.c_str());
                 ImGui::TextDisabled("Click: show them");
+                ImGui::EndTooltip();
+                break;
+            }
+            if (inst.constantValue) {
+                ImGui::BeginTooltip();
+                ImGui::Text("Constant %s", constantLiteral(inst.constantValue).c_str());
+                ImGui::TextDisabled("A net of the design tied to this value drives this net");
                 ImGui::EndTooltip();
                 break;
             }

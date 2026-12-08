@@ -38,6 +38,7 @@ void buildItems(const Equipotential* eq,
         item.directionStatus = occ.term.directionStatus;
         item.blackbox    = occ.blackbox;
         item.inverted    = occ.term.inverted;
+        item.constantValue = occ.constantValue;
         if (occ.term.net) {
             item.netName = displayNetLabel(*occ.term.net, occ.term.netId);
             // In the instance's parent design.
@@ -264,6 +265,53 @@ std::optional<Equipotential> foldIntoBoxes(const Equipotential& eq,
 }
 
 // ---------------------------------------------------------------------------
+// Constant sources
+// ---------------------------------------------------------------------------
+std::string constantLiteral(char value) {
+    return std::string("1'b") + (value ? value : '?');
+}
+
+bool isConstantSourcePath(const InstancePath& path) {
+    return !path.empty() && path.back().id >= kConstantIdBase && path.back().id < kBoundaryIdBase;
+}
+
+std::optional<Equipotential> addConstantSources(const Equipotential& eq,
+                                                const std::function<unsigned(const ConstantKey&)>& idOf) {
+    if (eq.constantSources.empty()) return std::nullopt;
+    Equipotential out = eq;
+    for (const ConstantSource& src : eq.constantSources) {
+        if (!src.value) continue;
+        const ConstantKey key{ src.path, src.netId.value_or(~0u), src.netBit.value_or(-1) };
+        InstTermOccurrence occ;
+        occ.path       = src.path;
+        occ.path.push_back(InstanceRef{ idOf(key), "" });
+        occ.pathIds    = pathIds(occ.path);
+        occ.pathModels = src.pathModels;
+        occ.pathModels.resize(src.path.size());
+        occ.pathModels.push_back("");
+        occ.term.name      = constantLiteral(src.value);
+        occ.term.direction = Direction::Output;
+        if (src.netId) {
+            occ.term.net    = src.net;
+            occ.term.netId  = *src.netId;
+            occ.term.netBit = src.netBit;
+        }
+        occ.primitiveType  = PrimitiveType::Constant;
+        occ.bit_term_count = 1;
+        occ.constantValue  = src.value;
+        // On the constant's own graph node: the segment it drives.
+        if (out.graph)
+            for (auto& node : out.graph->nodes)
+                if (node.path == src.path && node.netId == src.netId && node.bit == src.netBit) {
+                    node.occurrences.push_back(out.occurrences.size());
+                    break;
+                }
+        out.occurrences.push_back(std::move(occ));
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
 // Symbols
 // ---------------------------------------------------------------------------
 namespace {
@@ -340,7 +388,7 @@ std::string shortenMiddle(const std::string& name, const NameWidthFn& width, flo
 }
 
 std::string shownName(const InstanceShape& s, const NameWidthFn& width) {
-    if (s.isHierGroup || s.modelName == "port" || s.hideName) return "";
+    if (s.isHierGroup || s.modelName == "port" || s.hideName || s.constantValue) return "";
     return shortenMiddle(s.label.empty() ? s.name : s.label, width, kNameMaxW);
 }
 
@@ -397,6 +445,7 @@ bool isGateSymbol(PrimitiveType type) {
         case PrimitiveType::Inv:  case PrimitiveType::Buf:
         case PrimitiveType::Assign:
         case PrimitiveType::Tie0: case PrimitiveType::Tie1:
+        case PrimitiveType::Constant:
             return true;
         default:
             return false;
@@ -464,7 +513,7 @@ SymbolGeometry symbolGeometry(PrimitiveType type,
         if (nR) g.rightY.push_back(0.5f * g.h);
         const bool single = type == PrimitiveType::Inv || type == PrimitiveType::Buf ||
                             type == PrimitiveType::Assign || type == PrimitiveType::Tie0 ||
-                            type == PrimitiveType::Tie1;
+                            type == PrimitiveType::Tie1 || type == PrimitiveType::Constant;
         const bool xorLike = type == PrimitiveType::Xor || type == PrimitiveType::Xnor;
         g.w = single ? 2.f * kPinPitch : snapUp(g.h + kGrid + (xorLike ? kGrid : 0.f), kGrid);
         if (inputBubbles && !single) g.w += kInputBubbleW;
@@ -1773,8 +1822,8 @@ void measureGroup(GroupNode& node, bool isRoot, const NameWidthFn& nameWidth) {
     for (auto [leaf, level] : node.leaves) {
         // The frame already names the module: a leaf in it shows its own name.
         // (A fanout summary keeps its own label: its path is made up; so
-        // does a box a host style labels.)
-        if (!isRoot && !leaf->path.empty() && !leaf->isSummary && leaf->label.empty())
+        // does a box a host style labels. A constant source has none.)
+        if (!isRoot && !leaf->path.empty() && !leaf->isSummary && !leaf->constantValue && leaf->label.empty())
             leaf->label = displayName(leaf->path.back());
         float lv = float(level);
         elems.push_back({ nullptr, leaf, lv, leaf->y, footprintWidth(*leaf, nameWidth),

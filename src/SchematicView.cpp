@@ -926,6 +926,34 @@ static void drawTieInstance(SchematicPainter* dl, const InstanceShape& inst,
     finishGate(dl, inst, sv, canvasPos, canvasSize, rmin, rmax, /*negated=*/false);
 }
 
+// A net's structural constant driver (PrimitiveType::Constant, made up by
+// SchematicLayout::addConstantSources()): a tag pointing at its output pin,
+// its value inside -- 0, 1, X or Z. An X or Z constant is a source like the
+// others; an undriven net has none, and a sampled value is a wire label,
+// never this.
+static void drawConstantInstance(SchematicPainter* dl, const InstanceShape& inst,
+                                 const SchematicView& sv,
+                                 const ImVec2& canvasPos, const ImVec2& canvasSize) {
+    ImVec2 rmin, rmax;
+    sv.worldRectToScreen(inst.x, inst.y, inst.w, inst.h, canvasPos, canvasSize, rmin, rmax);
+    const float cy  = (rmin.y + rmax.y) * 0.5f;
+    const float tip = std::max(rmin.x, rmax.x - (rmax.y - rmin.y) * 0.5f);
+    std::vector<ImVec2> pts{ rmin, ImVec2(tip, rmin.y), ImVec2(rmax.x, cy), ImVec2(tip, rmax.y),
+                             ImVec2(rmin.x, rmax.y) };
+    fillAndStrokeBody(dl, pts, fillOf(inst, pal().instanceFill), pal().ink(inst.diagOutline),
+                      outlineThickness(inst, sv.transform.scale, 3.0f));
+    const float fontSize = labelFontSize(kInstanceLabelBaseSize, sv.transform.scale);
+    if (fontSize > 0.0f) {
+        const char v = inst.constantValue;
+        const char text[2] = { v == 'x' ? 'X' : v == 'z' ? 'Z' : v ? v : '?', 0 };
+        ImFont* font = ImGui::GetFont();
+        const ImVec2 ts = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text);
+        dl->AddText(font, fontSize, ImVec2((rmin.x + tip) * 0.5f - ts.x * 0.5f, cy - ts.y * 0.5f),
+                    pal().instanceName, text);
+    }
+    finishGate(dl, inst, sv, canvasPos, canvasSize, rmin, rmax, /*negated=*/false);
+}
+
 // DFF (and other clocked sequential cells) — the generic box, plus the
 // standard clock-triangle notch on the left edge at the clock pin's
 // position, so a flop reads differently from a plain unclassified
@@ -1391,6 +1419,9 @@ void SchematicView::drawInstance(SchematicPainter* dl, const InstanceShape& inst
         case PrimitiveType::Tie1:
             drawTieInstance(dl, inst, *this, canvasPos, canvasSize, /*high=*/true);
             break;
+        case PrimitiveType::Constant:
+            drawConstantInstance(dl, inst, *this, canvasPos, canvasSize);
+            break;
         case PrimitiveType::Dff:
             drawDffInstance(dl, inst, *this, canvasPos, canvasSize);
             break;
@@ -1853,6 +1884,15 @@ SchematicPainter::GroupAttrs SchematicView::instanceGroup(const InstanceShape& i
     if (inst.isSummary)
         return { { "class", "summary" }, { "data-group", inst.summaryGroup },
                  { "data-count", std::to_string(inst.summaryCount) } };
+    if (inst.constantValue) {
+        // No instance: its value, and the design the constant is in.
+        const InstancePath scope(inst.path.begin(), inst.path.empty() ? inst.path.end() : inst.path.end() - 1);
+        SchematicPainter::GroupAttrs attrs{ { "class", "constant" },
+                                            { "data-value", std::string(1, inst.constantValue) },
+                                            { "data-scope", displayPath(scope) },
+                                            { "data-scope-id-path", idPathText(scope) } };
+        return attrs;
+    }
     SchematicPainter::GroupAttrs attrs{ { "class", inst.isHierGroup ? "module" : "instance" },
                                         { "data-path", displayPath(inst.path) },
                                         { "data-id-path", idPathText(inst.path) } };
@@ -1866,6 +1906,10 @@ SchematicPainter::GroupAttrs SchematicView::netGroup(const std::string& netName,
     SchematicPainter::GroupAttrs attrs{ { "class", "net" }, { "data-net", netName } };
     if (driver.port) {
         attrs.push_back({ "data-driver", driver.pin });
+    } else if (SchematicLayout::isConstantSourcePath(driver.path)) {
+        // A constant drives it: its literal, no made-up instance path.
+        attrs.push_back({ "data-driver", driver.pin });
+        attrs.push_back({ "data-constant", driver.pin.substr(driver.pin.size() - 1) });
     } else {
         attrs.push_back({ "data-driver", displayPath(driver.path) + ":" + driver.pin });
         attrs.push_back({ "data-driver-id-path", idPathText(driver.path) });

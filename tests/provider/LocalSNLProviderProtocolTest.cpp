@@ -379,6 +379,14 @@ class UnnamedTermProtocol : public ::testing::Test {
 
 CaseSuite* UnnamedTermProtocol::suite_ = nullptr;
 
+class ConstantProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("constant_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* ConstantProtocol::suite_ = nullptr;
+
 } // namespace
 
 TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
@@ -428,6 +436,12 @@ TEST_F(UnnamedTermProtocol, TermRequestTakesATermId) {
   EXPECT_EQ(error, "no term with id 9");
   EXPECT_FALSE(suite_->provider->termRequest(json{{"id_path", {1}}, {"term_id", -1}}, error));
   EXPECT_EQ(LocalSNLProvider::termLabel(json{{"id_path", {1}}, {"term_id", 2}}), "<#1>.<pin #2>");
+}
+
+// Constant drivers (structural 0/1/x/z nets, through assigns, bus bits and
+// a module port): constant_protocol_cases.json.
+TEST_F(ConstantProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
 }
 
 // Term roles (group_by "role"): role_protocol_cases.json.

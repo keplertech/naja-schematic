@@ -323,6 +323,33 @@ static bool isAnonymousConstantNet(const SNLNet* n) {
          not dynamic_cast<const SNLBusNet*>(n);
 }
 
+// A bit net's structural constant value: what an Assign0/Supply0 ("0"),
+// Assign1/Supply1 ("1"), AssignX ("x") or AssignZ ("z") net drives; "" for
+// an ordinary net (or none). naja's net type, never a name or a sampled
+// value. Mirrors protocol.py's net_constant().
+static const char* typeConstant(const SNLNet::Type& t) {
+  if (t.isConst0()) return "0";
+  if (t.isConst1()) return "1";
+  if (t.isConstX()) return "x";
+  if (t.isConstZ()) return "z";
+  return "";
+}
+
+static const char* netConstant(const SNLBitNet* n) {
+  return n ? typeConstant(n->getType()) : "";
+}
+
+// naja's summary of an equipotential: the value its constant nets drive,
+// "" when it has none or they disagree (protocol.py's
+// equipotential_constant()).
+static const char* equipotentialConstant(const SNLEquipotential& e) {
+  if (e.isConst0()) return "0";
+  if (e.isConst1()) return "1";
+  if (e.isConstX()) return "x";
+  if (e.isConstZ()) return "z";
+  return "";
+}
+
 // A net every bit of which is on a term of its design: a port's net, which
 // the selection panel lists as the port rather than again as a net. A bus
 // with only some bits on ports isn't one (its other bits are internal).
@@ -406,10 +433,12 @@ static json bitTermJson(const SNLBitTerm* bt) {
   return t;
 }
 
-// Whether a pin is the only thing on its net (no net counts too).
+// Whether a pin is the only thing on its net (no net counts too). A
+// constant net drives it: it's not alone.
 static bool aloneOnNet(const SNLNetComponent* c) {
   auto* net = c ? c->getNet() : nullptr;
   if (!net) return true;
+  if (*netConstant(dynamic_cast<const SNLBitNet*>(net))) return false;
   size_t n = 0;
   for (auto* comp : net->getComponents()) {
     (void)comp;
@@ -1171,6 +1200,16 @@ static json pathLevelsJson(const SNLPath& path) {
   return levels;
 }
 
+// One "constant_sources" entry: a constant net segment driving the
+// equipotential, at `levels` ([name, child_id, model] each, [] = the top),
+// named as pins name their nets (setNet()). Mirrors protocol.py's
+// constant_source_json().
+static json constantSourceJson(const json& levels, const SNLBitNet* net, const char* value) {
+  json source = {{"value", value}, {"path", levels}};
+  setNet(source, net);
+  return source;
+}
+
 // The net's structure across the hierarchy, from naja's equipotential
 // graph: one node per net segment (a net occurrence: the net in one
 // design, at one path), the leaves and top terms on it as indices into the
@@ -1180,10 +1219,14 @@ static json pathLevelsJson(const SNLPath& path) {
 // an assign (input -> output). Every branch holding none of the listed pins
 // is pruned: a module the net enters but reaches nothing in, or, in a
 // trace's partial net, the way to a reader it doesn't list. Nodes keep
-// naja's discovery order. Mirrors protocol.py's graph_json().
+// naja's discovery order. A segment whose net is a constant (its
+// "constant", netConstant()) drives the net, so it's kept like a listed
+// one, and added to `constantSources` (constantSourceJson()). Mirrors
+// protocol.py's graph_json().
 static json graphJson(const SNLEquipotential& equi,
                       const std::map<SNLOccurrence, size_t>& occIndex,
-                      const std::map<const SNLBitTerm*, size_t>& termIndex) {
+                      const std::map<const SNLBitTerm*, size_t>& termIndex,
+                      json* constantSources = nullptr) {
   json out = {{"nodes", json::array()}, {"edges", json::array()}};
   const auto* graph = equi.getGraph();
   if (!graph) return out;
@@ -1193,6 +1236,7 @@ static json graphJson(const SNLEquipotential& equi,
   std::vector<std::vector<size_t>> incident(n);
   for (size_t i = 0; i < n; ++i) {
     const auto& node = graph->nodes[i];
+    if (*netConstant(dynamic_cast<const SNLBitNet*>(node.net.getObject()))) listed[i] = true;
     for (const auto& leaf : node.leaves)
       if (occIndex.count(leaf)) { listed[i] = true; break; }
     for (auto* term : node.terms)
@@ -1237,6 +1281,10 @@ static json graphJson(const SNLEquipotential& equi,
       if (auto it = termIndex.find(term); it != termIndex.end()) terms.push_back(it->second);
     entry["occurrences"] = std::move(occs);
     entry["terms"]       = std::move(terms);
+    if (const char* value = netConstant(net); *value) {
+      entry["constant"] = value;
+      if (constantSources) constantSources->push_back(constantSourceJson(entry["path"], net, value));
+    }
     out["nodes"].push_back(std::move(entry));
   }
   for (const auto& edge : edges) {
@@ -1288,8 +1336,15 @@ static json equipotentialJson(const SNLEquipotential& equi,
                                      designName(inst->getModel())}));
     occs.push_back(instTermOccurrenceJson(std::move(pathArr), it));
   }
-  return json{{"terms", std::move(terms)}, {"occurrences", std::move(occs)},
-              {"graph", graphJson(equi, occIndex, termIndex)}};
+  json sources = json::array();
+  json body{{"terms", std::move(terms)}, {"occurrences", std::move(occs)},
+            {"graph", graphJson(equi, occIndex, termIndex, &sources)}};
+  // Constant drivers: naja's summary ("constant"), and each constant net
+  // segment the graph kept ("constant_sources"), so the viewer can draw a
+  // source where the constant is. Sparse: absent on an ordinary net.
+  if (const char* value = equipotentialConstant(equi); *value) body["constant"] = value;
+  if (!sources.empty()) body["constant_sources"] = std::move(sources);
+  return body;
 }
 
 // Resolves a load_equipotential-style request (path of instance child IDs,
@@ -1600,8 +1655,10 @@ std::string LocalSNLProvider::buildResolveInstanceResponse(const json& req) cons
 // top's own instances, one level deep, in "occurrences"), so the viewer
 // lays it out like any other set of nets, with no frame around it. Nets
 // joined by an assign are one body (the viewer hides assigns, as the
-// tree does); anonymous constant tie-off nets are left out, as in
-// nets_response. Mirrors protocol.py's _handle_load_top_view().
+// tree does); a body holding a constant net (a tie-off included) carries
+// it as "constant"/"constant_sources", as an equipotential does, and is
+// kept with a single pin: the constant drives it. Mirrors protocol.py's
+// _handle_load_top_view().
 // ---------------------------------------------------------------------------
 static constexpr size_t kMaxTopViewInstances = 250;
 
@@ -1656,11 +1713,13 @@ static json topViewNets(const SNLDesign* top, const json& pathArr = json::array(
   json bodies = json::array();
   for (size_t root : order) {
     const auto& members = groups[root];
-    if (std::all_of(members.begin(), members.end(),
-                    [&](size_t i) { return isAnonymousConstantNet(bitNets[i]); }))
-      continue;
-    json terms = json::array(), occs = json::array();
+    json terms = json::array(), occs = json::array(), sources = json::array();
+    std::set<std::string> values;
     for (size_t i : members) {
+      if (const char* value = netConstant(bitNets[i]); *value) {
+        sources.push_back(constantSourceJson(pathArr, bitNets[i], value));
+        values.insert(value);
+      }
       for (auto* comp : bitNets[i]->getComponents()) {
         if (auto* it = dynamic_cast<SNLInstTerm*>(comp)) {
           if (!isAssignInstance(it->getInstance()))
@@ -1670,8 +1729,13 @@ static json topViewNets(const SNLDesign* top, const json& pathArr = json::array(
         }
       }
     }
-    if (terms.size() + occs.size() < 2) continue;  // nothing to wire
-    bodies.push_back({{"terms", std::move(terms)}, {"occurrences", std::move(occs)}});
+    // Nothing to wire: under two pins, or a constant driving none.
+    if (terms.size() + occs.size() < (sources.empty() ? 2u : 1u)) continue;
+    json body = {{"terms", std::move(terms)}, {"occurrences", std::move(occs)}};
+    // As naja's equipotential: no "constant" when they disagree.
+    if (values.size() == 1) body["constant"] = *values.begin();
+    if (!sources.empty()) body["constant_sources"] = std::move(sources);
+    bodies.push_back(std::move(body));
   }
   return bodies;
 }

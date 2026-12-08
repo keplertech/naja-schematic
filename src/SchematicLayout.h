@@ -373,6 +373,7 @@ struct Item {
     bool                   clock = false;  // a sequential cell's clock pin
     std::string            role;           // naja's term role, "" = data (BitTerm::role)
     bool                   inverted = false;  // a gate input with a bubble (BitTerm::inverted)
+    char                   constantValue = 0;  // a constant source's (InstTermOccurrence's)
     // The pin's net at its own level, for display (displayNetLabel()); ""
     // when the host didn't say (older hosts) or the pin is unconnected.
     std::string            netName;
@@ -503,6 +504,32 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
 // ---------------------------------------------------------------------------
 std::optional<Equipotential> foldIntoBoxes(const Equipotential& eq,
                                            const std::map<InstancePath, InstTermOccurrence>& boxes);
+
+// ---------------------------------------------------------------------------
+// Constant sources. A net a structural constant drives (an equipotential's
+// "constant_sources": 1'b0, 1'b1, 1'bx or 1'bz, at the design it's in) has
+// no pin driving it: each constant becomes a made-up one-pin instance
+// driving the net, in the design the constant is in (so Show Hierarchy
+// frames it there), on the constant's graph node (so frame pins and
+// folding into closed boxes treat it as any driver). Its path is the
+// constant's design plus a segment with id `idOf(key)` (from
+// kConstantIdBase up, never sent to the host), its pin is "1'b0" ...
+// "1'bz", an output, and its occurrence's primitiveType is
+// PrimitiveType::Constant with the value in `constantValue`. The same key
+// -- the constant net, at its path -- gives the same id, so a constant
+// reached by two nets that are later joined (openInstances()) is one
+// source. nullopt: no constant source, the net is drawn as it is. Only
+// "constant_sources" count, never a sampled value (SignalValueStore).
+// ---------------------------------------------------------------------------
+inline constexpr unsigned kConstantIdBase = 0xD0000000u;
+using ConstantKey = std::tuple<InstancePath, unsigned, int>;  // path, net id, bit (-1: none)
+std::optional<Equipotential> addConstantSources(const Equipotential& eq,
+                                                const std::function<unsigned(const ConstantKey&)>& idOf);
+// Whether `path` is a constant source's (its last segment made up by
+// addConstantSources()).
+bool isConstantSourcePath(const InstancePath& path);
+// "1'b0", "1'b1", "1'bx", "1'bz": a constant source's pin, and its label.
+std::string constantLiteral(char value);
 
 // ---------------------------------------------------------------------------
 // Fanout summaries (ViewOptions max_sinks/group_by). A net with more

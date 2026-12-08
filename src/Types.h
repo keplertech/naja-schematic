@@ -84,6 +84,10 @@ enum class PrimitiveType {
   Shr,     // logical shift right
   Ashr,    // arithmetic shift right
   DivMod,  // quotient and remainder
+  // Viewer-side only, never on the wire: a net's structural constant
+  // driver (an equipotential's "constant_sources"), drawn as a source tag
+  // holding its value -- see SchematicLayout::addConstantSources().
+  Constant,
 };
 
 inline const char* toString(PrimitiveType t) {
@@ -109,6 +113,7 @@ inline const char* toString(PrimitiveType t) {
     case PrimitiveType::Shr:    return "shr";
     case PrimitiveType::Ashr:   return "ashr";
     case PrimitiveType::DivMod: return "divmod";
+    case PrimitiveType::Constant: return "constant";
     default:                    return "unknown";
   }
 }
@@ -341,6 +346,24 @@ struct InstTermOccurrence {
   // Whether the tail instance has source references (get_sources).
   bool has_sources = false;
   BlackBoxKind blackbox = BlackBoxKind::None;  // the tail instance's model
+  // A constant source the viewer made up (primitiveType Constant): its
+  // value, '0', '1', 'x' or 'z'; 0 for a real pin.
+  char constantValue = 0;
+};
+
+// A net's structural constant value on the wire ("0", "1", "x", "z"; X/Z
+// in either case) as '0', '1', 'x', 'z'; 0 for anything else.
+char constantValueFromString(const std::string& s);
+
+// A constant net driving an equipotential ("constant_sources" entry): its
+// value, and the net it is, at `path` ({} = the top).
+struct ConstantSource {
+  char                     value = 0;
+  InstancePath             path;
+  std::vector<std::string> pathModels;
+  std::string              net;        // "" for an anonymous constant net
+  std::optional<unsigned>  netId;
+  std::optional<int>       netBit;
 };
 
 struct TermResponseJson {
@@ -390,6 +413,8 @@ struct NetGraphNode {
   std::vector<size_t> terms;
   std::optional<unsigned> netId;  // "net_id": a bus bit's is its bus's
   std::optional<int>      bit;    // a bus-net bit's
+  std::vector<std::string> pathModels;  // the model of each level of `path`
+  char                    constant = 0;  // a constant net's value ('0', '1', 'x', 'z')
 };
 struct NetGraphEdge {
   bool   port = true;          // false: an assign
@@ -410,6 +435,11 @@ struct Equipotential {
   std::vector<InstTermOccurrence> occurrences;
   // The host's "graph" for this net, when it sent one.
   std::optional<NetGraph> graph;
+  // Its structural constant drivers: naja's summary ("constant": the value
+  // they drive, 0 when none or when they disagree) and each constant net
+  // ("constant_sources"). Absent from older hosts: nothing is drawn for them.
+  char constant = 0;
+  std::vector<ConstantSource> constantSources;
   // Viewer-side, not part of the wire format: who put this net in the view
   // (see GUIData::addEquipotential). `traceIds` lists the driver traces
   // (TraceStore ids) that reached it; `direct` is set when it was also shown
@@ -643,6 +673,8 @@ struct InstanceShape {
     // tints it when not opaque. 0 = default.
     ImU32 fill = 0;
     std::vector<Port> ports;
+    // A constant source (PrimitiveType::Constant): its value, drawn in it.
+    char constantValue = 0;
 
     // --- Hierarchy embedding (nested boxes) ---
     // True when this instance's model has sub-instances — draws the small
