@@ -896,9 +896,11 @@ addConstantSources()` (before `foldIntoBoxes()`, so one inside a closed box
 becomes the box's pin): a path in the constant's design plus an id from
 `kConstantIdBase`, on its graph node, `PrimitiveType::Constant`, pin
 "1'b0".."1'bz". It's never sent to the host (`g_constantPinById`, not
-`g_portEquiByPortId`; no selection, no menu) and drawn as a tag with its
-value, 0/1/X/Z (`drawConstantInstance()`; SVG `class="constant"`,
-`data-value`, `data-scope`; its net's `data-constant`). An undriven net
+`g_portEquiByPortId`; no selection, no menu) and drawn by
+`drawConstantInstance()`: 0 and 1 as a tie cell's ground and supply
+symbols (`drawTieInstance()`), X and Z as a tag holding the letter (SVG
+`class="constant"`, `data-value`, `data-scope`; its net's
+`data-constant`). An undriven net
 has none. Older replies (no fields) draw as before.
 
 Occurrence `path` entries (in `equipotential_response` and each
