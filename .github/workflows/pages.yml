@@ -19,6 +19,7 @@ jobs:
   build:
     name: live-demo
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -26,7 +27,11 @@ jobs:
           submodules: recursive
 
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -yq libfl-dev ninja-build
+        timeout-minutes: 10
+        run: |
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99timeouts
+          sudo apt-get update -yq
+          sudo apt-get install -yq libfl-dev ninja-build
 
       - name: Cache Boost
         id: boost
