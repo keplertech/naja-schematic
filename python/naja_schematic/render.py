@@ -101,7 +101,7 @@ def _as_list(targets):
 
 
 def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, style=None,
-                   view_options=None, svg=True, png_scale=None):
+                   view_options=None, svg=True, png_scale=None, signal_trace=None, trace_time=None):
     """The pushes drawing these targets on a fresh view: the view options
     (`view_options` over protocol.DEFAULT_VIEW_OPTIONS), the styling
     (`style`, see session.style_response()), the instances (the first one
@@ -128,6 +128,15 @@ def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, styl
         # After design_changed: the root load it starts clears the styling,
         # and is answered before the next push is handled.
         pushes.append(session.style_response(style))
+    if signal_trace is not None:
+        from .values import SignalTrace
+        if not isinstance(signal_trace, SignalTrace):
+            raise TypeError("signal_trace must be a SignalTrace")
+        if trace_time is None:
+            raise ValueError("trace_time is required with signal_trace")
+        pushes.append(signal_trace.response(trace_time))
+    elif trace_time is not None:
+        raise ValueError("trace_time requires signal_trace")
     for i, target in enumerate(inst_targets):
         names, ids = session.instance_paths(target)
         if not ids:
@@ -301,7 +310,7 @@ def _write_svg(path, svg):
 def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=None,
                style=None, view_options=None, title=None, caption=None, legend=None,
                hide_ui_glyphs=None, timeout=DEFAULT_TIMEOUT, source_roots=(),
-               source_maps=()):
+               source_maps=(), signal_trace=None, trace_time=None):
     """Draw part of the design in the current NLUniverse as an SVG
     schematic, with no browser or display; returns the SVG, also written to
     `path` when given.
@@ -327,6 +336,10 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
     session.style_response() for its items): e.g. a net in orange, its
     sinks tinted, with no SVG post-processing. A style color wins over the
     nets' and traces' own colors.
+
+    `signal_trace` is a SignalTrace sampled at integer `trace_time`; both
+    arguments are required together. Captured values and known reference
+    mismatches are drawn by the renderer (see docs/signal_values.md).
 
     `view_options` sets how the drawing is made, over the defaults (see
     protocol.view_options()): e.g. {"instance_label": "both"} puts each
@@ -357,7 +370,7 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
     `timeout` seconds. `source_roots`/`source_maps` are as for
     ViewerSession (they don't change the drawing)."""
     pushes = drawing_pushes(targets, nets=nets, instances=instances, traces=traces,
-                            style=style,
+                            style=style, signal_trace=signal_trace, trace_time=trace_time,
                             view_options=_with_decorations(view_options, title, caption,
                                                            legend, hide_ui_glyphs))
     with Renderer(source_roots, source_maps) as renderer:
@@ -370,7 +383,7 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
 def export_png(targets=None, path=None, *, scale=1.0, nets=None, instances=None,
                traces=None, style=None, view_options=None, title=None, caption=None,
                legend=None, hide_ui_glyphs=None, timeout=DEFAULT_TIMEOUT,
-               source_roots=(), source_maps=()):
+               source_roots=(), source_maps=(), signal_trace=None, trace_time=None):
     """export_svg()'s drawing as a PNG image: returns its bytes, also
     written to `path` when given. `scale` is the number of pixels per SVG
     pixel (0 < scale <= 64): text, strokes and shapes are drawn at that
@@ -379,7 +392,7 @@ def export_png(targets=None, path=None, *, scale=1.0, nets=None, instances=None,
     way). Raises RenderError also when the image would be over 120 million
     pixels."""
     pushes = drawing_pushes(targets, nets=nets, instances=instances, traces=traces,
-                            style=style,
+                            style=style, signal_trace=signal_trace, trace_time=trace_time,
                             view_options=_with_decorations(view_options, title, caption,
                                                            legend, hide_ui_glyphs),
                             svg=False, png_scale=scale)
@@ -394,11 +407,13 @@ def export_svgs(jobs, *, timeout=DEFAULT_TIMEOUT, source_roots=(), source_maps=(
     """Several export_svg() drawings with one renderer process; returns
     their SVGs, in order. Each job is a dict of export_svg()'s arguments:
     "targets", "path", "nets", "instances", "traces", "style",
-    "view_options", "title", "caption", "legend", "hide_ui_glyphs". Every job is
+    "view_options", "title", "caption", "legend", "hide_ui_glyphs",
+    "signal_trace", "trace_time". Every job is
     resolved before anything is drawn, and files are written only once
     all are drawn: a bad target raises without writing any. `timeout`
     applies to each drawing."""
     keys = {"targets", "path", "nets", "instances", "traces", "style", "view_options",
+            "signal_trace", "trace_time",
             *protocol.EXPORT_DECORATIONS}
     plans = []
     for i, job in enumerate(jobs):
@@ -412,6 +427,7 @@ def export_svgs(jobs, *, timeout=DEFAULT_TIMEOUT, source_roots=(), source_maps=(
             pushes = drawing_pushes(job.get("targets"), nets=job.get("nets"),
                                     instances=job.get("instances"),
                                     traces=job.get("traces"), style=job.get("style"),
+                                    signal_trace=job.get("signal_trace"), trace_time=job.get("trace_time"),
                                     view_options=_with_decorations(
                                         job.get("view_options"), job.get("title"),
                                         job.get("caption"), job.get("legend"),

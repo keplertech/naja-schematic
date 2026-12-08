@@ -212,6 +212,11 @@ resolve is an error, and nothing is drawn. `target` is resolved by those
 Python hosts. The desktop app's `--style` takes `path`/`id_path` and
 `terminal`/`bit` only.
 
+Captured signals can annotate nets with values at a selected time and optional
+reference mismatches through the reusable Python and snapshot APIs. See
+[Captured signal values](docs/signal_values.md) for bindings, sampling, live
+updates and SVG/PNG exports.
+
 ### Headless SVG export
 
 The desktop app can draw a schematic to an SVG file without opening a

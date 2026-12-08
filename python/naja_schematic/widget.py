@@ -114,6 +114,18 @@ class Schematic(anywidget.AnyWidget):
         """
         self._session.style(items)
 
+    def attach_trace(self, trace, *, time=0):
+        """Attach captured signal values to this notebook view; None clears.
+
+        See SignalTrace for explicit signal/pin bindings. A design change
+        detaches the trace so old IDs cannot annotate a new elaboration.
+        """
+        self._session.attach_trace(trace, time=time)
+
+    def set_time(self, time):
+        """Show captured values at/before integer time in the attached trace."""
+        self._session.set_time(time)
+
     def view_options(self, options=None, **kwargs):
         """Set how the schematic is drawn, kept across reloads (keys not
         given keep their value):

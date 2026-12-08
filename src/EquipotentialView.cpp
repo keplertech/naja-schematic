@@ -23,6 +23,7 @@
 #include "ReviewView.h"
 #include "SelectionStore.h"
 #include "StyleStore.h"
+#include "SignalValueStore.h"
 #include "Theme.h"
 #include "TraceStore.h"
 
@@ -1859,7 +1860,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     std::vector<std::string> styleLabelByEi(equipotentials.size());
     for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
         if (!equipotentials[ei]) continue;
-        const std::string label = StyleStore::netStyle(*equipotentials[ei]).label;
+        const std::string label = SignalValueStore::netStyle(*equipotentials[ei], StyleStore::netStyle(*equipotentials[ei])).label;
         if (!label.empty()) styleLabelByEi[ei] = shortenMiddle(label, netLabelWidth, kNameMaxW);
     }
     for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
@@ -2579,7 +2580,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             wrs.push_back({ instId, renderedPort(we.portId) });
         }
         if (wrs.size() < 2) continue;
-        const StyleAttrs netStyle = equipotentials[ei] ? StyleStore::netStyle(*equipotentials[ei])
+        const StyleAttrs netStyle = equipotentials[ei] ? SignalValueStore::netStyle(*equipotentials[ei], StyleStore::netStyle(*equipotentials[ei]))
                                                        : StyleAttrs{};
 
         // Wired from its driver to every other end -- or, split into

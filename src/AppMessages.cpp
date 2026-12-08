@@ -22,6 +22,7 @@ using json = nlohmann::json;
 #include "EquipotentialView.h"
 #include "DiagnosisStore.h"
 #include "StyleStore.h"
+#include "SignalValueStore.h"
 #include "SourceStore.h"
 #include "SourceView.h"
 #include "PropertiesStore.h"
@@ -144,7 +145,8 @@ void setupProvider(AppState& state) {
       }
       Console::Log("Root node data received");
       DiagnosisStore::clear();  // stale diagnoses reference the old design
-      StyleStore::clear();      // so do styles: the host pushes them again
+      StyleStore::clear();
+      SignalValueStore::clear(); // captured values also name the old design
       PropertiesStore::clear(); // stale properties reference the old design
       SourceStore::clear();     // so do source references
       SelectionStore::clear();  // so does a stale selection
@@ -358,6 +360,9 @@ void setupProvider(AppState& state) {
       Console::Log("Diagnosis received: " + std::to_string(items.size()) + " item(s)");
       DiagnosisStore::setDiagnostics(std::move(items));
       state.focusDiagnosisTab = true;
+    } else if (resp == "signal_values_response") {
+      std::string error;
+      if (!SignalValueStore::setResponse(j, &error)) Console::Error("Signal values: " + error);
     } else if (resp == "style_response") {
       // Host push (style()): colors, widths, labels on nets, instances, pins.
       std::vector<std::string> errors;

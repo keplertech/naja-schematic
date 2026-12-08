@@ -17,6 +17,7 @@ __version__ = "0.5.0"
 
 from .protocol import diagnosis_response, handle_request
 from .render import RenderError, export_png, export_svg, export_svgs
+from .values import SignalTrace
 from .review import Review
 from .server import ViewerServer
 from .session import style_response
@@ -32,6 +33,6 @@ def show(instance=None, *, height=600, diagnosis=None, style=None, review=None,
                  view_options=view_options)
 
 
-__all__ = ["__version__", "show", "handle_request", "diagnosis_response", "style_response",
+__all__ = ["SignalTrace", "__version__", "show", "handle_request", "diagnosis_response", "style_response",
            "ViewerServer", "Review",
            "export_svg", "export_svgs", "export_png", "RenderError"]
