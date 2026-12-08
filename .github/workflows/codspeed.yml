@@ -34,7 +34,9 @@ jobs:
         run: git submodule update --init --depth 1 thirdparty/imgui thirdparty/ImGuiColorTextEdit
 
       - name: Install dependencies
+        timeout-minutes: 10
         run: |
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99timeouts
           sudo apt-get update -yq
           sudo apt-get install -yq --no-install-recommends ninja-build
 
