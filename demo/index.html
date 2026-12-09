@@ -8,9 +8,8 @@
       body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f7f9; color: #1d2330; }
       main { max-width: 860px; margin: 0 auto; padding: 48px 24px; }
       h1 { margin: 0 0 8px; font-size: 32px; }
-      p.lead { margin: 0 0 32px; color: #4a5263; }
-      p.lead:has(+ p.note) { margin-bottom: 12px; }
-      p.note { margin: 0 0 32px; color: #4a5263; font-size: 14px; }
+      p.lead { margin: 0 0 24px; color: #4a5263; font-size: 18px; }
+      p.pick { margin: 24px 0 12px; color: #1d2330; font-weight: 600; }
       .designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
       /* A card: its title is the link to the viewer, stretched over the
          whole card; the source link sits above it. */
@@ -33,31 +32,28 @@
       .touch { display: none; margin: 0 0 24px; padding: 12px 16px; border-radius: 8px;
                background: #fff4d6; border: 1px solid #e8cf8a; }
       @media (hover: none) and (pointer: coarse) { .touch { display: block; } }
-      img.video { display: block; width: 100%; height: auto; border: 1px solid #d9dde5; border-radius: 8px; }
+      img.video { display: block; width: 100%; max-width: 720px; margin: 0 auto; height: auto; border: 1px solid #d9dde5; border-radius: 8px;
+                  box-shadow: 0 4px 16px rgba(29, 35, 48, .08); }
     </style>
   </head>
   <body>
     <main>
       <h1>naja-schematic</h1>
       <p class="lead">
-        A netlist viewer running entirely in your browser: the design, a
-        gate-level netlist or RTL, is read and explored on this page, with
-        nothing sent to a server. Pick a design to open it.
-      </p>
-      <p class="note">
-        A gate-level netlist is shown as it is. RTL first goes through
-        naja's elaboration, in the page, into a netlist of word-level
-        operators, multiplexers and flip-flops, and that is what's drawn.
-        naja's SystemVerilog and VHDL frontends are younger than its
-        netlist reader: an RTL design may take longer to load, use
-        constructs they don't support yet, or come out structured
-        differently from what a synthesis tool would make of it.
+        Explore real processor designs as interactive schematics: follow a
+        signal from gate to gate, trace it back through the hierarchy, and
+        jump to the line of Verilog or VHDL it came from. The design is
+        read, elaborated and drawn in this page (naja, compiled to
+        WebAssembly): nothing is sent to a server.
       </p>
       <p class="touch">
         The viewer needs a mouse (wheel to zoom, right-click for its menus):
         open this page on a computer to explore the designs.
-        <a href="#video">The video below</a> shows what it does.
+        The video below shows what it does.
       </p>
+      <img class="video" id="video" src="demo.gif"
+           alt="naja-schematic on tinyRocket: a fan-in trace across module boundaries, two overlaid traces with striped shared wires, a net followed through the hierarchy, a large clock net summarized, then Show Sources on a gate">
+      <p class="pick">Pick a design to open it:</p>
       <div class="designs" id="designs"></div>
       <section>
         <h3>What to try</h3>
@@ -72,9 +68,6 @@
           and choose <em>Show Sources</em> to read where it's written.
           Help &gt; Keyboard Shortcuts lists the controls.
         </p>
-        <h3 id="video">In motion</h3>
-        <img class="video" src="demo.gif" loading="lazy"
-             alt="naja-schematic on tinyRocket: a fan-in trace across module boundaries, two overlaid traces with striped shared wires, a net followed through the hierarchy, a large clock net summarized, then Show Sources on a gate">
         <h3>The designs</h3>
         <p>
           Three open-source cores. tinyRocket is a gate-level netlist,
@@ -85,6 +78,15 @@
           multiplexers and flip-flops, each pointing back to its source line.
           Microwatt, a POWER core, is VHDL RTL, elaborated the same way: at
           about 100,000 cells it takes a few more seconds to load.
+        </p>
+        <p>
+          A gate-level netlist is shown as it is. RTL first goes through
+          naja's elaboration, in the page, into a netlist of word-level
+          operators, multiplexers and flip-flops, and that is what's drawn.
+          naja's SystemVerilog and VHDL frontends are younger than its
+          netlist reader: an RTL design may take longer to load, use
+          constructs they don't support yet, or come out structured
+          differently from what a synthesis tool would make of it.
         </p>
         <p>
           The designs' copyright holders and licenses:
@@ -99,7 +101,7 @@
       var list = document.getElementById('designs');
       var KINDS = {
         netlist: 'Gate-level netlist',
-        rtl: 'RTL elaborated by naja: less mature'
+        rtl: 'RTL, elaborated in your browser'
       };
       Object.keys(NAJA_DEMO_DESIGNS).forEach(function (id) {
         var design = NAJA_DEMO_DESIGNS[id];
