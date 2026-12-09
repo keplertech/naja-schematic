@@ -162,6 +162,13 @@ function showCaption(design) {
   back.textContent = '\u2190 Designs';
   back.style.cssText = 'color: #8cb4ff; margin-right: 14px;';
   caption.appendChild(back);
+  var repo = document.createElement('a');
+  repo.href = 'https://github.com/keplertech/naja-schematic';
+  repo.textContent = '\u2605 GitHub';
+  repo.target = '_blank';
+  repo.rel = 'noopener';
+  repo.style.cssText = 'color: #8cb4ff; margin-right: 14px;';
+  caption.appendChild(repo);
   var text = design.shown ? 'Shown: ' + design.shown + '. ' : '';
   if (design.hint) text += design.hint + ' ';
   text += 'Click a hollow pin to follow its net; right-click a pin for ' +

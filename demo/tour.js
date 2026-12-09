@@ -76,7 +76,12 @@
       title: 'Your turn',
       text: 'Ctrl K clears the schematic, to start from a pin of your own. ' +
             'Help > Keyboard Shortcuts lists every control. The Tour button ' +
-            'at the bottom right brings this back.'
+            'at the bottom right brings this back.',
+      // An optional link, drawn after the text.
+      link: {href: 'https://github.com/keplertech/naja-schematic',
+             before: 'The source, the desktop app and the Python package ' +
+                     '(pip install naja-schematic) are on ',
+             text: 'GitHub', after: '.'}
     }
   ];
 
@@ -116,6 +121,7 @@
       '#naja-tour.top { top: 40px; bottom: auto; }' +
       '#naja-tour h3 { margin: 0 24px 6px 0; font-size: 15px; color: #8cb4ff; }' +
       '#naja-tour p { margin: 0 0 12px; }' +
+      '#naja-tour a { color: #8cb4ff; }' +
       '#naja-tour .row { display: flex; align-items: center; gap: 8px; }' +
       '#naja-tour .count { flex: 1; color: #8a93a6; font-size: 12px; }' +
       '#naja-tour button { font: inherit; font-size: 13px; padding: 3px 12px; border-radius: 4px; ' +
@@ -176,6 +182,18 @@
     title.textContent = step.title;
     var text = document.createElement('p');
     text.textContent = step.text;
+    if (step.link) {
+      var more = document.createElement('p');
+      more.appendChild(document.createTextNode(step.link.before));
+      var a = document.createElement('a');
+      a.href = step.link.href;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = step.link.text;
+      more.appendChild(a);
+      more.appendChild(document.createTextNode(step.link.after));
+      text = [text, more];
+    }
     var row = document.createElement('div');
     row.className = 'row';
     var count = document.createElement('span');
@@ -188,7 +206,7 @@
       if (last) close(); else show(index + 1);
     }));
     card.appendChild(title);
-    card.appendChild(text);
+    [].concat(text).forEach(function (p) { card.appendChild(p); });
     card.appendChild(row);
   }
 
