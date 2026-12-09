@@ -7,7 +7,10 @@
     <style>
       body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f7f9; color: #1d2330; }
       main { max-width: 860px; margin: 0 auto; padding: 48px 24px; }
-      h1 { margin: 0 0 8px; font-size: 32px; }
+      header { display: flex; align-items: baseline; gap: 16px; margin: 0 0 8px; }
+      h1 { margin: 0; font-size: 32px; flex: 1; }
+      header a { color: #2f6fde; text-decoration: none; font-size: 15px; white-space: nowrap; }
+      header a:hover { text-decoration: underline; }
       p.lead { margin: 0 0 24px; color: #4a5263; font-size: 18px; }
       p.pick { margin: 24px 0 12px; color: #1d2330; font-weight: 600; }
       .designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
@@ -38,7 +41,10 @@
   </head>
   <body>
     <main>
-      <h1>naja-schematic</h1>
+      <header>
+        <h1>naja-schematic</h1>
+        <a href="https://github.com/keplertech/naja-schematic">&#9733; Star on GitHub</a>
+      </header>
       <p class="lead">
         Explore real processor designs as interactive schematics: follow a
         signal from gate to gate, trace it back through the hierarchy, and
