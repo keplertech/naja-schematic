@@ -927,13 +927,19 @@ static void drawTieInstance(SchematicPainter* dl, const InstanceShape& inst,
 }
 
 // A net's structural constant driver (PrimitiveType::Constant, made up by
-// SchematicLayout::addConstantSources()): a tag pointing at its output pin,
-// its value inside -- 0, 1, X or Z. An X or Z constant is a source like the
+// SchematicLayout::addConstantSources()). A 0 or 1 is drawn as a tie cell
+// is, ground or supply, so a tie-off reads the same whether a cell or an
+// assignment makes it. X and Z have no such symbol: a tag pointing at its
+// output pin, the value inside. An X or Z constant is a source like the
 // others; an undriven net has none, and a sampled value is a wire label,
 // never this.
 static void drawConstantInstance(SchematicPainter* dl, const InstanceShape& inst,
                                  const SchematicView& sv,
                                  const ImVec2& canvasPos, const ImVec2& canvasSize) {
+    if (inst.constantValue == '0' || inst.constantValue == '1') {
+        drawTieInstance(dl, inst, sv, canvasPos, canvasSize, /*high=*/inst.constantValue == '1');
+        return;
+    }
     ImVec2 rmin, rmax;
     sv.worldRectToScreen(inst.x, inst.y, inst.w, inst.h, canvasPos, canvasSize, rmin, rmax);
     const float cy  = (rmin.y + rmax.y) * 0.5f;

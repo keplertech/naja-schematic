@@ -96,11 +96,22 @@ def _wire_points(group):
                       (float(el.get("x2")), float(el.get("y2"))))}
 
 
+def _lines(group):
+    return [tuple(float(el.get(k)) for k in ("x1", "y1", "x2", "y2")) for el in group.iter(SVG + "line")]
+
+
 def _tip(constant):
-    # The tag's point (the rightmost of its outline): its output pin, where
-    # its wire starts.
-    outline = set().union(*(_polygon_points(el) for el in constant.iter(SVG + "polygon")))
-    return max(outline, key=lambda p: p[0])
+    # Its output pin, where its wire starts: the body end of the pin lead,
+    # the line reaching furthest right.
+    x1, y1, x2, y2 = max(_lines(constant), key=lambda l: max(l[0], l[2]))
+    return (x1, y1) if x1 < x2 else (x2, y2)
+
+
+def _bars(constant):
+    # The horizontal strokes off the output's level: a ground symbol has
+    # three, a supply one.
+    y = _tip(constant)[1]
+    return [l for l in _lines(constant) if l[1] == l[3] and l[1] != y]
 
 
 def _pin_end(instance):
@@ -128,8 +139,10 @@ def test_export_draws_the_zero_driving_the_inverter(designs):
     [constant] = _groups(svg, "constant")
     assert constant.get("data-value") == "0"
     assert constant.get("data-scope") == ""
-    # Its value is drawn in it.
-    assert [t.text for t in constant.iter(SVG + "text")] == ["0"]
+    # Drawn as a tie cell's ground: three bars, no text.
+    assert len(_bars(constant)) == 3
+    assert list(constant.iter(SVG + "text")) == []
+    assert list(constant.iter(SVG + "polygon")) == []
     # One net, driven by the constant, wired from its tip to both sinks of
     # the 0 net: inv0.A and rb0.A (m[0] is tied to the same 0).
     [net] = _groups(svg, "net")
@@ -145,6 +158,9 @@ def test_export_draws_one_source_for_several_sinks(designs):
     svg = export_svg(nets=[(["r1"], "A")])
     [constant] = _groups(svg, "constant")
     assert constant.get("data-value") == "1"
+    # Drawn as a tie cell's supply: one bar, no text.
+    assert len(_bars(constant)) == 1
+    assert list(constant.iter(SVG + "text")) == []
     [net] = _groups(svg, "net")
     wire = _wire_points(net)
     assert _tip(constant) in wire
@@ -157,8 +173,10 @@ def test_export_keeps_x_and_z_apart_from_an_undriven_net(designs):
     svg = export_svg(nets=[(["rx"], "A"), (["rz"], "A"), (["ru"], "A")])
     values = sorted(g.get("data-value") for g in _groups(svg, "constant"))
     assert values == ["x", "z"]
-    texts = sorted(t.text for g in _groups(svg, "constant") for t in g.iter(SVG + "text"))
-    assert texts == ["X", "Z"]
+    # No symbol for X or Z: a tag holding the letter.
+    for g in _groups(svg, "constant"):
+        assert [t.text for t in g.iter(SVG + "text")] == [g.get("data-value").upper()]
+        assert len(list(g.iter(SVG + "polygon"))) > 0
     # ru.A: nothing drives it. No constant reaches it; it keeps its pin
     # alone (no wire of a constant-driven net ends there).
     ru = _pin_end(_instance(svg, "ru"))
