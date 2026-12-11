@@ -138,6 +138,8 @@ class NetlistTree {
     // How many rows the last render()/renderSelectionPanel() drew in full,
     // rather than skipped as off screen.
     unsigned rowsDrawnForTesting() const { return rowsDrawn_; }
+    // The gui ids of those rows, in drawing order.
+    const std::vector<unsigned>& rowOrderForTesting() const { return rowOrder_; }
   private:
     friend class NetlistTreeNode;
     INetlistProvider*       ws_                    {nullptr};
@@ -172,6 +174,7 @@ class NetlistTree {
     static void renderRows(const std::vector<NetlistTreeNode*>& rows, RevealView& view);
     // Rows render() and renderSelectionPanel() drew in full last time (tests).
     unsigned                rowsDrawn_ {0};
+    std::vector<unsigned>   rowOrder_;
     // Last SelectionStore revision render() reacted to.
     unsigned                seenSelectionRevision_ {0};
 };
@@ -380,7 +383,7 @@ class NetlistTreeGroupNode : public NetlistTreeNode {
 
     Type getType() const { return type_; }
     // Drawn without a row of its own: its children (the sub-instances)
-    // are drawn straight under the instance, after its other groups.
+    // are drawn straight under the instance, before its other groups.
     bool isInline() const { return type_ == Type::Instances; }
     virtual std::string getLabel() const override;
     virtual void sendLoadRequest() const override;

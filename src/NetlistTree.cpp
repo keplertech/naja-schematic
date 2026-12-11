@@ -121,6 +121,7 @@ void NetlistTree::render() {
   }
   advanceReveal();
   rowsDrawn_ = 0;
+  rowOrder_.clear();
   if (root_) {
     pushRowColors();
     root_->render(treeView_);
@@ -395,6 +396,7 @@ NetlistTreeNode* NetlistTree::selectionPanelInstance() const {
 
 void NetlistTree::renderSelectionPanel() {
   rowsDrawn_ = 0;
+  rowOrder_.clear();
   if (!root_) {
     ImGui::TextDisabled("Loading...");
     return;
@@ -576,6 +578,7 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
   expand();
   NetlistTree* tree = getTree();
   ++tree->rowsDrawn_;
+  tree->rowOrder_.push_back(guiID_);
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
   if (isLeaf()) {
     flags = flags | ImGuiTreeNodeFlags_Leaf;
@@ -736,16 +739,17 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
   window->DC.CursorMaxPos.x = std::max(maxX, window->DC.CursorMaxPos.x);
   if (isOpen and not isLeaf()) {
     if (children_ != nullptr && isInstanceNode()) {
-      // The groups the Show menu keeps, then the sub-instances themselves:
-      // the Instances group has no row of its own, so each level of the
-      // hierarchy is one indent deeper, not two.
-      Children shown;
+      // The sub-instances first, then the groups the Show menu keeps
+      // (Pins, Nets, Primitives) last: the Instances group has no row of
+      // its own, so each level of the hierarchy is one indent deeper, not
+      // two, and the module hierarchy reads straight down.
+      Children instances, groups;
       bool loading = false;
       for (auto* child : *children_) {
         auto* g = dynamic_cast<NetlistTreeGroupNode*>(child);
         if (g && g->isInline()) {
           if (g->children_) {
-            shown.insert(shown.end(), g->children_->begin(), g->children_->end());
+            instances.insert(instances.end(), g->children_->begin(), g->children_->end());
           } else {
             loading = true;
             if (!g->hasRequestedChildren_) {
@@ -754,14 +758,15 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
             }
           }
         } else if (!g || NetlistTree::showsInTree(*g)) {
-          shown.push_back(child);
+          groups.push_back(child);
         }
       }
-      NetlistTree::renderRows(shown, view);
+      NetlistTree::renderRows(instances, view);
       if (loading) {
         ImGui::TreeNodeEx("Loading...", ImGuiTreeNodeFlags_Leaf);
         ImGui::TreePop();
       }
+      NetlistTree::renderRows(groups, view);
     } else if (children_ != nullptr) {
       NetlistTree::renderRows(*children_, view);
     } else {
