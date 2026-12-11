@@ -3,6 +3,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <optional>
@@ -437,7 +438,7 @@ TEST_F(TreeReveal, ContextMenuClickDoesNotSelectTheRowUnderIt) {
   SelectionStore::clear();
   frame();
   click(at(0, 4.f), ImGuiMouseButton_Left);   // open "top": loads its instances
-  // Its rows: Ports, Primitives, then the instances, with no group row.
+  // Its rows: the instances, with no group row, then Primitives.
   auto load = take("load_instances");
   ASSERT_EQ(load.size(), 1u);
   answer(load[0]["gui_id"].get<unsigned>(),
@@ -446,9 +447,9 @@ TEST_F(TreeReveal, ContextMenuClickDoesNotSelectTheRowUnderIt) {
   SelectionStore::clear();
   provider.sent.clear();
 
-  click(at(3, 60.f), ImGuiMouseButton_Right);  // u0's context menu
+  click(at(1, 60.f), ImGuiMouseButton_Right);  // u0's context menu
   // Its first entry ("Show in Schematic") lies over the next row, u1's.
-  click(ImVec2(at(3, 60.f).x + 30.f, at(4, 0.f).y), ImGuiMouseButton_Left);
+  click(ImVec2(at(1, 60.f).x + 30.f, at(2, 0.f).y), ImGuiMouseButton_Left);
 
   auto resolve = take("resolve_instance");
   ASSERT_EQ(resolve.size(), 1u);
@@ -515,7 +516,16 @@ TEST_F(TreeReveal, OffScreenRowsAreSkippedAtTheirHeight) {
   frame();
   frame();
   EXPECT_LT(tree.rowsDrawnForTesting(), 60u);
-  const int last = static_cast<int>(std::round((end - origin.y) / pitch)) - 1;
+  // The last child is followed by the groups (u0's, then the top's), all
+  // drawn at the bottom: count them back from the last row.
+  const auto& order = tree.rowOrderForTesting();
+  const std::string lastName = "u" + std::to_string(kRows - 1);
+  const auto it = std::find_if(order.begin(), order.end(), [&](unsigned id) {
+    return tree.getNode(id)->getLabel().rfind(lastName + " ", 0) == 0;
+  });
+  ASSERT_NE(it, order.end());
+  const int after = static_cast<int>(order.end() - it) - 1;
+  const int last = static_cast<int>(std::round((end - origin.y) / pitch)) - 1 - after;
   // On the label, past the arrow (the children are two indents in).
   const ImVec2 at(origin.x + 2 * ImGui::GetStyle().IndentSpacing + 2 * ImGui::GetFontSize(),
                   origin.y + last * pitch + ImGui::GetFontSize() * 0.5f);
@@ -842,9 +852,10 @@ TEST_F(TreeReveal, HiddenPinsAndNetsAreNotDrawnInTheTree) {
   ImGui::DestroyContext();
 }
 
-// An instance's sub-instances are drawn straight under it, after its
-// groups, with no "Instances" row between: opening it loads them, and a
-// level of the hierarchy is one indent deeper.
+// An instance's sub-instances are drawn straight under it, before its
+// groups (Pins, Nets, Primitives come last), with no "Instances" row
+// between: opening it loads them, and a level of the hierarchy is one
+// indent deeper.
 TEST_F(TreeReveal, SubInstancesAreDrawnUnderTheirParent) {
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -868,8 +879,13 @@ TEST_F(TreeReveal, SubInstancesAreDrawnUnderTheirParent) {
   tree.advanceReveal();
   frame();
   frame();
-  // top, Primitives (closed), u1, u2.
+  // top, u1, u2, Primitives (closed): the user's instances first.
   EXPECT_EQ(tree.rowsDrawnForTesting(), 4u);
+  const auto& order = tree.rowOrderForTesting();
+  ASSERT_EQ(order.size(), 4u);
+  EXPECT_EQ(tree.getNode(order[1])->getLabel(), "u1 (M_u1)");
+  EXPECT_EQ(tree.getNode(order[2])->getLabel(), "u2 (M_u2)");
+  EXPECT_NE(dynamic_cast<NetlistTreeGroupNode*>(tree.getNode(order[3])), nullptr);
   // The reveal ends on u1 without opening it: nothing under it is loaded.
   EXPECT_TRUE(take("load_instances").empty());
   SelectionStore::clear();

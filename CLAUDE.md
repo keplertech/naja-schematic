@@ -1471,7 +1471,8 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   bits), lazily populated by provider requests as nodes are expanded.
   An instance's `Instances` group has no row of its own
   (`NetlistTreeGroupNode::isInline()`): its children are drawn straight
-  under the instance, after the Pins/Nets/Primitives groups, and opening
+  under the instance, before the Pins/Nets/Primitives groups (the
+  user's instances first, those groups last), and opening
   the instance loads them, so each hierarchy level is one indent deep
   (`TreeReveal.SubInstancesAreDrawnUnderTheirParent`).
   Sibling rows are drawn by `NetlistTree::renderRows()`, which steps over
