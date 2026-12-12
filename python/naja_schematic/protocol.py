@@ -34,8 +34,9 @@ log = logging.getLogger("naja_schematic")
 # 0.8.4: SNLDesign.isUserBlackBox()/isAutoBlackBox() and
 # SNLTerm.Direction.Undefined (unknown cells); gates with inverted inputs
 # (SNLDesign.getInvertedInputGate, isInvertedInput), in their Liberty-written
-# form; the release the C++ viewer is built against (thirdparty/naja).
-MIN_NAJAEDA_VERSION = (0, 8, 4)  # keep in step with pyproject.toml
+# form.
+# 0.8.6: current baseline, also used by the C++ viewer (thirdparty/naja).
+MIN_NAJAEDA_VERSION = (0, 8, 6)  # keep in step with pyproject.toml
 
 
 def check_najaeda_version():
