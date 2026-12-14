@@ -35,8 +35,9 @@ log = logging.getLogger("naja_schematic")
 # SNLTerm.Direction.Undefined (unknown cells); gates with inverted inputs
 # (SNLDesign.getInvertedInputGate, isInvertedInput), in their Liberty-written
 # form.
-# 0.8.6: current baseline, also used by the C++ viewer (thirdparty/naja).
-MIN_NAJAEDA_VERSION = (0, 8, 6)  # keep in step with pyproject.toml
+# 0.8.9: word-level bitwise RTL lowering and comparisons, also used by the
+# C++ viewer (thirdparty/naja).
+MIN_NAJAEDA_VERSION = (0, 8, 9)  # keep in step with pyproject.toml
 
 
 def check_najaeda_version():
@@ -85,8 +86,8 @@ def has_visible_primitive_instances(design):
 # getPrimitiveType() mirrors this, same as the rest of the wire protocol.
 # The gate checks are only asked of a cell with exactly one output bit: a
 # multi-output cell (NLDB0's full adder, a multi-output Liberty cell) is
-# never drawn as a gate. A mux and the NLDB0 word-level operators are
-# recognized at any width (a bus mux is one NLDB0 mux2 with bus pins).
+# never drawn as a gate. Canonical word-level bitwise gates, muxes and other
+# NLDB0 operators are recognized at any width.
 _SINGLE_INPUT_CHECKS = (
     ("isConst0", "tie0"),
     ("isConst1", "tie1"),
@@ -121,6 +122,9 @@ def get_primitive_type(model):
         return "divmod"
     if model.isMux():
         return "mux"
+    if model.isWordBitwiseGate():
+        kind = model.getWordBitwiseGateType()
+        return "inv" if kind == "not" else kind
     if output_bit_count(model) != 1:
         return "unknown"
     for check, ptype in _SINGLE_INPUT_CHECKS:

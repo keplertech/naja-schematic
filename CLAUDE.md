@@ -950,6 +950,14 @@ boxes with a circled operator glyph (`isOperatorSymbol()`,
 checks (`SNLDesign.isAddSub()`, `isSubtract()`, `isMultiply()`,
 `isShift()`, `isShiftRight()`, `isShiftArithmetic()`, `isDivMod()`).
 
+Canonical word-level bitwise gates (`NLDB0::isWordBitwiseGate()` /
+`getWordBitwiseGateType()`, the same methods on `SNLDesign` in Python) are
+classified before the single-output truth-table checks. Their bus terminals
+remain `Y`, `A0`, `A1`, ... even at width one. The viewer keeps each word
+operator as one instance; it collapses bus pins as usual and draws a box
+when several output pins are expanded. `tests/data/sv/operators.sv` covers
+the classifications in both providers.
+
 A gate with **inverted inputs** (a Liberty `!(!A*B)`) is sent as its base
 gate, and each inverted input term carries a sparse `"inverted": true`:
 naja's `SNLDesignModeling::getInvertedInputGate()` (AND/NAND/OR/NOR, two to

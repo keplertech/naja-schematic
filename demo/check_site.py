@@ -9,7 +9,8 @@ Chrome: `pip install playwright`, no browser download). A design passes once
 the viewer logs that its netlist is loaded, names its expected top and
 answers its start trace (demo.js) with some nets, with no error logged
 (naja's warnings are not errors), and its tour (tour.js) opens by itself
-and steps through to its end. On a phone, the page says the viewer needs a
+and steps through to its end. The Ibex sleep cone must include a correctly
+classified word-level AND. On a phone, the page says the viewer needs a
 mouse instead. Exits non-zero if any design fails, or if
 a design (a file or a directory of RTL) has no notice in designs/NOTICE.txt.
 """
@@ -51,9 +52,8 @@ def serve(site_dir: Path) -> http.server.ThreadingHTTPServer:
     return server
 
 
-def start_nets(lines: list[str]) -> int:
-    """The nets of the start trace's reply, as the viewer logs it (0 until
-    it's there)."""
+def start_trace(lines: list[str]) -> dict:
+    """The start trace's reply, as the viewer logs it."""
     for line in lines:
         if not line.startswith(RECEIVED):
             continue
@@ -62,8 +62,34 @@ def start_nets(lines: list[str]) -> int:
         except ValueError:
             continue
         if message.get("response") == "trace_driver_response":
-            return len(message.get("equipotentials", []))
-    return 0
+            return message
+    return {}
+
+
+def start_nets(lines: list[str]) -> int:
+    return len(start_trace(lines).get("equipotentials", []))
+
+
+def check_ibex_word_gates(lines: list[str]) -> bool:
+    """The sleep cone must retain its word-level AND, classified as a gate."""
+    saw_word_and = False
+    for net in start_trace(lines).get("equipotentials", []):
+        for occurrence in net.get("occurrences", []):
+            path = occurrence.get("path", [])
+            if not path:
+                continue
+            gate = re.fullmatch(r"naja_bitwise_(\w+)__n\d+_w(\d+)", path[-1][2])
+            if not gate:
+                continue
+            kind, width = gate.groups()
+            expected = "inv" if kind == "not" else kind
+            if occurrence.get("primitive_type") != expected:
+                print(f"ibex: {path[-1][2]} classified as {occurrence.get('primitive_type')}")
+                return False
+            saw_word_and |= kind == "and" and int(width) > 1
+    if not saw_word_and:
+        print("ibex: start trace has no word-level AND")
+    return saw_word_and
 
 
 def walk_tour(page, design: str) -> bool:
@@ -144,6 +170,8 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
             # A few frames more: drawing the design must not fail either.
             page.wait_for_timeout(2000)
             ok = not errors and walk_tour(page, design)
+            if design == "ibex":
+                ok = check_ibex_word_gates(lines) and ok
             break
         page.wait_for_timeout(250)
     elapsed = time.monotonic() - start

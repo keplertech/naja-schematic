@@ -221,8 +221,8 @@ static std::string displayChain(const std::vector<SNLInstance*>& chain) {
 // the rest of the wire protocol (see CLAUDE.md).
 // The gate checks are only asked of a cell with exactly one output bit: a
 // multi-output cell (NLDB0's full adder, a multi-output Liberty cell) is
-// never drawn as a gate. A mux and the NLDB0 word-level operators are
-// recognized at any width (a bus mux is one NLDB0 mux2 with bus pins).
+// never drawn as a gate. Canonical word-level bitwise gates, muxes and other
+// NLDB0 operators are recognized at any width.
 static size_t outputBitCount(const SNLDesign* model) {
   size_t count = 0;
   for (auto* term : model->getBitTerms()) {
@@ -259,6 +259,10 @@ static PrimitiveType getPrimitiveType(const SNLDesign* model) {
   }
   if (NLDB0::isDivMod(model)) return PrimitiveType::DivMod;
   if (SNLDesignModeling::isMux(model)) return PrimitiveType::Mux;
+  if (NLDB0::isWordBitwiseGate(model)) {
+    const auto kind = NLDB0::getWordBitwiseGateType(model).getString();
+    return kind == "not" ? PrimitiveType::Inv : primitiveTypeFromString(kind);
+  }
   if (outputBitCount(model) != 1) return PrimitiveType::Unknown;
   if (SNLDesignModeling::isConst0(model)) return PrimitiveType::Tie0;
   if (SNLDesignModeling::isConst1(model)) return PrimitiveType::Tie1;

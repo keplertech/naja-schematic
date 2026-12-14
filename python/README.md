@@ -213,8 +213,8 @@ and on a server `ViewerServer(view_options=...)`, the same flags on
 
 `--instance`, `--net` and `--trace` are repeatable. A pin is `INST:TERM`,
 `INST:TERM[BIT]`, or `TERM` for a top-level port, where `TERM` may be
-`#ID`, the term's id (`u1:#0`): the pins of the gates naja builds for
-operators (`and_2`, `or_2`, ...) have no name, only an id. An instance
+`#ID`, the term's id (`u1:#0`), for an unnamed terminal. Word-level bitwise
+operators have named bus pins: `Y`, `A0`, `A1`, ... . An instance
 path `u1/u2` is matched against the design (an escaped name containing
 `/` still works), or given as JSON (`'[3,7]'` ids, `'["u1","u2"]'` names;
 a pin as `'{"id_path":[3,7],"terminal":"A","bit":0}'`, or with
