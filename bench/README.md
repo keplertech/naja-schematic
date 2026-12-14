@@ -21,6 +21,21 @@ on every platform: 16 input ports, each gate reading two of the 40 signals
 made last, the last 8 gates driving output ports. Each benchmark checks
 every gate is drawn before it measures, and fails otherwise.
 
+`TreeBench.cpp` measures the netlist tree on a large flat level, as a
+gate-level netlist has (a module of a hundred thousand cells and as many
+nets), with the host's replies handed to the viewer's own message handling
+and the panels drawn by `HeadlessView::frame()`:
+
+- `BM_ReceiveTreeLevel/N`: a `primitives_response` of N cells received --
+  parsed and its rows made -- as when a large module is opened in the tree;
+- `BM_DrawTreeLevel/N`: a frame of the tree with that level open;
+- `BM_DrawSelectionPanel/N`: a frame of the selection panel listing an
+  instance with N nets;
+- `BM_DrawSelectedCell/N`: a frame of the selection panel showing one cell
+  of a level of N.
+
+Each checks the rows are there before it measures.
+
 ## Running them
 
 With an installed Google Benchmark (e.g. `brew install google-benchmark`):

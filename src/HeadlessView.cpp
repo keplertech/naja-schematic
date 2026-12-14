@@ -66,6 +66,19 @@ void HeadlessView::settle(int frames) {
   }
 }
 
+void HeadlessView::frame(const std::function<void()>& body) {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+  ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+  ImGui::Begin("Panel", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                   ImGuiWindowFlags_NoSavedSettings);
+  body();
+  ImGui::End();
+  ImGui::Render();
+  serviceTextures();
+}
+
 std::string HeadlessView::exportSvg() const { return EquipotentialView::exportSvg(); }
 std::string HeadlessView::exportPng(float scale) const {
   const std::string png = EquipotentialView::exportPng(scale);

@@ -26,7 +26,7 @@ else()
 endif()
 
 list(TRANSFORM HEADLESS_SOURCES PREPEND "${CMAKE_SOURCE_DIR}/" REGEX "^src/")
-add_executable(schematic_bench SchematicBench.cpp ${HEADLESS_SOURCES})
+add_executable(schematic_bench SchematicBench.cpp TreeBench.cpp ${HEADLESS_SOURCES})
 find_package(Threads REQUIRED)
 target_link_libraries(schematic_bench PRIVATE benchmark::benchmark Threads::Threads)
 target_compile_definitions(schematic_bench PRIVATE
