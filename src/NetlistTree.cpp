@@ -347,6 +347,7 @@ void NetlistTree::advanceReveal() {
 }
 
 NetlistTreeNode* NetlistTree::findInstance(const InstancePath& path) const {
+  if (foundPath_ && foundAtNextID_ == nextGUIID_ && *foundPath_ == path) return found_;
   NetlistTreeNode* node = root_;
   for (const auto& ref : path) {
     if (!node || !node->children_) return nullptr;
@@ -361,6 +362,9 @@ NetlistTreeNode* NetlistTree::findInstance(const InstancePath& path) const {
     }
     node = next;
   }
+  foundPath_     = path;
+  foundAtNextID_ = nextGUIID_;
+  found_         = node;
   return node;
 }
 
@@ -537,35 +541,47 @@ void NetlistTree::renderPanelRows(NetlistTreeNode* instance) {
   // the filters say.
   NetlistTreeNode* revealed = highlightedNode();
   if (revealed && revealed->isBusBit()) revealed = revealed->getParent();
-  auto matches = [](const NetlistTreeNode* row) {
-    const std::string name = row->isBitNet() || row->isBusNet() ? row->getNetBaseName()
-                                                                : row->getTermBaseName();
-    return nameMatches(name.empty() ? row->getLabel() : name, panelFilter);
-  };
-  std::vector<NetlistTreeNode*> rows;
-  size_t total = 0;
-  if (terms && terms->children_) {
-    for (auto* row : *terms->children_) {
-      ++total;
-      bool shown = false;
-      if (auto* term = dynamic_cast<NetlistTreeTermNode*>(row)) {
-        switch (term->getDirection()) {
-          case Direction::Input:  shown = panelShowInputs; break;
-          case Direction::Output: shown = panelShowOutputs; break;
-          case Direction::Inout:  shown = panelShowInouts; break;
+  PanelRows& cache = panelRows_;
+  const size_t termCount = terms && terms->children_ ? terms->children_->size() : 0;
+  const size_t netCount  = nets && nets->children_ ? nets->children_->size() : 0;
+  if (!cache.valid || cache.terms != terms || cache.nets != nets ||
+      cache.termCount != termCount || cache.netCount != netCount ||
+      cache.filter != panelFilter || cache.inputs != panelShowInputs ||
+      cache.outputs != panelShowOutputs || cache.inouts != panelShowInouts ||
+      cache.internal != panelShowInternal || cache.revealed != revealed) {
+    cache = PanelRows{terms, nets, termCount, netCount, panelFilter, panelShowInputs,
+                      panelShowOutputs, panelShowInouts, panelShowInternal, revealed, true,
+                      {}, 0};
+    auto matches = [](const NetlistTreeNode* row) {
+      const std::string name = row->isBitNet() || row->isBusNet() ? row->getNetBaseName()
+                                                                  : row->getTermBaseName();
+      return nameMatches(name.empty() ? row->getLabel() : name, panelFilter);
+    };
+    if (termCount) {
+      for (auto* row : *terms->children_) {
+        ++cache.total;
+        bool shown = false;
+        if (auto* term = dynamic_cast<NetlistTreeTermNode*>(row)) {
+          switch (term->getDirection()) {
+            case Direction::Input:  shown = panelShowInputs; break;
+            case Direction::Output: shown = panelShowOutputs; break;
+            case Direction::Inout:  shown = panelShowInouts; break;
+          }
         }
+        if ((shown && matches(row)) || row == revealed) cache.rows.push_back(row);
       }
-      if ((shown && matches(row)) || row == revealed) rows.push_back(row);
+    }
+    if (netCount) {
+      for (auto* row : *nets->children_) {
+        auto* net = dynamic_cast<NetlistTreeNetNode*>(row);
+        if (net && net->isPort() && row != revealed) continue;  // listed as its port
+        ++cache.total;
+        if ((panelShowInternal && matches(row)) || row == revealed) cache.rows.push_back(row);
+      }
     }
   }
-  if (nets && nets->children_) {
-    for (auto* row : *nets->children_) {
-      auto* net = dynamic_cast<NetlistTreeNetNode*>(row);
-      if (net && net->isPort() && row != revealed) continue;  // listed as its port
-      ++total;
-      if ((panelShowInternal && matches(row)) || row == revealed) rows.push_back(row);
-    }
-  }
+  const std::vector<NetlistTreeNode*>& rows = cache.rows;
+  const size_t total = cache.total;
   if (!rows.empty()) renderRows(rows, panelView_);
   if (loading) {
     ImGui::TextDisabled("Loading...");

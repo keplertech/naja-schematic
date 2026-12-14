@@ -464,6 +464,26 @@ TEST_F(TreeReveal, ContextMenuClickDoesNotSelectTheRowUnderIt) {
 // A level with thousands of rows (a memory built of flops) costs what its
 // visible rows do: the rest are only stepped over, at their own height, so
 // the scroll range and every row's place are as if all were drawn.
+// findInstance() keeps its last answer, but not past a level loaded since:
+// an instance not found yet is found once its level arrives.
+TEST_F(TreeReveal, FindInstanceSeesALevelLoadedAfterAMiss) {
+  const InstancePath path{{11, "u1"}};
+  tree.reveal(path);
+  tree.advanceReveal();
+  EXPECT_EQ(tree.findInstance(path), nullptr);
+  EXPECT_EQ(tree.findInstance(path), nullptr);
+  auto inst = take("load_instances");
+  auto prim = take("load_primitives");
+  ASSERT_EQ(inst.size(), 1u);
+  answer(inst[0]["gui_id"], {{"u0", 10, true}, {"u1", 11, true}});
+  NetlistTreeNode* u1 = tree.findInstance(path);
+  ASSERT_NE(u1, nullptr);
+  EXPECT_EQ(u1->getInstancePath(), path);
+  EXPECT_EQ(tree.findInstance(path), u1);
+  EXPECT_EQ(tree.findInstance(InstancePath{{10, "u0"}})->getInstancePath(),
+            (InstancePath{{10, "u0"}}));
+}
+
 TEST_F(TreeReveal, OffScreenRowsAreSkippedAtTheirHeight) {
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();

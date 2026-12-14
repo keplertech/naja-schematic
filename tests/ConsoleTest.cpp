@@ -110,3 +110,16 @@ TEST_F(ConsoleTest, UnseenErrorsCountSinceTheTabWasShown) {
   Console::clear();
   EXPECT_EQ(LogView::unseenErrors(), 0u);
 }
+
+// A protocol message is logged cut short, with its size: a large design's
+// reply is tens of megabytes.
+TEST(ConsoleAbbreviate, CutsLongMessagesAndSaysTheirSize) {
+  EXPECT_EQ(Console::abbreviate("short"), "short");
+  const std::string exact(Console::kMaxMessageLog, 'a');
+  EXPECT_EQ(Console::abbreviate(exact), exact);
+  const std::string longer = exact + "bcd";
+  EXPECT_EQ(Console::abbreviate(longer),
+            exact + "... (" + std::to_string(longer.size()) + " bytes)");
+  // Never inside a UTF-8 sequence: "é" is two bytes, cut before it.
+  EXPECT_EQ(Console::abbreviate("abc\xc3\xa9xyz", 4), "abc... (8 bytes)");
+}

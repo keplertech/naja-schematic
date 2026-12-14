@@ -101,7 +101,7 @@ void setupProvider(AppState& state) {
   });
 
   state.provider->on_message([&state](const std::string& msg) {
-    Console::Log("Message received: " + msg);
+    Console::Log("Message received: " + Console::abbreviate(msg));
     std::string clean = msg;
     auto nullPos = clean.find('\0');
     if (nullPos != std::string::npos) clean.resize(nullPos);

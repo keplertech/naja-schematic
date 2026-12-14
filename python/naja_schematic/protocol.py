@@ -325,10 +325,11 @@ def with_sources(entry, flag):
     return entry
 
 
-def serialize_model(model, child_id, name, instance=None):
-    result = {
-        "name": name,
-        "child_id": child_id,
+def model_fields(model):
+    """The fields of an instance entry that depend on its model only: its
+    gate type, design_ref, what it holds and whether its definition has a
+    source reference (`declared`, not sent: has_sources is per instance)."""
+    fields = {
         "model_name": model.getName(),
         "primitive_type": get_primitive_type(model),
         "design_ref": {
@@ -341,9 +342,31 @@ def serialize_model(model, child_id, name, instance=None):
         "has_instances": model.hasNonPrimitiveInstances(),
         "has_nets": has_nets(model),
     }
-    with_blackbox(result, model)
-    return with_sources(result, has_sources(instance if instance is not None else model,
-                                            model if instance is not None else None))
+    with_blackbox(fields, model)
+    return fields, model.getSourceDeclaration() is not None
+
+
+def serialize_model(model, child_id, name, instance=None, models=None):
+    """An instance entry (a tree row), or the top design's with no
+    `instance`. `models`, a dict kept over one reply, holds each model's
+    model_fields(): a gate-level module has a hundred thousand instances of
+    a few dozen cells, and classifying the cell (get_primitive_type()) is
+    most of the cost of an entry."""
+    if models is None:
+        fields, declared = model_fields(model)
+    else:
+        key = _design_key(model)
+        cached = models.get(key)
+        if cached is None:
+            cached = models[key] = model_fields(model)
+        fields, declared = cached
+    result = {"name": name, "child_id": child_id, **fields}
+    if instance is None:
+        return with_sources(result, has_sources(model))
+    # has_sources(instance, model), with the model's part from the cache.
+    return with_sources(result, declared or instance.hasSourceReferences()
+                        or instance.hasSourceLoc())
+
 
 def direction_to_int(direction):
     if direction == naja.SNLTerm.Direction.Input:
@@ -989,6 +1012,7 @@ def _handle_design_request(u, request):
 
     if req_type in {"load_primitives", "load_instances"}:
         children = []
+        models = {}
         instances = (design.getPrimitiveInstances()
                      if req_type == "load_primitives"
                      else design.getNonPrimitiveInstances())
@@ -997,7 +1021,7 @@ def _handle_design_request(u, request):
             if model.isAssign():
                 continue
             children.append(serialize_model(
-                model, instance.getID(), instance.getName(), instance))
+                model, instance.getID(), instance.getName(), instance, models))
         return [{
             "response": req_type.replace("load_", "") + "_response",
             "gui_id": gui_id,
