@@ -711,9 +711,8 @@ TEST(ProviderLoading, VHDLComponentsBindToLibertyCells) {
 
 // The word-level operators SystemVerilog lowers to are drawn as such, from
 // NLDB0's own identification of the model (never its name).
-// The gates naja builds for SystemVerilog operators have unnamed terms: sent
-// as "" (the viewer shows them by id), like protocol.py, never a made-up name.
-TEST(ProviderLoading, UnnamedGateTermsAreSentWithAnEmptyName) {
+// Even one-bit bitwise operators have named bus terminals in the netlist.
+TEST(ProviderLoading, WordBitwiseTermsKeepTheirBusNames) {
   LoadedProvider p;
   p.provider.loadSystemVerilog({testData("sv/gates.sv")});
   ASSERT_TRUE(p.provider.hasDesign());
@@ -721,11 +720,14 @@ TEST(ProviderLoading, UnnamedGateTermsAreSentWithAnEmptyName) {
   json prims = p.ask({{"request", "load_primitives"}, {"design_ref", root["design_ref"]}})["children"];
   bool sawGate = false;
   for (const auto& gate : prims) {
-    if (gate["model_name"] != "and_2" && gate["model_name"] != "or_2") continue;
+    if (gate["model_name"] != "naja_bitwise_and__n2_w1" &&
+        gate["model_name"] != "naja_bitwise_or__n2_w1") continue;
     sawGate = true;
     json terms = p.ask({{"request", "load_terms"}, {"design_ref", gate["design_ref"]}})["children"];
-    ASSERT_EQ(terms.size(), 2u);
-    for (const auto& t : terms) EXPECT_EQ(t["name"], "") << t.dump();
+    ASSERT_EQ(terms.size(), 3u);
+    EXPECT_EQ(terms[0]["name"], "Y");
+    EXPECT_EQ(terms[1]["name"], "A0");
+    EXPECT_EQ(terms[2]["name"], "A1");
   }
   EXPECT_TRUE(sawGate);
 }
@@ -745,4 +747,13 @@ TEST(ProviderLoading, WordLevelOperatorsGetTheirPrimitiveType) {
   EXPECT_EQ(types["naja_divmod__u_w4"], "divmod");
   EXPECT_EQ(types["naja_mux2__w4"], "mux");  // a bus mux: one model, 4 outputs
   EXPECT_EQ(types["naja_mux2__w1"], "mux");
+  EXPECT_EQ(types["naja_bitwise_and__n2_w4"], "and");
+  EXPECT_EQ(types["naja_bitwise_nand__n2_w4"], "nand");
+  EXPECT_EQ(types["naja_bitwise_or__n2_w4"], "or");
+  EXPECT_EQ(types["naja_bitwise_nor__n2_w4"], "nor");
+  EXPECT_EQ(types["naja_bitwise_xor__n2_w4"], "xor");
+  EXPECT_EQ(types["naja_bitwise_xnor__n2_w4"], "xnor");
+  EXPECT_EQ(types["naja_bitwise_not__n1_w4"], "inv");
+  EXPECT_EQ(types["naja_bitwise_and__n2_w1"], "and");
+  EXPECT_EQ(types.size(), 17u);  // no scalar gates in place of word operators
 }

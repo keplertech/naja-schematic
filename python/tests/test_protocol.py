@@ -204,7 +204,7 @@ def test_get_primitive_type_uses_naja_modeling_not_names():
     checks = ("isAssign", "isSequential", "isAddSub", "isSubtract", "isMultiply",
               "isShift", "isShiftRight", "isShiftArithmetic", "isDivMod", "isMux",
               "isInv", "isBuf", "isAnd", "isNand", "isOr", "isNor", "isXor", "isXnor",
-              "isConst0", "isConst1")
+              "isConst0", "isConst1", "isWordBitwiseGate")
 
     output = SimpleNamespace(getDirection=lambda: naja.SNLTerm.Direction.Output)
 
@@ -276,10 +276,15 @@ def test_get_primitive_type_of_word_level_operators():
     types = _primitive_types_in_subprocess(
         f"loadSystemVerilog([{str(REPO_DATA / 'sv' / 'operators.sv')!r}])")
     assert types == {
+        "assign": "assign",
         "naja_add__w4": "add", "naja_sub__w4": "sub", "naja_mul__w4": "mul",
         "naja_shift__w4_c2_r0_a0": "shl", "naja_shift__w4_c2_r1_a0": "shr",
         "naja_shift__w4_c2_r1_a1": "ashr", "naja_divmod__u_w4": "divmod",
         "naja_mux2__w4": "mux", "naja_mux2__w1": "mux",
+        "naja_bitwise_and__n2_w4": "and", "naja_bitwise_nand__n2_w4": "nand",
+        "naja_bitwise_or__n2_w4": "or", "naja_bitwise_nor__n2_w4": "nor",
+        "naja_bitwise_xor__n2_w4": "xor", "naja_bitwise_xnor__n2_w4": "xnor",
+        "naja_bitwise_not__n1_w4": "inv", "naja_bitwise_and__n2_w1": "and",
     }
 
 
