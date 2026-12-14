@@ -36,6 +36,18 @@ using json = nlohmann::json;
 
 #ifndef __EMSCRIPTEN__
 #include <fstream>
+#else
+#include <emscripten.h>
+
+// Every message the viewer gets, whole, to Module.najaOnMessage(json) when
+// the page sets it: the log only keeps the start of each (see
+// Console::abbreviate()), and a page or a test driving it (the demo
+// checker, demo/check_site.py) may need the replies themselves.
+EM_JS_DEPS(naja_messages, "$UTF8ToString");
+EM_JS(void, naja_on_message, (const char* msg, size_t size), {
+  if (typeof Module['najaOnMessage'] === 'function')
+    Module['najaOnMessage'](UTF8ToString(msg, size));
+});
 #endif
 
 void setupFonts() {
@@ -102,6 +114,9 @@ void setupProvider(AppState& state) {
 
   state.provider->on_message([&state](const std::string& msg) {
     Console::Log("Message received: " + Console::abbreviate(msg));
+#ifdef __EMSCRIPTEN__
+    naja_on_message(msg.c_str(), msg.size());
+#endif
     std::string clean = msg;
     auto nullPos = clean.find('\0');
     if (nullPos != std::string::npos) clean.resize(nullPos);

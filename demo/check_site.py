@@ -36,8 +36,23 @@ LOAD_TIMEOUT_S = 240
 # How the viewer logs a design loaded, whatever its kind.
 LOADED = ("LocalSNLProvider: Verilog loaded", "LocalSNLProvider: SystemVerilog loaded",
           "LocalSNLProvider: VHDL loaded")
-# How the viewer logs each message it gets.
-RECEIVED = "Message received: "
+# Run before the page's own scripts: collects every message the viewer
+# gets (Module.najaOnMessage), the log keeping only the start of each.
+# The page defines Module itself (var Module = {...}), so the hook is set
+# on whatever object it assigns.
+COLLECT_MESSAGES = """
+window.najaMessages = [];
+let najaModule;
+Object.defineProperty(window, 'Module', {
+  configurable: true,
+  get() { return najaModule; },
+  set(value) {
+    if (value && typeof value === 'object')
+      value.najaOnMessage = (json) => window.najaMessages.push(json);
+    najaModule = value;
+  },
+});
+"""
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -52,13 +67,11 @@ def serve(site_dir: Path) -> http.server.ThreadingHTTPServer:
     return server
 
 
-def start_trace(lines: list[str]) -> dict:
-    """The start trace's reply, as the viewer logs it."""
-    for line in lines:
-        if not line.startswith(RECEIVED):
-            continue
+def start_trace(messages: list[str]) -> dict:
+    """The start trace's reply, as the viewer got it."""
+    for text in messages:
         try:
-            message = json.loads(line[len(RECEIVED):])
+            message = json.loads(text)
         except ValueError:
             continue
         if message.get("response") == "trace_driver_response":
@@ -66,14 +79,14 @@ def start_trace(lines: list[str]) -> dict:
     return {}
 
 
-def start_nets(lines: list[str]) -> int:
-    return len(start_trace(lines).get("equipotentials", []))
+def start_nets(messages: list[str]) -> int:
+    return len(start_trace(messages).get("equipotentials", []))
 
 
-def check_ibex_word_gates(lines: list[str]) -> bool:
+def check_ibex_word_gates(messages: list[str]) -> bool:
     """The sleep cone must retain its word-level AND, classified as a gate."""
     saw_word_and = False
-    for net in start_trace(lines).get("equipotentials", []):
+    for net in start_trace(messages).get("equipotentials", []):
         for occurrence in net.get("occurrences", []):
             path = occurrence.get("path", [])
             if not path:
@@ -157,6 +170,17 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
         errors.append(str(error))
 
     page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.add_init_script(COLLECT_MESSAGES)
+    messages = []
+
+    def received():
+        # Only what arrived since the last call: the replies can be large.
+        try:
+            messages.extend(page.evaluate("window.najaMessages.splice(0)"))
+        except Exception:  # the page is navigating or gone
+            pass
+        return messages
+
     page.on("console", on_console)
     page.on("pageerror", on_page_error)
     start = time.monotonic()
@@ -166,19 +190,20 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
     ok = False
     while not errors and time.monotonic() - start < LOAD_TIMEOUT_S:
         if any(line.startswith(LOADED) for line in lines) and any(
-                loaded.match(line) for line in lines) and start_nets(lines):
+                loaded.match(line) for line in lines) and start_nets(received()):
             # A few frames more: drawing the design must not fail either.
             page.wait_for_timeout(2000)
             ok = not errors and walk_tour(page, design)
             if design == "ibex":
-                ok = check_ibex_word_gates(lines) and ok
+                ok = check_ibex_word_gates(messages) and ok
             break
         page.wait_for_timeout(250)
     elapsed = time.monotonic() - start
+    received()
     page.close()
     status = "ok" if ok else "FAILED"
     print(f"{design}: {status} in {elapsed:.1f} s (expected top {top}, "
-          f"start trace of {start_nets(lines)} nets)")
+          f"start trace of {start_nets(messages)} nets)")
     if not ok:
         for line in lines:
             print(f"  {line}")
