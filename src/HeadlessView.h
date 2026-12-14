@@ -1,6 +1,7 @@
 #pragma once
 #ifndef __EMSCRIPTEN__
 
+#include <functional>
 #include <string>
 
 #include "AppLogic.h"
@@ -28,6 +29,11 @@ class HeadlessView {
     // (a gate reached through one input loads its whole interface), which
     // the next ones draw.
     void settle(int frames = 4);
+
+    // One frame drawing `body` in a window filling the display instead of
+    // the schematic: another panel (the netlist tree, the selection
+    // panel) drawn headless, as the benchmarks measure them.
+    void frame(const std::function<void()>& body);
 
     // The whole sheet as SVG (SchematicView::exportSvg()); "" when nothing
     // is drawn.
