@@ -62,29 +62,36 @@ std::string rootResponse() {
 }
 
 // A primitives_response of `cells` standard cells, as a host sends it: a
-// handful of cell models, each child with its own name and id.
+// handful of cell models in its table, each child with its own name and id.
 std::string primitivesResponse(unsigned guiId, unsigned cells) {
-    const char* models[] = { "AND2_X1", "NAND2_X1", "INV_X1", "DFF_X1", "MUX2_X1", "OR2_X1", "XOR2_X1",
-                             "BUF_X2" };
+    const char* names[] = { "AND2_X1", "NAND2_X1", "INV_X1", "DFF_X1", "MUX2_X1", "OR2_X1", "XOR2_X1",
+                            "BUF_X2" };
     const char* types[] = { "and", "nand", "inv", "dff", "mux", "or", "xor", "buf" };
+    json models = json::array();
+    for (unsigned m = 0; m < 8; ++m) {
+        models.push_back({ { "model_name", names[m] },
+                           { "primitive_type", types[m] },
+                           { "design_ref", designRef(100 + m) },
+                           { "has_terms", true },
+                           { "has_primitives", false },
+                           { "has_instances", false },
+                           { "has_nets", false } });
+    }
     json children = json::array();
     for (unsigned i = 0; i < cells; ++i) {
-        children.push_back({ { "name", "g" + std::to_string(i) },
-                             { "child_id", i },
-                             { "model_name", models[i % 8] },
-                             { "primitive_type", types[i % 8] },
-                             { "design_ref", designRef(100 + i % 8) },
-                             { "has_terms", true },
-                             { "has_primitives", false },
-                             { "has_instances", false },
-                             { "has_nets", false },
-                             { "has_sources", true } });
+        children.push_back(
+            { { "name", "g" + std::to_string(i) }, { "child_id", i }, { "model", i % 8 }, { "has_sources", true } });
     }
-    return json{ { "response", "primitives_response" }, { "gui_id", guiId }, { "children", children } }.dump();
+    return json{ { "response", "primitives_response" },
+                 { "gui_id", guiId },
+                 { "models", models },
+                 { "children", children } }
+        .dump();
 }
 
 std::string emptyResponse(const char* type, unsigned guiId) {
-    return json{ { "response", type }, { "gui_id", guiId }, { "children", json::array() } }.dump();
+    return json{ { "response", type }, { "gui_id", guiId }, { "models", json::array() }, { "children", json::array() } }
+        .dump();
 }
 
 // A nets_response of `nets` scalar nets, the first few on ports.

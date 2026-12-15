@@ -246,42 +246,68 @@
         {
           "response": "instances_response",
           "gui_id": 1,
-          "children": [
+          "models": [
             {
-              "name": "u0",
+              "model_name": "UBUF",
               "blackbox": "unknown"
             },
             {
-              "name": "u1",
+              "model_name": "UDFF",
               "blackbox": "unknown"
             },
             {
-              "name": "f0",
+              "model_name": "UAND",
               "blackbox": "unknown"
             },
             {
-              "name": "g0",
-              "blackbox": "unknown"
-            },
-            {
-              "name": "g1",
-              "blackbox": "unknown"
-            },
-            {
-              "name": "bb",
+              "model_name": "UBB",
               "blackbox": "user"
             },
             {
-              "name": "s0",
+              "model_name": "sub",
               "blackbox": "$absent"
             },
             {
-              "name": "m0",
+              "model_name": "UMYST",
               "blackbox": "unknown"
+            }
+          ],
+          "children": [
+            {
+              "name": "u0",
+              "model": 0
+            },
+            {
+              "name": "u1",
+              "model": 0
+            },
+            {
+              "name": "f0",
+              "model": 1
+            },
+            {
+              "name": "g0",
+              "model": 2
+            },
+            {
+              "name": "g1",
+              "model": 2
+            },
+            {
+              "name": "bb",
+              "model": 3
+            },
+            {
+              "name": "s0",
+              "model": 4
+            },
+            {
+              "name": "m0",
+              "model": 5
             },
             {
               "name": "m1",
-              "blackbox": "unknown"
+              "model": 5
             }
           ]
         }

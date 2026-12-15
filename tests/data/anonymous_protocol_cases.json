@@ -34,18 +34,22 @@
   "cases": [
     {"name": "anonymous siblings are listed with the empty name and their own ids",
      "request": {"request": "load_instances", "design_ref": "$design:top_anon", "gui_id": 4},
-     "expect": [{"response": "instances_response", "gui_id": 4, "children": [
-       {"name": "", "child_id": 0, "model_name": "mid"},
-       {"name": "", "child_id": 1, "model_name": "mid"},
-       {"name": "a/b", "child_id": 2, "model_name": "mid"},
-       {"name": "u_mid", "child_id": 3, "model_name": "mid"}]}]},
+     "expect": [{"response": "instances_response", "gui_id": 4,
+       "models": [{"model_name": "mid", "has_instances": false, "has_primitives": true}],
+       "children": [
+       {"name": "", "child_id": 0, "model": 0, "model_name": "$absent", "design_ref": "$absent"},
+       {"name": "", "child_id": 1, "model": 0},
+       {"name": "a/b", "child_id": 2, "model": 0},
+       {"name": "u_mid", "child_id": 3, "model": 0}]}]},
 
     {"name": "anonymous primitives are listed with the empty name and their own ids",
      "request": {"request": "load_primitives", "design_ref": "$design:mid", "gui_id": 5},
-     "expect": [{"response": "primitives_response", "gui_id": 5, "children": [
-       {"name": "", "child_id": 0, "model_name": "LEAF"},
-       {"name": "", "child_id": 1, "model_name": "LEAF"},
-       {"name": "u_leaf", "child_id": 2, "model_name": "LEAF"}]}]},
+     "expect": [{"response": "primitives_response", "gui_id": 5,
+       "models": [{"model_name": "LEAF", "has_instances": false}],
+       "children": [
+       {"name": "", "child_id": 0, "model": 0},
+       {"name": "", "child_id": 1, "model": 0},
+       {"name": "u_leaf", "child_id": 2, "model": 0}]}]},
 
     {"name": "a net on a port of its design says so, an internal one doesn't",
      "request": {"request": "load_nets", "design_ref": "$design:mid", "gui_id": 6},

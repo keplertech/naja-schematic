@@ -51,31 +51,61 @@ void from_json(const json& j, DesignRef& d) {
   j.at("design_id").get_to(d.design_id);
 }
 
-void from_json(const json& j, InstanceResponseJson& r) {
-  if (j.contains("name") && !j["name"].is_null())
-    r.name = j["name"].get<std::string>();
+namespace {
+
+// The fields of an instance entry that depend on its model only: inline in
+// the root's entry, once per model in a tree level's "models" table.
+void readModelFields(const json& j, InstanceResponseJson& r) {
   if (j.contains("model_name") && !j["model_name"].is_null())
     r.model_name = j["model_name"].get<std::string>();
   r.primitive_type = primitiveTypeFromString(j.value("primitive_type", std::string("unknown")));
-
-  r.child_id = j.value("child_id", 0u);
   j.at("design_ref").get_to(r.design_ref);
   j.at("has_primitives").get_to(r.has_primitives);
   j.at("has_instances").get_to(r.has_instances);
   j.at("has_terms").get_to(r.has_terms);
   j.at("has_nets").get_to(r.has_nets);
-  r.has_sources = j.value("has_sources", false);
   r.blackbox = blackBoxKindFromString(j.value("blackbox", std::string()));
+}
+
+}  // namespace
+
+void from_json(const json& j, InstanceResponseJson& r) {
+  if (j.contains("name") && !j["name"].is_null())
+    r.name = j["name"].get<std::string>();
+  r.child_id = j.value("child_id", 0u);
+  readModelFields(j, r);
+  r.has_sources = j.value("has_sources", false);
 }
 
 void from_json(const json& j, InstancesResponseJson& instances) {
   j.at("gui_id").get_to(instances.gui_id);
 
-  if (j.contains("children") && j["children"].is_array()) {
-    for (const auto& child : j["children"]) {
-      instances.children.push_back(child.get<InstanceResponseJson>());
+  // Each child names its model's fields by index in "models".
+  std::vector<InstanceResponseJson> models;
+  if (j.contains("models") && j["models"].is_array()) {
+    models.reserve(j["models"].size());
+    for (const auto& m : j["models"]) {
+      InstanceResponseJson model;
+      readModelFields(m, model);
+      models.push_back(std::move(model));
     }
-  }  
+  }
+  if (j.contains("children") && j["children"].is_array()) {
+    instances.children.reserve(j["children"].size());
+    for (const auto& child : j["children"]) {
+      const auto index = child.value("model", models.size());
+      if (index >= models.size()) {
+        Console::Error("instance entry with no model in the reply: " + child.dump());
+        continue;
+      }
+      InstanceResponseJson entry = models[index];
+      if (child.contains("name") && !child["name"].is_null())
+        entry.name = child["name"].get<std::string>();
+      entry.child_id = child.value("child_id", 0u);
+      entry.has_sources = child.value("has_sources", false);
+      instances.children.push_back(std::move(entry));
+    }
+  }
 }
 
 void from_json(const json& j, TermsResponseJson& t) {

@@ -996,6 +996,7 @@ std::string LocalSNLProvider::buildInstancesResponse(
     unsigned guiId, unsigned dbId, unsigned libId, unsigned designId, bool primitives) const
 {
   json children = json::array();
+  json models = json::array();
 
   auto* design = findDesign(dbId, libId, designId);
   if (!design) {
@@ -1009,14 +1010,15 @@ std::string LocalSNLProvider::buildInstancesResponse(
       ? design->getPrimitiveInstances()
       : design->getNonPrimitiveInstances();
 
-    // The fields that depend on the model only, made once per model: a
+    // The fields that depend on the model only, sent once per model in the
+    // reply's "models" table, each child naming its entry by index: a
     // gate-level module has a hundred thousand instances of a few dozen
-    // cells, and classifying the cell (getPrimitiveType()) is most of the
-    // cost of an entry.
-    std::unordered_map<SNLDesign*, json> modelFields;
-    auto fieldsOf = [&](SNLDesign* model) -> const json& {
-      auto it = modelFields.find(model);
-      if (it != modelFields.end()) return it->second;
+    // cells, so repeating them per child was most of the reply, and
+    // classifying the cell (getPrimitiveType()) most of the cost of an entry.
+    std::unordered_map<SNLDesign*, unsigned> modelIndex;
+    auto indexOf = [&](SNLDesign* model) -> unsigned {
+      auto it = modelIndex.find(model);
+      if (it != modelIndex.end()) return it->second;
       json fields = {
         {"model_name",     model ? designName(model) : ""},
         {"primitive_type", toString(getPrimitiveType(model))},
@@ -1031,7 +1033,10 @@ std::string LocalSNLProvider::buildInstancesResponse(
         {"has_nets",       model && hasVisibleNets(model)}
       };
       withBlackbox(fields, model);
-      return modelFields.emplace(model, std::move(fields)).first->second;
+      const auto index = static_cast<unsigned>(models.size());
+      models.push_back(std::move(fields));
+      modelIndex.emplace(model, index);
+      return index;
     };
 
     for (auto* inst : instances) {
@@ -1039,9 +1044,11 @@ std::string LocalSNLProvider::buildInstancesResponse(
       if (model && NLDB0::isAssign(model)) {
         continue;
       }
-      json child = fieldsOf(model);
-      child["name"]     = instanceName(inst);
-      child["child_id"] = static_cast<unsigned>(inst->getID());
+      json child = {
+        {"name",     instanceName(inst)},
+        {"child_id", static_cast<unsigned>(inst->getID())},
+        {"model",    indexOf(model)}
+      };
       withSources(child, instanceHasSources(inst));
       children.push_back(std::move(child));
     }
@@ -1050,6 +1057,7 @@ std::string LocalSNLProvider::buildInstancesResponse(
   return json{
     {"response", primitives ? "primitives_response" : "instances_response"},
     {"gui_id",   guiId},
+    {"models",   models},
     {"children", children}
   }.dump();
 }

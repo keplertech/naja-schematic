@@ -25,15 +25,18 @@
 
     {"name": "an instance flags its instantiation",
      "request": {"request": "load_instances", "design_ref": "$design:top", "gui_id": 1},
-     "expect": [{"response": "instances_response", "gui_id": 1, "children": [
-       {"name": "u_alu", "child_id": 0, "has_sources": true}]}]},
+     "expect": [{"response": "instances_response", "gui_id": 1,
+       "models": [{"model_name": "alu", "has_sources": "$absent"}],
+       "children": [{"name": "u_alu", "child_id": 0, "model": 0, "has_sources": true}]}]},
 
     {"name": "gates flag their netlist declaration, the anonymous one included",
      "request": {"request": "load_primitives", "design_ref": "$design:alu", "gui_id": 2},
-     "expect": [{"response": "primitives_response", "gui_id": 2, "children": [
-       {"name": "g0", "child_id": 0, "has_sources": true},
-       {"name": "", "child_id": 1, "has_sources": true},
-       {"name": "g2", "child_id": 2, "has_sources": true}]}]},
+     "expect": [{"response": "primitives_response", "gui_id": 2,
+       "models": [{"primitive_type": "and"}],
+       "children": [
+       {"name": "g0", "child_id": 0, "model": 0, "has_sources": true},
+       {"name": "", "child_id": 1, "model": 0, "has_sources": true},
+       {"name": "g2", "child_id": 2, "model": 0, "has_sources": true}]}]},
 
     {"name": "terms flag their declaration",
      "request": {"request": "load_terms", "design_ref": "$design:alu", "gui_id": 3},

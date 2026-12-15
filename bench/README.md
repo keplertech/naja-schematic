@@ -26,7 +26,8 @@ gate-level netlist has (a module of a hundred thousand cells and as many
 nets), with the host's replies handed to the viewer's own message handling
 and the panels drawn by `HeadlessView::frame()`:
 
-- `BM_ReceiveTreeLevel/N`: a `primitives_response` of N cells received --
+- `BM_ReceiveTreeLevel/N`: a `primitives_response` of N cells of 8 models
+  (its `models` table) received --
   parsed and its rows made -- as when a large module is opened in the tree;
 - `BM_DrawTreeLevel/N`: a frame of the tree with that level open;
 - `BM_DrawSelectionPanel/N`: a frame of the selection panel listing an

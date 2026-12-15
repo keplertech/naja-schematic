@@ -55,7 +55,8 @@ Both backends implement it: `python/naja_schematic/protocol.py` and
 
 ### `has_sources` flags
 
-Instance entries (`instances_response`, `primitives_response`, `root`,
+Instance entries (`instances_response` and `primitives_response`
+children -- per instance, never in their `models` table -- `root`,
 equipotential occurrences,
 `instance_resolved`'s `instance`), term entries (`terms_response`) and net
 entries (`nets_response`) carry `"has_sources": true` when there is

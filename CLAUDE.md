@@ -609,7 +609,7 @@ older viewers need nothing new: naja's own, else the inferred one with a
 sparse `"direction_status": "inferred"`, else Inout (right side) with
 `"unknown"` (`wireDirection()`/`wire_direction()`; a bus term: its bits'
 when they agree). A trace's partial net drops readers by that effective
-direction too. Instance entries (tree children, equipotential occurrences,
+direction too. Instance entries (a tree level's `models`, equipotential occurrences,
 `instance_resolved`'s `instance`) carry a sparse `"blackbox"`: `"unknown"`
 for an auto black box, `"user"` for a module the design declares with no
 contents (`withBlackbox()`/`with_blackbox()`, through naja's
@@ -639,6 +639,18 @@ Requests/responses are JSON with a `"request"`/`"response"` type field (e.g.
 `buildRootResponse()`/`buildInstancesResponse()`/etc.) and
 `python/naja_schematic/protocol.py` (WASM/browser/notebook) must independently implement this same
 protocol — when changing one side, check the other.
+
+A tree level (`instances_response`/`primitives_response`) sends the fields
+that depend only on a child's model once per model, in a `"models"` table
+in order of first use (`model_name`, `primitive_type`, `design_ref`,
+`has_terms`, `has_primitives`, `has_instances`, `has_nets`, `blackbox`),
+and per child only `name`, `child_id`, `has_sources` and `"model"`, its
+index in the table: a gate-level module has a hundred thousand instances
+of a few dozen cells, and repeating those fields made most of the reply
+(and of the viewer's parse, `BM_ReceiveTreeLevel`). `instance_entries()`
+in `protocol.py`, `buildInstancesResponse()`; the viewer merges them back
+in `from_json(InstancesResponseJson)` (`Types.cpp`), dropping a child
+whose index names no entry. The root's entry keeps its fields inline.
 
 `root_response` also carries `"server"`, what answers the viewer:
 `{"name", "version", "naja", "naja_git"}` -- `server_info()` in
@@ -927,7 +939,7 @@ hit-testing are unchanged. Right-clicking a frame offers Show Properties and
 last trace (not just the last net) with a "Hierarchy" column giving each
 occurrence's enclosing modules.
 
-Instance entries (`instances_response`/`primitives_response` children,
+Instance entries (the `models` of `instances_response`/`primitives_response`,
 equipotential occurrences, `instance_resolved`'s `instance`) carry a
 `primitive_type` (`"and"`, `"nand"`, `"or"`, `"nor"`, `"xor"`, `"xnor"`,
 `"inv"`, `"buf"`, `"dff"`, `"scan_dff"`, `"assign"`, `"tie0"`, `"tie1"`, `"mux"`,

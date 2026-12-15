@@ -73,10 +73,8 @@ async def handle_connection(websocket):
                 response = {
                     "response": "instances_response" if request.get("request") == "load_instances" else "primitives_response",
                     "gui_id": gui_id,
-                    "children": [
+                    "models": [
                         {
-                            "name": "U1",
-                            "child_id": 101,
                             "model_name": "child_model_1",
                             "design_ref": design_ref,
                             "has_terms": True,
@@ -85,8 +83,6 @@ async def handle_connection(websocket):
                             "has_nets": False
                         },
                         {
-                            "name": "U2",
-                            "child_id": 102,
                             "model_name": "child_model_2",
                             "design_ref": design_ref,
                             "has_terms": True,
@@ -94,6 +90,10 @@ async def handle_connection(websocket):
                             "has_instances": True,
                             "has_nets": True
                         }
+                    ],
+                    "children": [
+                        {"name": "U1", "child_id": 101, "model": 0},
+                        {"name": "U2", "child_id": 102, "model": 1}
                     ]
                 }
                 print(f"📤 Sent: {json.dumps(response)}")
