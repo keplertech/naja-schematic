@@ -303,7 +303,7 @@ on any mismatch. It's loaded through a slang file list of ours naming
 its files at their place in the viewer's file system (Ibex:
 `demo/designs/ibex/ibex.f`, `/demo/ibex/...`; `demo.js` fetches every
 file its `files` lists) or with its sources named in `demo.js` itself
-(Microwatt's VHDL, top `core`). `assemble_site.py` writes the site's
+(Microwatt's VHDL debug unit, top `core_debug`). `assemble_site.py` writes the site's
 `designs/NOTICE.txt` from `REUSE.toml` and `designs.toml` (and copies
 the license texts it names from `LICENSES/`, or fetches those
 `designs.toml` pins, which nothing kept here uses): never hand-write

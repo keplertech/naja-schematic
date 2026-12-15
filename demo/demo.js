@@ -85,31 +85,19 @@ var NAJA_DEMO_DESIGNS = {
     hint: 'Right-click a box and choose Show Sources to read its RTL.'
   },
   microwatt: {
-    title: 'Microwatt',
+    title: 'Microwatt debug unit',
     kind: 'rtl',
     source: {url: 'https://github.com/antonblanchard/microwatt/tree/0a93a0562b752b9b7fad30fad94106a0478bd6ef',
              label: 'antonblanchard/microwatt @ 0a93a05', what: 'Source'},
-    summary: 'A 64-bit POWER core, as VHDL RTL: naja elaborates it in your ' +
-             'browser, about 100,000 cells (allow 15 seconds or more).',
+    summary: 'The debug unit of a 64-bit POWER core, elaborated from VHDL in your browser.',
     dir: 'designs/microwatt/',
-    // Its VHDL, every file the core entity needs (in any order).
-    vhdl: [
-      'decode_types.vhdl', 'utils.vhdl', 'common.vhdl', 'wishbone_types.vhdl',
-      'fetch1.vhdl', 'plrufn.vhdl', 'cache_ram.vhdl', 'insn_helpers.vhdl',
-      'predecode.vhdl', 'icache.vhdl', 'decode1.vhdl', 'helpers.vhdl',
-      'control.vhdl', 'decode2.vhdl', 'register_file.vhdl', 'cr_file.vhdl',
-      'crhelpers.vhdl', 'ppc_fx_insns.vhdl', 'rotator.vhdl', 'logical.vhdl',
-      'countbits.vhdl', 'multiply.vhdl', 'multiply-32s.vhdl', 'divider.vhdl',
-      'bitsort.vhdl', 'nonrandom.vhdl', 'pmu.vhdl', 'execute1.vhdl',
-      'loadstore1.vhdl', 'mmu.vhdl', 'dcache.vhdl', 'writeback.vhdl',
-      'core_debug.vhdl', 'fpu.vhdl', 'core.vhdl'],
-    // The core entity, with its generics' defaults: no FPGA wrapper.
-    top: 'core',
+    // The full core hits a VHDL arithmetic self-read error in naja 0.8.11.
+    vhdl: ['decode_types.vhdl', 'utils.vhdl', 'common.vhdl',
+           'wishbone_types.vhdl', 'core_debug.vhdl'],
+    top: 'core_debug',
     trace: [{terminal: 'dmi_ack'}],
-    shown: 'how the debug interface acknowledges a request: its ' +
-           'acknowledge output (dmi_ack) traced back through the address ' +
-           'decode of the debug module to the acknowledges of the ' +
-           'register file, the execute and the load/store units',
+    shown: 'how the debug unit drives dmi_ack from the request and its address, ' +
+           'or from the register-file, execute, and load/store acknowledgements',
     hint: 'Right-click a box and choose Show Sources to read its VHDL.'
   }
 };

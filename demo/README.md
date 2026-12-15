@@ -70,7 +70,7 @@ python3 -m http.server -d ../naja-schematic-build/site 8080
 
 ## The designs
 
-Three open-source cores: two RISC-V, one POWER.
+Two RISC-V cores and the debug unit of a POWER core.
 
 **tinyRocket** (`tinyrocket.v.gz`, top `RocketTile`, ~20,300 cells;
 BSD-3-Clause (Berkeley) and Apache-2.0 (SiFive)): a gate-level netlist,
@@ -89,14 +89,12 @@ contributors, ETH Zurich and University of Bologna, Microsoft), the two
 stream cells SHL-0.51 (ETH Zurich and University of Bologna). naja
 elaborates it in the page (slang), in about three seconds.
 
-**Microwatt** (`microwatt/`, top `core`, ~100,000 cells): VHDL RTL from
+**Microwatt debug unit** (`microwatt/`, top `core_debug`): VHDL RTL from
 [antonblanchard/microwatt](https://github.com/antonblanchard/microwatt) at
-`0a93a05`, unchanged: the files the `core` entity needs, with the
-project's `LICENSE` (CC-BY-4.0, IBM). The core is loaded with its
-generics' defaults (FPU and branch target cache on, not the simulation
-build), with no SoC or FPGA wrapper around it. naja elaborates it in the
-page, in about fifteen seconds; its registers are word-level flip-flops,
-as wide as the VHDL signal or record they hold.
+`0a93a05`, unchanged and served with the project's `LICENSE` (CC-BY-4.0,
+IBM). The opening trace follows the debug interface's `dmi_ack` output.
+This demo uses the debug unit while naja 0.8.11 rejects arithmetic in
+combinational self-read paths in the full core.
 
 To update a fetched design, change its commit in `designs.toml` and each
 file's SHA-256 (and the list, if the design needs other files: then

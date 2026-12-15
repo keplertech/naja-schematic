@@ -30,7 +30,7 @@ from playwright.sync_api import sync_playwright
 EXPECTED_TOPS = {
     "tinyrocket": "RocketTile",
     "ibex": "ibex_top",
-    "microwatt": "core",
+    "microwatt": "core_debug",
 }
 LOAD_TIMEOUT_S = 240
 # How the viewer logs a design loaded, whatever its kind.
