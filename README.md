@@ -259,17 +259,25 @@ the module the gates are in.
 
 `--export out.svg` needs at least one of:
 
-- `--trace '<pin>'` (repeatable): the fan-in cone of a pin.
-- `--equipotential '<pin>'` (repeatable): one net.
+- `--trace '<pin>'` draws a pin's fan-in cone. Repeat it to draw several cones.
+- `--net '<pin>'` (also `--equipotential`) draws the connected nets. Repeat it
+  to add more targets.
 - `--focus '["u1", "u2"]'`: one instance drawn alone, with all its pins.
   `--focus '[]'` draws the top design as a sheet: its contents, or only its
   ports past 250 instances.
 
-A pin is `{"path": ["u1"], "terminal": "A", "bit": 0}`: `path` is the
-instance that holds it (leave it out for a top-level port), `bit` is only
-for buses. A pin with no name, as on the gates naja builds for operators
-(`and_2`, `or_2`, ...), is given by its term id instead: `"term_id": 0`
-in place of `"terminal"`.
+Use `TERM` for a top-level port or `INST:TERM` for an instance pin
+(`u1/u2:A` for a nested instance). The bare form selects a scalar or the
+whole bus. Append `[BIT]` for one bit or `[FIRST:LAST]` for an inclusive
+range, visited in the bus's declared direction. In JSON, use
+`{"path":["u1"],"terminal":"A","bits":[3,1]}` for a range, `"bit":0` for one
+bit, or omit both selectors for the entire pin. `id_path` and `term_id`
+also work, and `#ID` names an unnamed terminal in text.
+
+A bus or range draws in one color, including where several selected bits
+share a word-level wire. Use `--trace-per-bit` to see each bit's cone in
+its own color. Invalid targets fail the export and report the declared
+bounds for out-of-range selections.
 
 `--png out.png` writes the same drawing as a PNG instead (or as well),
 `--scale 3` pixels per SVG pixel (default 1): text, strokes and shapes

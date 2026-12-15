@@ -6,12 +6,14 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -258,6 +260,8 @@ static PrimitiveType getPrimitiveType(const SNLDesign* model) {
     if (!shift.right) return PrimitiveType::Shl;
     return shift.arithmetic ? PrimitiveType::Ashr : PrimitiveType::Shr;
   }
+  if (NLDB0::isCompare(model))
+    return NLDB0::isEquality(model) ? PrimitiveType::Eq : PrimitiveType::Lt;
   if (NLDB0::isDivMod(model)) return PrimitiveType::DivMod;
   if (SNLDesignModeling::isMux(model)) return PrimitiveType::Mux;
   if (NLDB0::isWordBitwiseGate(model)) {
@@ -1388,7 +1392,7 @@ static SNLOccurrence resolveStartOccurrence(SNLDesign* topDesign,
 
   unsigned termId = req.value("term_id", 0u);
   std::optional<int> bit = bitOverride;
-  if (!bit && req.contains("bit")) bit = req["bit"].get<int>();
+  if (!bit && req.contains("bit") && !req["bit"].is_null()) bit = req["bit"].get<int>();
 
   auto resolveBitTerm = [&](SNLDesign* design) -> SNLBitTerm* {
     auto* term = design->getTerm(static_cast<NLID::DesignObjectID>(termId));
@@ -1416,6 +1420,7 @@ static SNLOccurrence resolveStartOccurrence(SNLDesign* topDesign,
 bool LocalSNLProvider::hasDesign() const { return db_ && db_->getTopDesign(); }
 
 std::string LocalSNLProvider::termLabel(const json& spec) {
+  if (spec.is_string()) return spec.get<std::string>();
   std::string out;
   const json& path = spec.contains("id_path") ? spec["id_path"] : spec.value("path", json::array());
   for (const auto& seg : path)
@@ -1427,12 +1432,71 @@ std::string LocalSNLProvider::termLabel(const json& spec) {
   else
     out += terminal;
   if (spec.contains("bit")) out += "[" + spec["bit"].dump() + "]";
+  const auto bits = spec.value("bits", json());
+  if (bits.is_array() && bits.size() == 2)
+    out += "[" + bits[0].dump() + ":" + bits[1].dump() + "]";
   return out;
 }
 
 std::optional<json> LocalSNLProvider::termRequest(const json& spec, std::string& error) const {
   auto* topDesign = db_ ? db_->getTopDesign() : nullptr;
   if (!topDesign) { error = "no design loaded"; return std::nullopt; }
+  if (!spec.is_object() && !spec.is_string()) { error = "expected a pin address"; return std::nullopt; }
+  if (spec.is_string()) {
+    // Match separators against the design so escaped names can contain them.
+    const std::string text = spec.get<std::string>();
+    std::vector<json> matches;
+    std::string bestError;
+    auto tryTerm = [&](const json& ids, const std::string& name, const json& selector) {
+      auto attempt = [&](json candidate) {
+        candidate["id_path"] = ids;
+        candidate.update(selector);
+        std::string reason;
+        if (auto match = termRequest(candidate, reason)) {
+          if (std::find(matches.begin(), matches.end(), *match) == matches.end())
+            matches.push_back(std::move(*match));
+        } else if (bestError.empty() || !reason.starts_with("no ")) {
+          bestError = std::move(reason);
+        }
+      };
+      attempt({{"terminal", name}});
+      unsigned id;
+      if (name.starts_with('#')) {
+        const auto end = name.data() + name.size();
+        const auto parsed = std::from_chars(name.data() + 1, end, id);
+        if (parsed.ec == std::errc{} && parsed.ptr == end) attempt({{"term_id", id}});
+      }
+    };
+    auto matchTerm = [&](const json& ids, size_t offset) {
+      const auto terminal = text.substr(offset);
+      tryTerm(ids, terminal, json::object());
+      static const std::regex indexed(R"((.+)\[(-?[0-9]+)(?::(-?[0-9]+))?\])");
+      if (std::smatch m; std::regex_match(terminal, m, indexed)) {
+        const auto first = json::parse(m[2].str(), nullptr, false);
+        if (m[3].matched)
+          tryTerm(ids, m[1].str(), {{"bits", {first, json::parse(m[3].str(), nullptr, false)}}});
+        else
+          tryTerm(ids, m[1].str(), {{"bit", first}});
+      }
+    };
+    auto walk = [&](auto&& self, SNLDesign* design, size_t offset, const json& ids) -> void {
+      for (size_t end = text.find_first_of("/:", offset); end != std::string::npos;
+           end = text.find_first_of("/:", end + 1)) {
+        if (auto* inst = design->getInstance(NLName(text.substr(offset, end - offset)))) {
+          auto path = ids;
+          path.push_back(inst->getID());
+          if (text[end] == '/') self(self, inst->getModel(), end + 1, path);
+          else matchTerm(path, end + 1);
+        }
+      }
+    };
+    matchTerm(json::array(), 0);
+    if (text.starts_with(':')) matchTerm(json::array(), 1);
+    walk(walk, topDesign, 0, json::array());
+    if (matches.size() == 1) return std::move(matches.front());
+    error = matches.empty() ? std::move(bestError) : "ambiguous pin; give its JSON address";
+    return std::nullopt;
+  }
   // The term by "term_id" (an unnamed one has no other name) or "terminal".
   std::string terminal = spec.value("terminal", "");
   const bool byId = spec.contains("term_id");
@@ -1457,16 +1521,43 @@ std::optional<json> LocalSNLProvider::termRequest(const json& spec, std::string&
   req["path"] = json::array();
   for (auto* inst : resolved.chain) req["path"].push_back(inst->getID());
   req["term_id"] = term->getID();
-  if (spec.contains("bit")) {
-    auto* bus = dynamic_cast<SNLBusTerm*>(term);
-    if (!bus || !spec["bit"].is_number_integer() ||
-        !bus->getBit(static_cast<NLID::Bit>(spec["bit"].get<int>()))) {
-      error = "no bit " + spec["bit"].dump() + " on '" + terminal + "'";
+  const auto bit = spec.value("bit", json());
+  const auto bits = spec.value("bits", json());
+  if (!bits.is_null() && (!bit.is_null() || !bits.is_array() || bits.size() != 2)) {
+    error = "use either bit (an integer) or bits (two range endpoints)";
+    return std::nullopt;
+  }
+  if (auto* bus = dynamic_cast<SNLBusTerm*>(term)) {
+    const auto msb = bus->getMSB(), lsb = bus->getLSB();
+    const auto lo = std::min(msb, lsb), hi = std::max(msb, lsb);
+    auto inBounds = [lo, hi](const json& value) {
+      if (!value.is_number_integer()) return false;
+      if (value.is_number_unsigned()) return hi >= 0 &&
+          value.get<uint64_t>() <= uint64_t(hi) && (lo < 0 || value.get<uint64_t>() >= uint64_t(lo));
+      return value.get<int64_t>() >= lo && value.get<int64_t>() <= hi;
+    };
+    const json first = !bit.is_null() ? bit : bits.is_null() ? json(msb) : bits[0];
+    const json last = bits.is_null() ? (!bit.is_null() ? bit : json(lsb)) : bits[1];
+    if (!inBounds(first) || !inBounds(last)) {
+      error = "bit selection is outside " + terminal + "[" +
+              std::to_string(msb) + ":" + std::to_string(lsb) + "]";
       return std::nullopt;
     }
-    req["bit"] = spec["bit"];
-  } else if (dynamic_cast<SNLBusTerm*>(term)) {
-    error = "'" + terminal + "' is a bus: give a \"bit\"";
+    const int firstBit = first.get<int>(), lastBit = last.get<int>();
+    const auto [low, high] = std::minmax(firstBit, lastBit);
+    if (low == high) {
+      req["bit"] = low;
+    } else {
+      auto& indices = req["bits"] = json::array();
+      const int step = msb > lsb ? -1 : 1;
+      const int stop = msb > lsb ? low : high;
+      for (int i = msb > lsb ? high : low;; i += step) {
+        indices.push_back(i);
+        if (i == stop) break;
+      }
+    }
+  } else if (!bit.is_null() || !bits.is_null()) {
+    error = terminal + " is not a bus";
     return std::nullopt;
   }
   return req;
@@ -1517,6 +1608,7 @@ std::string LocalSNLProvider::buildTraceDriverResponse(const json& req) const {
               {"equipotentials", std::move(equis)},
               {"truncated", truncated}};
     if (req.contains("trace_id")) r["trace_id"] = req["trace_id"];
+    if (!req.value("fan_in", true)) r["fan_in"] = false;
     r["start"] = {{"path", req.value("path", json::array())},
                   {"term_id", req.value("term_id", json())},
                   {"bit", req.value("bit", json())}};
@@ -1530,9 +1622,15 @@ std::string LocalSNLProvider::buildTraceDriverResponse(const json& req) const {
   try {
     // One start per requested bus bit, or the single term/bit otherwise.
     std::vector<SNLOccurrence> starts;
-    if (req.contains("bits") && req["bits"].is_array()) {
-      for (auto& b : req["bits"])
-        starts.push_back(resolveStartOccurrence(topDesign, req, b.get<int>()));
+    std::map<SNLOccurrence, int> seedBits;
+    const bool grouped = req.contains("bits") && req["bits"].is_array();
+    if (grouped) {
+      for (const auto& b : req["bits"]) {
+        auto start = resolveStartOccurrence(topDesign, req, b.get<int>());
+        if (!start.isValid()) continue;
+        seedBits.emplace(start, b.get<int>());
+        starts.push_back(std::move(start));
+      }
     } else {
       starts.push_back(resolveStartOccurrence(topDesign, req, std::nullopt));
     }
@@ -1559,7 +1657,8 @@ std::string LocalSNLProvider::buildTraceDriverResponse(const json& req) const {
       if (start.isValid()) enqueue(start);
 
     bool truncated = false;
-    for (size_t i = 0; i < cone.size(); ++i) {
+    const bool fanIn = req.value("fan_in", true);
+    for (size_t i = 0; fanIn && i < cone.size(); ++i) {
       // Copy: enqueue() below may reallocate `cone`.
       const auto instTermOccs = cone[i].equi.getInstTermOccurrencesSet();
       for (const auto& occ : instTermOccs) {
@@ -1588,7 +1687,15 @@ std::string LocalSNLProvider::buildTraceDriverResponse(const json& req) const {
                     std::to_string(kMaxTraceNets) + " nets");
 
     json equis = json::array();
-    for (const auto& net : cone) equis.push_back(equipotentialJson(net.equi, &net.sinks));
+    for (const auto& net : cone) {
+      auto entry = equipotentialJson(net.equi, fanIn ? &net.sinks : nullptr);
+      if (grouped) {
+        auto& bits = entry["start_bits"] = json::array();
+        for (const auto& sink : net.sinks)
+          if (auto bit = seedBits.find(sink); bit != seedBits.end()) bits.push_back(bit->second);
+      }
+      equis.push_back(std::move(entry));
+    }
     return reply(std::move(equis), truncated);
   } catch (const std::exception& e) {
     Console::Error("buildTraceDriverResponse: " + std::string(e.what()));

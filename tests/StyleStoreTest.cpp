@@ -248,3 +248,13 @@ TEST_F(StyledSchematic, AStyleColorBeatsATraceAndLosesToADiagnosis) {
   const ImU32 diag = DiagnosisStore::netColor(u(0), "Y");
   EXPECT_EQ(routeAt(0, "Y")->color, diag != 0 ? diag : IM_COL32(0xff, 0x88, 0, 255));
 }
+
+TEST_F(StyleStoreTest, BusRangeStylesOnlySelectedBits) {
+  set(json::array({
+      {{"kind", "term"}, {"id_path", {1}}, {"terminal", "D"}, {"bits", {2, 1}}, {"width", 3}},
+  }));
+  EXPECT_EQ(StyleStore::termStyle(u(1), "D", 4, 0).width, 0.0f);
+  EXPECT_EQ(StyleStore::termStyle(u(1), "D", 4, 1).width, 3.0f);
+  EXPECT_EQ(StyleStore::termStyle(u(1), "D", 4, 2).width, 3.0f);
+  EXPECT_EQ(StyleStore::termStyle(u(1), "D", 4, 3).width, 0.0f);
+}

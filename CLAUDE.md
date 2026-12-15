@@ -140,16 +140,17 @@ one of these:
   first. `[]` (the top) draws the top sheet (`load_top_view`, as the GUI
   does on load), its ports only past `kMaxTopViewInstances`, with a
   warning.
-- `--trace <json>` (repeatable): a fan-in cone (`trace_driver`).
-- `--equipotential <json>` (repeatable): one net (`load_equipotential`),
-  colored as a one-net trace like the tree's "Show Equipotential".
+- `--trace PIN` (repeatable) draws a fan-in cone (`trace_driver`).
+  `--trace-per-bit` splits a bus cone into one color per selected bit.
+- `--net PIN` (also `--equipotential`, repeatable) draws the selected nets
+  in one color.
 
-A `--trace`/`--equipotential` argument names a terminal,
-`{"id_path"|"path": <containing instance>, "terminal": "A", "bit": 0}`
-(or `"term_id": 2` for the terminal: an unnamed one has no other name),
-where no path or `[]` means a top-level port. It's resolved to term ids by
-`LocalSNLProvider::termRequest()` (native only, no protocol change). The
-exit code is non-zero, and nothing is written, if the design didn't load,
+A pin target is `TERM` or `INST:TERM`, optionally with `[BIT]` or an
+inclusive range `[FIRST:LAST]`. JSON targets have `path` or `id_path`,
+`terminal` or `term_id`, and optional `bit` or `bits: [first, last]`.
+Omitting the selector selects the scalar or whole bus. Ranges follow the
+declared direction. `LocalSNLProvider::termRequest()` resolves the address
+and expands ranges to bit indices. The exit code is non-zero, and nothing is written, if the design didn't load,
 anything didn't resolve, or there's nothing to draw. `--diagnosis` is
 accepted, but tints nothing while `kDiagnosisUIHidden` is set. `--png
 <out.png>` (with or instead of `--export`) writes the same drawing as PNG,
@@ -691,8 +692,9 @@ only hides the implicit tie-offs, not anything a designer wrote by hand.
 `trace_driver`/`trace_driver_response` is "Show Equipotential" extended to the
 whole combinational fan-in cone: same `path`/`term_id`/optional `bit` request
 shape as `load_equipotential` (plus an optional `bits` list to trace several
-bits of one bus term in a single request), but the reply is *one* message
-holding every net in the cone rather than one net:
+bits of one bus term in a single request). The reply holds every net in
+the cone. For grouped net displays, `fan_in: false` keeps the start nets
+and includes all of their receivers:
 
 ```json
 { "response": "trace_driver_response",
@@ -712,8 +714,10 @@ requested one and de-duplicated, capped at `kMaxTraceNets` (`MAX_TRACE_NETS` in
 `protocol.py`, 500) with `truncated: true` when hit. The reply also echoes
 the pin traced from, `"start": {"path", "term_id", "bit"}`, as
 `equipotential_response` does: a trace lists leaf pins only, so a box's
-pin is on its first net nowhere, and the viewer adds it there
-(`EquipotentialView::addStartPin()`) so the cone reaches the box. `AppLogic.cpp` adds
+pin can be absent, and the viewer adds it to its net
+(`EquipotentialView::addStartPin()`) so the cone reaches the box. A multi-bit
+response carries `start_bits` on each net, identifying the start pins on
+that net. `AppMessages.cpp` adds
 each to `GUIData` in order; the layered placement breaks ordering ties by
 first appearance, so the cone keeps a stable shape as it grows. Reachable from the tree
 (right-click a term/bus-bit row -> "Trace to Driver (replace view)", which
@@ -1270,15 +1274,16 @@ The pin is named by ids only (`id_path` + `term_id` + `bit`, what
 `load_equipotential` takes; `path` is for display): the host resolves the
 target -- a najaeda `Term`/`Net`/`Equipotential`, a naja `SNLOccurrence`,
 `SNLInstTerm` (child of the top), top-level term or `SNLEquipotential`, or
-an `(instance, terminal[, bit])` tuple; always one bit -- with
-`session.net_pin()`, and validates the color (`trace_color()`: `#rrggbb`
+an `(instance, terminal[, selector])` tuple, or the renderer's text/dict
+pin forms -- with `session.net_pin()`, and validates the color (`trace_color()`: `#rrggbb`
 or `(r, g, b)`, not near-black/near-white, like `TraceStore::setColor()`),
 raising `ValueError` rather than pushing something that can't resolve. A
 `Net` is drawn from a port of its design, else a cell (not assign) pin on
 it; an equipotential from its first top-level port, else its first leaf
 pin. The viewer (`ShowNetStore`, `AppLogic.cpp`) registers the trace and
-sends a tagged `load_equipotential`; the reply is an ordinary
-`equipotential_response`. The session keeps the pushes and re-sends them
+sends a tagged `load_equipotential` for one net. A `bits` array lists the
+chosen indices and uses one tagged `trace_driver` request, with
+`fan_in: false` for a display of the start nets alone. The session keeps the pushes and re-sends them
 after every `root_response`, after the focus: `show_instance()` and
 `add=False` reset the kept list (both clear the view; `add=False` drops
 the focus too), `design_changed()` empties it. Because of that re-send,
@@ -1323,8 +1328,9 @@ top-level input/inout port, else an output leaf pin: the pin a trace's partial n
 also lists), whatever pin or `target` named it: an instance or pin as
 `show_instance()`/`show_net()` take, or -- what a JSON style file can
 say -- `render`'s `--instance`/`--net` text (`"u1/u2"`, `"u1:A[3]"`,
-`"y"`, matched against the design), a pin as a `[instance, terminal(,
-bit)]` list or a `{"path"|"id_path", "terminal", "bit"}` object
+`"y"`, `"u1:A[3:1]"`, matched against the design), a pin as a
+`[instance, terminal(, selector)]` list or an address object with
+`bit` or `bits`
 (`session.style_target()`). `target` is the Python host's: the native
 `StyleStore::parse()` refuses it. An `instance` item fills
 the box (also gate symbols, port flags; module frames keep their

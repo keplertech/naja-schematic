@@ -59,7 +59,9 @@ bool pinMatches(const StyleItem& item, const std::string& terminal,
   } else if (item.terminal.empty() || item.terminal != baseName(terminal)) {
     return false;
   }
-  return !item.bit || (bit && *item.bit == *bit);
+  if (item.bit) return bit && *item.bit == *bit;
+  if (item.bitRange) return bit && *bit >= item.bitRange->first && *bit <= item.bitRange->second;
+  return true;
 }
 
 StyleAttrs mergedAt(StyleKind kind, const InstancePath& path, const std::string& terminal,
@@ -160,6 +162,16 @@ std::vector<StyleItem> StyleStore::parse(const nlohmann::json& j, std::vector<st
       item.terminal = baseName(raw.value("terminal", std::string()));
       if (raw.contains("term_id") && isId(raw["term_id"])) item.termId = raw["term_id"].get<unsigned>();
       if (raw.contains("bit") && raw["bit"].is_number_integer()) item.bit = raw["bit"].get<int>();
+      if (raw.contains("bits") && !raw["bits"].is_null()) {
+        const auto& range = raw["bits"];
+        if (item.bit || !range.is_array() || range.size() != 2 ||
+            !range[0].is_number_integer() || !range[1].is_number_integer()) {
+          fail(i, "\"bits\" takes two integer endpoints and cannot be combined with \"bit\"");
+          continue;
+        }
+        const int first = range[0].get<int>(), last = range[1].get<int>();
+        item.bitRange = {std::min(first, last), std::max(first, last)};
+      }
       if (item.terminal.empty() && !item.termId) { fail(i, "no terminal or term_id"); continue; }
     }
 

@@ -135,7 +135,8 @@ static void showPageStart(LocalSNLProvider& provider, const nlohmann::json& desi
         Console::Error(std::string("Module.najaDesign.") + key + " " + label + ": " + error);
         continue;
       }
-      (*req)["request"] = request;
+      (*req)["request"] = req->contains("bits") ? "trace_driver" : request;
+      if (!trace && req->contains("bits")) (*req)["fan_in"] = false;
       (*req)["trace_id"] = TraceStore::begin(label + (trace ? "" : " (net)"));
       provider.send(req->dump());
     }

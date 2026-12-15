@@ -238,16 +238,15 @@ def test_show_net_takes_naja_objects(top, view):
 
 
 @pytest.mark.parametrize("target, error, match", [
-    (([], "d"), ValueError, "is a bus"),               # a whole bus
-    (([], "d", 5), ValueError, "no bit 5"),
+    (([], "d", 5), ValueError, r"outside d\[1:0\]"),
     (([], "clk", 0), ValueError, "not a bus"),
     (([], "nope"), ValueError, "no terminal 'nope'"),
     ((["u_sub", "nope"], "a"), ValueError, "no instance"),
     (lambda: netlist.get_top().get_net("d"), ValueError, "is a bus"),
-    ("u_sub", TypeError, "expected"),                  # an instance, not a pin
+    ("u_sub", ValueError, "no pin"),
     (42, TypeError, "expected"),
 ])
-def test_show_net_rejects_what_is_not_one_pin(top, view, target, error, match):
+def test_show_net_rejects_invalid_targets(top, view, target, error, match):
     v, sent = view
     with pytest.raises(error, match=match):
         v.show_net(target() if callable(target) else target)
@@ -312,3 +311,13 @@ def test_captured_values_are_available_through_widget_methods(top, view):
     message = json.loads(sent[-1]["json"])
     assert message["response"] == "signal_values_response"
     assert message["time"] == "10" and message["items"][0]["changed"]
+
+
+def test_show_net_groups_bus_bits(top, view):
+    widget, sent = view
+    widget.show_net("d")
+    [push] = (json.loads(m["json"]) for m in sent)
+    assert push["bits"] == [1, 0] and "bit" not in push
+    widget.show_net({"terminal": "d", "bits": [0, 1]}, trace=True, add=False)
+    trace = json.loads(sent[-1]["json"])
+    assert trace["bits"] == [1, 0] and trace["trace"] is True

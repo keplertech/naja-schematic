@@ -83,6 +83,8 @@ enum class PrimitiveType {
   Shl,     // shift left
   Shr,     // logical shift right
   Ashr,    // arithmetic shift right
+  Eq,
+  Lt,
   DivMod,  // quotient and remainder
   // Viewer-side only, never on the wire: a net's structural constant
   // driver (an equipotential's "constant_sources"), drawn as a source tag
@@ -112,6 +114,8 @@ inline const char* toString(PrimitiveType t) {
     case PrimitiveType::Shl:    return "shl";
     case PrimitiveType::Shr:    return "shr";
     case PrimitiveType::Ashr:   return "ashr";
+    case PrimitiveType::Eq:     return "eq";
+    case PrimitiveType::Lt:     return "lt";
     case PrimitiveType::DivMod: return "divmod";
     case PrimitiveType::Constant: return "constant";
     default:                    return "unknown";
@@ -139,6 +143,8 @@ inline PrimitiveType primitiveTypeFromString(const std::string& s) {
   if (s == "shl")    return PrimitiveType::Shl;
   if (s == "shr")    return PrimitiveType::Shr;
   if (s == "ashr")   return PrimitiveType::Ashr;
+  if (s == "eq")     return PrimitiveType::Eq;
+  if (s == "lt")     return PrimitiveType::Lt;
   if (s == "divmod") return PrimitiveType::DivMod;
   return PrimitiveType::Unknown;
 }

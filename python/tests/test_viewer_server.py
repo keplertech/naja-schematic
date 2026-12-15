@@ -263,8 +263,13 @@ def test_show_net_reaches_every_viewer_and_follows_each_root(server):
                                 "add": True, "generation": 0}
         a.send(LOAD_ROOT)
         assert [recv(a)["response"] for _ in range(2)] == ["root_response", "show_net"]
-    with pytest.raises(ValueError):
-        server.show_net(([], "d"))  # a whole bus
+        server.show_net(([], "d"), trace=True)
+        for ws in (a, b):
+            push = recv(ws)
+            assert push["response"] == "show_net" and push["bits"] == [1, 0]
+            assert push["trace"] is True and "bit" not in push
+    with pytest.raises(ValueError, match=r"outside d\[1:0\]"):
+        server.show_net(([], "d", 3))
 
 
 def _answer_svg_exports(ws, svg="<svg/>"):

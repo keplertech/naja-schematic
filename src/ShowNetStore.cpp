@@ -1,6 +1,8 @@
 #include "ShowNetStore.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "Console.h"
@@ -14,6 +16,7 @@ struct HostNet {
   json        idPath;   // the pin: instance ids, term id, bit (null if none)
   unsigned    termId = 0;
   json        bit;
+  json        bits;
   std::string label;
   std::optional<ImU32> color;
   bool        trace = false;  // its fan-in cone (trace_driver), not just its net
@@ -69,8 +72,17 @@ std::optional<json> ShowNetStore::request(const json& push,
   const bool pathOk = idPath.is_array() &&
                       std::all_of(idPath.begin(), idPath.end(), isIndex);
   const json bit = push.contains("bit") && !push["bit"].is_null() ? push["bit"] : json();
+  const json bits = push.value("bits", json());
+  const auto isBit = [](const json& v) {
+    if (v.is_number_unsigned()) return v.get<uint64_t>() <= uint64_t(std::numeric_limits<int>::max());
+    if (!v.is_number_integer()) return false;
+    const auto value = v.get<int64_t>();
+    return value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max();
+  };
+  const bool bitsOk = bits.is_null() || (bit.is_null() && bits.is_array() && !bits.empty() &&
+                                       std::all_of(bits.begin(), bits.end(), isBit));
   if (!pathOk || !push.contains("term_id") || !isIndex(push["term_id"]) ||
-      !(bit.is_null() || isIndex(bit))) {
+      !bitsOk || !(bit.is_null() || isBit(bit))) {
     Console::Error("Ignoring a malformed show_net: " + push.dump());
     return std::nullopt;
   }
@@ -78,6 +90,7 @@ std::optional<json> ShowNetStore::request(const json& push,
   net.idPath = idPath;
   net.termId = push["term_id"].get<unsigned>();
   net.bit    = bit;
+  net.bits   = bits;
   net.label  = push.value("label", std::string("Net"));
   net.trace  = push.value("trace", false);
   if (push.contains("color") && push["color"].is_string()) {
@@ -94,13 +107,17 @@ std::optional<json> ShowNetStore::request(const json& push,
   prune();
   const bool shown = std::any_of(g_nets.begin(), g_nets.end(), [&](const HostNet& n) {
     return n.idPath == net.idPath && n.termId == net.termId && n.bit == net.bit &&
-           n.trace == net.trace;
+           n.bits == net.bits && n.trace == net.trace;
   });
   if (shown) return std::nullopt;
 
   beginTrace(net);
   json req;
-  req["request"]  = net.trace ? "trace_driver" : "load_equipotential";
+  req["request"]  = net.trace || !net.bits.is_null() ? "trace_driver" : "load_equipotential";
+  if (!net.bits.is_null()) {
+    req["bits"] = net.bits;
+    if (!net.trace) req["fan_in"] = false;
+  }
   req["path"]     = net.idPath;
   req["term_id"]  = net.termId;
   if (!net.bit.is_null()) req["bit"] = net.bit;

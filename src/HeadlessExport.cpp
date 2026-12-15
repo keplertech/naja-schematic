@@ -39,6 +39,8 @@ std::optional<json> parseFocusArg(const std::string& arg, std::string& error) {
 }
 
 std::optional<json> parseTermArg(const std::string& arg, std::string& error) {
+  const auto start = arg.find_first_not_of(" \t\n\r");
+  if (start != std::string::npos && arg[start] != '{' && arg[start] != '[') return json(arg);
   json j = json::parse(arg, nullptr, /*allow_exceptions=*/false);
   // A pin by "terminal" (its name) or "term_id" (an unnamed one's only name).
   if (j.is_object() && ((j.contains("terminal") && j["terminal"].is_string()) ||
@@ -107,11 +109,24 @@ int runHeadlessExport(LocalSNLProvider* provider, const HeadlessExportOptions& o
       status = 1;
       return;
     }
-    (*req)["request"] = request;
-    // Each is drawn in its own color, like the tree's Trace to Driver and
-    // Show Equipotential (a one-net trace).
-    (*req)["trace_id"] = TraceStore::begin(LocalSNLProvider::termLabel(spec) + (trace ? "" : " (net)"));
-    provider->send(req->dump());
+    const auto label = LocalSNLProvider::termLabel(spec);
+    if (trace && options.tracePerBit && req->contains("bits")) {
+      const auto bits = (*req)["bits"];
+      req->erase("bits");
+      (*req)["request"] = request;
+      const auto range = label.rfind('[');
+      const auto base = label.ends_with(']') ? label.substr(0, range) : label;
+      for (const auto& bit : bits) {
+        (*req)["bit"] = bit;
+        (*req)["trace_id"] = TraceStore::begin(base + "[" + bit.dump() + "]");
+        provider->send(req->dump());
+      }
+    } else {
+      (*req)["request"] = req->contains("bits") ? "trace_driver" : request;
+      if (!trace && req->contains("bits")) (*req)["fan_in"] = false;
+      (*req)["trace_id"] = TraceStore::begin(label + (trace ? "" : " (net)"));
+      provider->send(req->dump());
+    }
   };
   for (const auto& spec : options.equipotentials) sendTerm(spec, "load_equipotential", false);
   for (const auto& spec : options.traces)         sendTerm(spec, "trace_driver", true);

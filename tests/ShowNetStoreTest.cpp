@@ -142,7 +142,8 @@ TEST_F(ShowNetStoreTest, OtherRepliesPassThrough) {
 
 TEST_F(ShowNetStoreTest, MalformedPushIsIgnored) {
   for (json bad : {push({{"id_path", "u_sub/u_and"}}), push({{"id_path", {0, -1}}}),
-                   push({{"term_id", "O"}}), push({{"bit", "0"}}), push({{"bit", -1}})}) {
+                   push({{"term_id", "O"}}), push({{"bit", "0"}}), push({{"bit", 2147483648LL}}),
+                   push({{"bits", {0, "1"}}})}) {
     EXPECT_FALSE(ShowNetStore::request(bad, clearView)) << bad.dump();
   }
   json noTerm = push();
@@ -180,4 +181,23 @@ TEST_F(ShowNetStoreTest, TraceAsksForTheFanInCone) {
   EXPECT_EQ(TraceStore::find(id)->label, "u_sub/u_and/O");
   EXPECT_FALSE(ShowNetStore::request(push({{"trace", true}}), clearView));  // already shown
   EXPECT_EQ(ShowNetStore::takeReply(id), id);
+}
+
+
+TEST_F(ShowNetStoreTest, BusBitsShareOneTrace) {
+  json p = push();
+  p.erase("bit");
+  p["bits"] = {2, 1, 0, -1};
+  const auto net = ShowNetStore::request(p, clearView);
+  ASSERT_TRUE(net);
+  EXPECT_EQ((*net)["request"], "trace_driver");
+  EXPECT_EQ((*net)["fan_in"], false);
+  EXPECT_EQ((*net)["bits"], p["bits"]);
+  EXPECT_EQ(TraceStore::traces().size(), 1u);
+  EXPECT_FALSE(ShowNetStore::request(p, clearView));
+  p["trace"] = true;
+  const auto trace = ShowNetStore::request(p, clearView);
+  ASSERT_TRUE(trace);
+  EXPECT_FALSE(trace->contains("fan_in"));
+  EXPECT_EQ(TraceStore::traces().size(), 2u);
 }

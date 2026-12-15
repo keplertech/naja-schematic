@@ -155,12 +155,25 @@ def _pin_of(term, bit, what):
         bus = term.getBus()
         return bus.getID(), term.getBit(), f"{_term_display_name(bus)}[{term.getBit()}]"
     if isinstance(term, naja.SNLBusTerm):
-        if bit is None:
-            raise ValueError(f"{what} is a bus ({_term_display_name(term)}"
-                             f"[{term.getMSB()}:{term.getLSB()}]): give one bit")
-        if not is_id(bit) or term.getBusTermBit(bit) is None:
-            raise ValueError(f"{what} has no bit {bit!r}")
-        return term.getID(), bit, f"{_term_display_name(term)}[{bit}]"
+        msb, lsb = term.getMSB(), term.getLSB()
+        name = _term_display_name(term)
+        endpoints = (msb, lsb) if bit is None else bit
+        if isinstance(endpoints, (tuple, list)):
+            if len(endpoints) != 2 or any(type(i) is not int for i in endpoints):
+                raise ValueError(f"{what}: a bit range needs two integer endpoints")
+            first, last = sorted(endpoints, reverse=msb > lsb)
+        elif type(endpoints) is int:
+            first = last = endpoints
+        else:
+            raise ValueError(f"{what}: expected an integer bit, got {bit!r}")
+        lo, hi = sorted((msb, lsb))
+        if not (lo <= first <= hi and lo <= last <= hi):
+            raise ValueError(f"{what}: bit selection {bit!r} is outside {name}[{msb}:{lsb}]")
+        if first == last:
+            return term.getID(), first, f"{name}[{first}]"
+        step = 1 if msb < lsb else -1
+        label = name if bit is None else f"{name}[{first}:{last}]"
+        return term.getID(), tuple(range(first, last + step, step)), label
     if bit is not None:
         raise ValueError(f"{what} is not a bus: it has no bit {bit!r}")
     return term.getID(), None, _term_display_name(term)
@@ -184,7 +197,7 @@ def net_pin(target):
     `label`, a default trace label. Raises ValueError (TypeError for an
     unsupported kind) with the reason when it doesn't resolve.
 
-    `target` is one bit, never a whole bus:
+    A bus terminal without a selector names the whole bus:
     - a najaeda netlist.Term (one bit), netlist.Net (one bit: the net is
       drawn from a port of its design, else from its first instance pin),
       or netlist.Equipotential;
@@ -194,8 +207,13 @@ def net_pin(target):
       leaf pin);
     - a tuple (instance, terminal) or (instance, terminal, bit): `instance`
       as show_instance() takes it ([] = a top-level port), `terminal` a
-      name or a term id.
+      name or a term id, and the selector an integer or (first, last);
+    - text or a JSON-style dict in the forms used by render --net.
+    Multi-bit pins carry an explicit list in `bits` and None in `bit`.
     """
+    if isinstance(target, (str, dict)):
+        from .render import parse_pin_arg
+        target = parse_pin_arg(target)
     label = None
     if isinstance(target, tuple) and len(target) in (2, 3):
         instance, terminal = target[0], target[1]
@@ -278,7 +296,11 @@ def net_pin(target):
     term_id, bit, pin = _pin_of(term, bit, "the terminal")
     if label is None:
         label = _display_prefix(ids, names) + pin + " (net)"
-    return {"id_path": ids, "path": names, "term_id": term_id, "bit": bit, "label": label}
+    pin = {"id_path": ids, "path": names, "term_id": term_id,
+           "bit": None if isinstance(bit, tuple) else bit, "label": label}
+    if isinstance(bit, tuple):
+        pin["bits"] = list(bit)
+    return pin
 
 
 def _style_pin_terms(item, what):
@@ -297,12 +319,11 @@ def _style_pin_terms(item, what):
     if term is None:
         raise ValueError(f"{what}: no terminal {item.get('term_id', item.get('terminal'))!r} "
                          f"on {design.getName()}")
-    if isinstance(term, naja.SNLBusTerm):
-        lo, hi = sorted((term.getMSB(), term.getLSB()))
-        bits = [item["bit"]] if "bit" in item else list(range(lo, hi + 1))
-    else:
-        bits = [None]
-    return [(ids, term, bit) for bit in bits]
+    selector = item.get("bits", item.get("bit"))
+    _, selection, _ = _pin_of(term, selector, what)
+    bits = selection if isinstance(selection, tuple) else (selection,)
+    return [(ids, term, bit) for bit in (sorted(bits) if selector is None else bits)]
+
 
 
 def _net_driver_pin(ids, term, bit, what):
@@ -334,7 +355,8 @@ def _net_driver_pin(ids, term, bit, what):
 
 def style_target(kind, target):
     """A style item's "target" turned into its address keys ("path",
-    "id_path", and for a pin "term_id", "bit"). `kind` "instance" takes an
+    "id_path", and for a pin "term_id" with optional "bit" or "bits").
+    `kind` "instance" takes an
     instance as show_instance() does, or text as `naja-schematic render
     --instance` ("u1/u2", or JSON text). "net"/"term" take a pin as
     show_net() does, or text as --net ("u1/u2:A", "en_reg:O", "d[1]" for a
@@ -350,15 +372,16 @@ def style_target(kind, target):
             return {"path": ids_to_names(ids), "id_path": ids}
         names, ids = instance_paths(target)
         return {"path": names, "id_path": ids}
-    if isinstance(target, str):
-        target = render.parse_pin_arg(target)
-    elif isinstance(target, dict):
-        target = render.parse_pin_arg(json.dumps(target))
-    elif isinstance(target, list) and len(target) in (2, 3) and isinstance(target[1], (str, int)):
+    if isinstance(target, list) and len(target) in (2, 3) and isinstance(target[1], (str, int)):
         target = tuple(target)
     pin = net_pin(target)
     address = {"path": pin["path"], "id_path": pin["id_path"], "term_id": pin["term_id"]}
-    if pin["bit"] is not None:
+    if "bits" in pin:
+        term = _model_at(pin["id_path"]).getTermByID(pin["term_id"])
+        first, last = pin["bits"][0], pin["bits"][-1]
+        if (first, last) != (term.getMSB(), term.getLSB()):
+            address["bits"] = [first, last]
+    elif pin["bit"] is not None:
         address["bit"] = pin["bit"]
     return address
 
@@ -370,13 +393,13 @@ def style_response(items):
 
     - an item may name its object by "target" instead of "path"/"id_path"
       (and, for a pin, "terminal"/"term_id"/"bit"): an instance as
-      show_instance() takes it, or a pin as show_net() does (one bit);
+      show_instance() takes it, or a pin as show_net() does;
       or, as in a style JSON file, the text forms of `naja-schematic
       render`'s --instance ("u1/u2") and --net ("u1/u2:A[3]", "en_reg:O",
       "y" for a top-level port), matched against the design, or a pin as
       a list [instance, terminal] / [instance, terminal, bit] (the JSON
       spelling of show_net()'s tuple; [] = a top-level port) or an object
-      {"id_path"|"path", "terminal", "bit"} (see style_target());
+      {"id_path"|"path", "terminal", "bit" or "bits"} (see style_target());
     - a "net" item is sent once per bit (a bus pin without "bit": every
       bit), each on its net's driver -- a top-level port, else an output
       leaf pin -- the pin the viewer draws whatever part of the net it
@@ -392,12 +415,16 @@ def style_response(items):
         kind = item.get("kind", "instance")
         if "target" in item:
             target = item.pop("target")
-            for key in ("path", "id_path", "terminal", "term_id", "bit"):
+            for key in ("path", "id_path", "terminal", "term_id", "bit", "bits"):
                 item.pop(key, None)
             try:
                 item.update(style_target(kind, target))
             except (TypeError, ValueError) as e:
                 raise type(e)(f"{what}: target {target!r}: {e}") from None
+        selector = item.pop("bits", None)
+        if selector is not None and (not isinstance(selector, (tuple, list)) or
+                                     kind == "instance" or item.get("bit") is not None):
+            raise ValueError(f"{what}: use bits with two endpoints for a pin range, without bit")
         item = protocol.style_response([item])["items"][0]  # checked, normalized
         if kind == "instance":
             if "id_path" in item:
@@ -408,9 +435,13 @@ def style_response(items):
                 raise ValueError(f"{what}: no instance {item.get('path')!r} in the loaded design")
             resolved.append(item)
             continue
-        pins = _style_pin_terms(item, what)
+        pins = _style_pin_terms({**item, "bits": selector} if selector is not None else item,
+                                what)
         if kind == "term":
-            resolved.append(item)
+            if selector is None:
+                resolved.append(item)
+            else:
+                resolved.extend({**item, "bit": bit} for _, _, bit in pins)
             continue
         attrs = {k: v for k, v in item.items()
                  if k not in ("path", "id_path", "terminal", "term_id", "bit")}
@@ -817,11 +848,11 @@ class ViewerSession:
         self._send(self._stamp(message, generation))
 
     def show_net(self, target, *, label=None, color=None, add=True, trace=False):
-        """Draw the net on a pin as a colored one-net trace, as the tree's
+        """Draw the nets on a scalar or bus pin as one colored trace, as the tree's
         Show Equipotential does: its own color and a row in the Traces tab.
         Now, and after every reload (until show_instance(), show_net(...,
         add=False) or design_changed()). See net_pin() for what `target`
-        can be: one bit, resolved here, so a bad target raises ValueError
+        can be: a scalar, a bit, or a bus/range, resolved here, so a bad target raises ValueError
         rather than reaching the viewer. `label` names the trace (default:
         the pin, e.g. "u1/A[0] (net)"); `color` ("#rrggbb" or (r, g, b),
         see trace_color()) replaces its palette color. With add=False the
@@ -832,7 +863,7 @@ class ViewerSession:
         if label is None:
             label = pin["label"].removesuffix(" (net)") if trace else pin["label"]
         message = protocol.show_net(
-            pin["id_path"], pin["term_id"], pin["bit"], path=pin["path"],
+            pin["id_path"], pin["term_id"], pin["bit"], bits=pin.get("bits"), path=pin["path"],
             label=str(label), color=None if color is None else trace_color(color), add=add,
             trace=trace)
         with self._state_lock:

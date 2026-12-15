@@ -329,17 +329,12 @@ class ViewerServer:
         self._session.show_instance(target)
 
     def show_net(self, target, *, label=None, color=None, add=True, trace=False):
-        """Draw the net on one pin as a colored one-net trace in every
-        viewer, and in any that (re)loads later -- like the tree's Show
-        Equipotential: its own color and a Traces tab row. `target`: a
-        najaeda Term, Net or Equipotential, a naja SNLOccurrence,
-        SNLInstTerm, top-level term or SNLEquipotential, or a tuple
-        (instance, terminal[, bit]), always one bit (see
-        session.net_pin()); it's resolved here, and a bad one raises
-        ValueError. `label` names the trace, `color` ("#rrggbb" or (r, g,
-        b)) replaces its palette color, and add=False clears the schematic
-        first. trace=True draws the pin's fan-in cone instead (Trace to
-        Driver)."""
+        """Draw one colored trace in every viewer and replay it on reload.
+
+        Pass a scalar, a bus or an inclusive range, such as "u1:D[3:1]".
+        See session.net_pin() for all target forms. trace=True draws the
+        fan-in cone and add=False clears the view before drawing.
+        """
         self._session.show_net(target, label=label, color=color, add=add, trace=trace)
 
     def export_svg(self, path=None, callback=None, timeout=30.0):

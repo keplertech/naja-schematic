@@ -21,14 +21,14 @@ struct HeadlessExportOptions {
   // list of ids ([3, 7], an id_path) or of names (["u1", "u2"], a path), or
   // an object with "id_path"/"path". [] is the top design.
   std::optional<nlohmann::json> focus;
-  // Nets added on top, each a terminal: {"id_path"|"path": containing
-  // instance ([] = top-level port), "terminal": base name, "bit": bus bit}.
+  // Pin addresses in the forms accepted by LocalSNLProvider::termRequest().
+  bool tracePerBit = false;
   std::vector<nlohmann::json> traces;          // trace_driver: fan-in cone
   std::vector<nlohmann::json> equipotentials;  // load_equipotential: one net
 };
 
-// Parses a --focus/--trace/--equipotential argument (JSON). nullopt, with
-// `error` set, when it isn't valid JSON of the expected shape.
+// Parse JSON for --focus and text or JSON for --trace/--net/--equipotential.
+// Returns nullopt and sets error for malformed arguments.
 std::optional<nlohmann::json> parseFocusArg(const std::string& arg, std::string& error);
 std::optional<nlohmann::json> parseTermArg(const std::string& arg, std::string& error);
 

@@ -89,9 +89,9 @@ class LocalSNLProvider : public INetlistProvider {
 
     // A terminal named for a human or a script -- {"id_path"|"path": the
     // containing instance (root excluded, [] = a top-level port),
-    // "terminal": its base name, "bit": optional bus bit} -- turned into the
-    // {"path": ids, "term_id", "bit"} a load_equipotential/trace_driver
-    // request carries. nullopt (and `error` set) if it doesn't resolve.
+    // "terminal": its base name, optional "bit" or "bits": [first, last]},
+    // or text TERM / INST:TERM with an optional index/range. Returns the
+    // wire address with any range expanded into its individual indices.
     std::optional<nlohmann::json> termRequest(const nlohmann::json& spec, std::string& error) const;
     // Such a terminal as "u1/u2.A[3]", for a trace's label and messages.
     static std::string termLabel(const nlohmann::json& spec);

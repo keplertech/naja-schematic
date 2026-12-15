@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -54,6 +55,7 @@ struct StyleItem {
   std::string                          terminal;  // base name, no "[bit]"
   std::optional<unsigned>              termId;    // wins over `terminal`
   std::optional<int>                   bit;       // absent: every bit
+  std::optional<std::pair<int, int>>   bitRange;  // inclusive low/high
   StyleAttrs                           attrs;
 };
 

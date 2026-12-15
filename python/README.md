@@ -62,8 +62,10 @@ Diagnosis colors win over styles, and styles over trace colors.
 The same items, in a JSON file, are what `--style FILE` reads (on
 `naja-schematic` and `naja-schematic render`). JSON has no tuples: a pin
 there is text, a list `[instance, terminal]` / `[instance, terminal,
-bit]` (`[]` = a top-level port), or `{"path": [...], "terminal": ...,
-"bit": ...}`:
+bit]` (`[]` = a top-level port), with `[first, last]` in place of
+`bit` for a range. A pin object uses `bit` for an index or `bits` for
+a range, for example `{"path":["u1"],"terminal":"D","bits":[3,1]}`.
+Omit the selector to style every bit of a bus:
 
 ```json
 {"items": [
@@ -211,15 +213,30 @@ a notebook they're `show(view_options=...)` / `view.view_options(...)`,
 and on a server `ViewerServer(view_options=...)`, the same flags on
 `naja-schematic`.
 
-`--instance`, `--net` and `--trace` are repeatable. A pin is `INST:TERM`,
-`INST:TERM[BIT]`, or `TERM` for a top-level port, where `TERM` may be
-`#ID`, the term's id (`u1:#0`), for an unnamed terminal. Word-level bitwise
-operators have named bus pins: `Y`, `A0`, `A1`, ... . An instance
-path `u1/u2` is matched against the design (an escaped name containing
-`/` still works), or given as JSON (`'[3,7]'` ids, `'["u1","u2"]'` names;
-a pin as `'{"id_path":[3,7],"terminal":"A","bit":0}'`, or with
-`"term_id": 0` for the terminal). It exits non-zero, writing
-nothing, if any target doesn't resolve.
+`--instance`, `--net` and `--trace` are repeatable. For `--net` and
+`--trace`, use one of these pin forms:
+
+| Target | Selection |
+| --- | --- |
+| `TERM` or `INST:TERM` | Scalar or whole bus |
+| `TERM[BIT]` or `INST:TERM[BIT]` | One bit |
+| `TERM[FIRST:LAST]` or `INST:TERM[FIRST:LAST]` | Inclusive range, visited in the declared bus direction |
+
+`TERM` can be a name or `#ID` for an unnamed terminal. Instance paths
+such as `u1/u2` are matched against the design, including escaped names
+containing slashes. JSON targets use `path` or `id_path` (omitted for
+a top-level port), `terminal` or `term_id`, and either `bit` for an index
+or `bits` for two endpoints. For example,
+`'{"path":["u1"],"terminal":"D","bits":[1,3]}'` selects bits 3 through 1
+on a bus declared `[7:0]`. An invalid target exits non-zero without
+writing a file. An out-of-range selection reports the declared bounds.
+
+A bus or range gives one color for the union of its nets or fan-in cones.
+`--trace-per-bit` assigns a separate color to each bit's cone. In Python,
+`show_net()` and the export functions' `nets=` and `traces=` accept the
+same text and dict forms, plus tuples such as `([], "be")` and
+`([], "be", (2, 1))`. The export functions accept
+`trace_per_bit=True` for separate bit colors.
 
 The renderer, `naja-schematic-render`, is a small native program shipped in
 the Linux (x86_64, aarch64), macOS and Windows (x64) wheels. Elsewhere,
