@@ -708,6 +708,18 @@ def net_fields(net):
     return {"net": net_display_name(net), "net_id": net.getID()}
 
 
+def inline_constant_fields(inst_term, direction):
+    # Look at the pin's immediate net, before following assigns or ports.
+    if inst_term is None or direction != 0:
+        return {}
+    net = inst_term.getNet()
+    if isinstance(net, naja.SNLScalarNet) and not net.getName():
+        net_type = net.getTypeAsString()
+        if net_type in ("Assign0", "Assign1", "AssignX", "AssignZ"):
+            return {"inline_constant": net_type[-1].lower()}
+    return {}
+
+
 def inst_term_json(parent_path, inst_term):
     # One instance pin of a net, as an equipotential "occurrences" entry:
     # `parent_path` holds the levels above the pin's instance ([name,
@@ -723,7 +735,7 @@ def inst_term_json(parent_path, inst_term):
     inst_model = instance.getModel()
     has_instances = (inst_model.hasNonPrimitiveInstances() or
                      has_visible_primitive_instances(inst_model))
-    return with_blackbox(with_sources(with_clock(with_direction({
+    entry = with_blackbox(with_sources(with_clock(with_direction({
         "path": path,
         # "child_id", like every other term entry and LocalSNLProvider:
         # the viewer sends it back to name this pin (pin clicks, traces,
@@ -745,6 +757,8 @@ def inst_term_json(parent_path, inst_term):
         # schematic names a wire tree by its driver's net.
         **net_fields(inst_term.getNet()),
     }, term), term, inst_term), has_sources(instance, inst_model)), inst_model)
+    entry.update(inline_constant_fields(inst_term, entry["direction"]))
+    return entry
 
 
 def bit_term_json(term):
@@ -892,6 +906,7 @@ def graph_json(equipotential, occurrence_index, term_index, constant_sources=Non
             }, term)
             if isinstance(term, naja.SNLBusTermBit):
                 pin["bit"] = term.getBit()
+            pin.update(inline_constant_fields(inst_term, pin["direction"]))
             entry["pin"] = pin
         out["edges"].append(entry)
     return out
@@ -1167,6 +1182,8 @@ def bit_terms_json(design, connectivity=False, instance=None):
     def mark(entry, bit_term):
         if connectivity and is_unconnected_pin(instance, bit_term):
             entry["unconnected"] = True
+        if connectivity and instance is not None:
+            entry.update(inline_constant_fields(instance.getInstTerm(bit_term), entry["direction"]))
         return entry
 
     terms = []
@@ -1281,7 +1298,7 @@ def _bit_key(bit_net):
     return (bit_net.getID(), None)
 
 
-def top_view_nets(top, parent_path=()):
+def top_view_nets(top, parent_path=(), outer=None):
     # `parent_path`: the levels down to `top` ([name, child_id, model_name]
     # each), empty for the top design itself -- prefixed to every
     # occurrence's path.
@@ -1336,7 +1353,10 @@ def top_view_nets(top, parent_path=()):
                     if not _is_assign_instance(comp.getInstance()):
                         occurrences.append(inst_term_json(parent_path, comp))
                 elif isinstance(comp, naja.SNLBitTerm):
-                    terms.append(bit_term_json(comp))
+                    term = bit_term_json(comp)
+                    if outer is not None:
+                        term.update(inline_constant_fields(outer.getInstTerm(comp), term["direction"]))
+                    terms.append(term)
         # Nothing to wire: under two pins, or a constant driving none.
         if len(terms) + len(occurrences) < (1 if sources else 2):
             continue
@@ -1420,7 +1440,7 @@ def _handle_load_instance_view(u, request):
         "model": design.getName(),
         "instance_count": count,
         "contents": contents,
-        "nets": top_view_nets(design, levels) if contents else [],
+        "nets": top_view_nets(design, levels, chain[-1]) if contents else [],
     })
     return [reply]
 

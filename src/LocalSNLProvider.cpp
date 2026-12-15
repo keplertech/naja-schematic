@@ -25,6 +25,7 @@
 #include "NLLibrary.h"
 // naja SNL
 #include "SNLDesign.h"
+#include "SNLScalarNet.h"
 #include "SNLInstance.h"
 #include "SNLInstTerm.h"
 #include "SNLTerm.h"
@@ -348,6 +349,14 @@ static const char* netConstant(const SNLBitNet* n) {
   return n ? typeConstant(n->getType()) : "";
 }
 
+// Test the net at the pin, before traversing assigns or hierarchy.
+static void setInlineConstant(json& pin, const SNLInstTerm* it) {
+  if (!it || pin.value("direction", 2) != 0) return;
+  auto* net = dynamic_cast<const SNLScalarNet*>(it->getNet());
+  if (net && net->isUnnamed() && net->isAssignConstant())
+    pin["inline_constant"] = netConstant(net);
+}
+
 // naja's summary of an equipotential: the value its constant nets drive,
 // "" when it has none or they disagree (protocol.py's
 // equipotential_constant()).
@@ -477,6 +486,7 @@ static json allBitTermsJson(const SNLDesign* design, bool connectivity = false,
   json terms = json::array();
   auto mark = [&](json& t, const SNLBitTerm* bt) {
     if (connectivity && isUnconnectedPin(inst, bt)) t["unconnected"] = true;
+    if (connectivity && inst) setInlineConstant(t, inst->getInstTerm(bt));
   };
   for (auto* term : design->getTerms()) {
     if (auto* bus = dynamic_cast<SNLBusTerm*>(term)) {
@@ -1184,6 +1194,7 @@ static json instTermOccurrenceJson(json pathArr, const SNLInstTerm* it) {
                                  designName(theInst->getModel())}));
   auto entry = bitTermJson(bt);
   setNet(entry, it->getNet());
+  setInlineConstant(entry, it);
   // The instance's own role: a parameterized primitive can take it from
   // the instance's parameters.
   setTermRole(entry, it);
@@ -1326,6 +1337,7 @@ static json graphJson(const SNLEquipotential& equi,
     if (port) {
       auto* it = edge.crossing.getInstTerm();
       json pin = bitTermJson(it->getBitTerm());
+      setInlineConstant(pin, it);
       json levels = pathLevelsJson(edge.crossing.getPath());
       auto* inst = it->getInstance();
       levels.push_back(json::array({instanceName(inst),
@@ -1801,7 +1813,8 @@ static bool isAssignInstance(const SNLInstance* inst) {
 
 // `pathArr`: the levels down to `top` ([name, child_id, model_name] each),
 // empty for the top design itself -- prefixed to every occurrence's path.
-static json topViewNets(const SNLDesign* top, const json& pathArr = json::array()) {
+static json topViewNets(const SNLDesign* top, const json& pathArr = json::array(),
+                        const SNLInstance* outer = nullptr) {
   std::vector<SNLBitNet*> bitNets;
   std::map<const SNLBitNet*, size_t> indexOf;
   auto add = [&](SNLBitNet* bn) {
@@ -1858,7 +1871,9 @@ static json topViewNets(const SNLDesign* top, const json& pathArr = json::array(
           if (!isAssignInstance(it->getInstance()))
             occs.push_back(instTermOccurrenceJson(pathArr, it));
         } else if (auto* bt = dynamic_cast<SNLBitTerm*>(comp)) {
-          terms.push_back(bitTermWithNetJson(bt));
+          auto term = bitTermWithNetJson(bt);
+          if (outer) setInlineConstant(term, outer->getInstTerm(bt));
+          terms.push_back(std::move(term));
         }
       }
     }
@@ -1935,7 +1950,7 @@ std::string LocalSNLProvider::buildInstanceViewResponse(const json& req) const {
   reply["model"]          = designName(model);
   reply["instance_count"] = count;
   reply["contents"]       = contents;
-  reply["nets"]           = contents ? topViewNets(model, levels) : json::array();
+  reply["nets"]           = contents ? topViewNets(model, levels, resolved.instance()) : json::array();
   return reply.dump();
 }
 

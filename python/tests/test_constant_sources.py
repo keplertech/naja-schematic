@@ -22,25 +22,39 @@ from protocol_cases import CASES_DIR, check_case, load_spec, load_verilog_design
 from test_render import needs_renderer
 
 SPEC = load_spec("constant_protocol_cases.json")
+INLINE_SPEC = load_spec("inline_constant_protocol_cases.json")
 SVG = "{http://www.w3.org/2000/svg}"
 
 
 @pytest.fixture(scope="module")
 def designs(top):
+    yield from _loaded_designs(SPEC)
+
+
+@pytest.fixture
+def inline_designs(top):
+    yield from _loaded_designs(INLINE_SPEC)
+
+
+def _loaded_designs(spec):
     # NLUniverse is process-global: load next to the session's design and
     # make it the top design for this module only.
     u = naja.NLUniverse.get()
     previous = u.getTopDesign()
-    loaded = load_verilog_design(SPEC["design"], CASES_DIR / SPEC["source_root"])
-    u.setTopDesign(loaded[SPEC["design"]["top"]])
+    loaded = load_verilog_design(spec["design"], CASES_DIR / spec["source_root"])
+    top_design = loaded[spec["design"]["top"]]
+    u.setTopDesign(top_design)
     yield loaded
     u.setTopDesign(previous)
-    loaded[SPEC["design"]["top"]].getDB().destroy()
+    top_design.getDB().destroy()
 
 
-def test_shared_protocol_cases(designs):
-    for case in SPEC["cases"]:
-        replies = handle_request(substitute(case["request"], designs))
+@pytest.mark.parametrize(("spec", "fixture"), [(SPEC, "designs"), (INLINE_SPEC, "inline_designs")],
+                         ids=["named", "inline"])
+def test_shared_protocol_cases(spec, fixture, request):
+    loaded = request.getfixturevalue(fixture)
+    for case in spec["cases"]:
+        replies = handle_request(substitute(case["request"], loaded))
         try:
             check_case(case, json.loads(json.dumps(replies)))
         except AssertionError as error:
@@ -216,3 +230,57 @@ def test_a_sampled_zero_draws_no_constant(designs):
     svg = export_svg(nets=[(["rd"], "A")], signal_trace=trace, trace_time=0)
     assert "d = 0" in svg  # the overlay still labels it
     assert _groups(svg, "constant") == []
+
+
+@needs_renderer
+def test_inline_literals_get_individual_symbols(inline_designs):
+    svg = export_svg(instances=[["one_sink_a"], ["one_sink_b"]])
+    for name in ("one_sink_a", "one_sink_b"):
+        [marker] = [g for g in _instance(svg, name).iter(SVG + "g") if g.get("class") == "inline-constant"]
+        assert marker.get("data-value") == "1"
+        tip_x, tip_y = max(_points(marker))
+        edge_x, edge_y = _pin_end(_instance(svg, name))
+        assert tip_x < edge_x and tip_y == edge_y
+        assert any(y1 == tip_y == y2 and {x1, x2} == {tip_x, edge_x}
+                   for x1, y1, x2, y2 in _lines(_instance(svg, name)))
+    assert _groups(svg, "net") == []
+    assert _groups(svg, "constant") == []
+
+
+@needs_renderer
+def test_mixed_constant_keeps_the_named_route_only(inline_designs):
+    svg = export_svg(nets=[(["zero_sink"], "A")])
+    [source] = _groups(svg, "constant")
+    [net] = _groups(svg, "net")
+    wire = _wire_points(net)
+    assert _tip(source) in wire
+    assert _pin_end(_instance(svg, "named_sink")) in wire
+    assert _pin_end(_instance(svg, "zero_sink")) not in wire
+    assert _groups(svg, "inline-constant")
+
+
+@needs_renderer
+def test_inline_bus_annotations_describe_the_bits(inline_designs):
+    svg = export_svg(instances=[["mixed_bus"], ["tied_bus"]])
+    markers = {g.get("data-bits"): "".join(g.itertext()).strip() for g in _groups(svg, "inline-constant")}
+    assert markers == {"3=x,2=z,1=0": "3 tied", "3=1,2=0,1=x,0=z": "10xz"}
+
+
+@needs_renderer
+def test_trace_can_end_at_an_inline_literal(inline_designs):
+    svg = export_svg(traces=[(["one_sink_a"], "A")])
+    [marker] = _groups(svg, "inline-constant")
+    assert marker.get("data-value") == "1"
+    assert _groups(svg, "net") == []
+    assert _groups(svg, "constant") == []
+
+
+@needs_renderer
+def test_inline_hierarchy_pin_drives_the_route_inside(inline_designs):
+    svg = export_svg(nets=[(["nested", "inside_sink"], "A")])
+    [frame] = [g for g in _groups(svg, "module") if g.get("data-path") == "nested"]
+    [marker] = [g for g in frame.iter(SVG + "g") if g.get("class") == "inline-constant"]
+    assert marker.get("data-value") == "1"
+    assert _groups(svg, "constant") == []
+    [net] = _groups(svg, "net")
+    assert _pin_end(_instance(svg, "nested/inside_sink")) in _wire_points(net)

@@ -1,0 +1,34 @@
+{
+ "source_root": "constants",
+ "design": {"verilog": "inline.v", "top": "inline_top"},
+ "cases": [
+  {"name": "a named assignment and direct pins share the same source",
+   "request": {"request": "load_equipotential", "path": [2], "term_id": 0},
+   "unordered": ["occurrences"],
+   "expect": [{"response": "equipotential_response", "found": true, "constant": "0",
+     "constant_sources": [{"value": "0", "path": []}],
+     "occurrences": [
+       {"path": [["named_sink", 1, "sink"]], "net": "mask", "inline_constant": "$absent"},
+       {"path": [["zero_sink", 2, "sink"]], "inline_constant": "0"},
+       {"path": [["mixed_bus", 5, "bus_sink"]], "bit": 1, "inline_constant": "0"},
+       {"path": [["tied_bus", 6, "bus_sink"]], "bit": 2, "inline_constant": "0"}]}]},
+  {"name": "the full interface distinguishes tied and signal bits",
+   "request": {"request": "resolve_instance", "path": ["mixed_bus"]},
+   "expect": [{"response": "instance_resolved", "found": true,
+     "instance": {"terms": [
+       {"bit": 0, "inline_constant": "$absent"},
+       {"bit": 1, "inline_constant": "0"},
+       {"bit": 2, "inline_constant": "z"},
+       {"bit": 3, "inline_constant": "x"}]}}]},
+  {"name": "a literal marks the outer input at a hierarchy crossing",
+   "request": {"request": "load_equipotential", "path": [7, 0], "term_id": 0},
+   "expect": [{"response": "equipotential_response", "found": true, "constant": "1",
+     "graph": {"edges": [{"kind": "port",
+       "pin": {"path": [["nested", 7, "block"]], "name": "A", "inline_constant": "1"}}]}}]},
+  {"name": "an opened view carries the literal outside its input",
+   "request": {"request": "load_instance_view", "id_path": [7]},
+   "expect": [{"response": "instance_view_response", "found": true, "contents": true,
+     "nets": [{"terms": [{"name": "A", "inline_constant": "1"}],
+       "occurrences": [{"name": "A", "inline_constant": "$absent"}]}]}]}
+ ]
+}

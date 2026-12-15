@@ -495,6 +495,17 @@ static std::string busLabel(const std::string& base, std::vector<int> bits) {
     return base + " (*" + std::to_string(bits.size()) + ")";
 }
 
+static void labelInlineConstants(Port& p, size_t displayedBits) {
+    if (p.inlineConstantBits.empty()) return;
+    std::sort(p.inlineConstantBits.rbegin(), p.inlineConstantBits.rend());
+    if (p.inlineConstantBits.size() == displayedBits && displayedBits <= 8) {
+        for (const auto& bit : p.inlineConstantBits)
+            p.inlineConstantLabel += bit.second;
+    } else {
+        p.inlineConstantLabel = std::to_string(p.inlineConstantBits.size()) + " tied";
+    }
+}
+
 static float portLy(int i, int n) {
     return n > 1 ? -0.4f + 0.8f * float(i) / float(n - 1) : 0.0f;
 }
@@ -735,6 +746,7 @@ bool EquipotentialView::addStartPin(const json& reply, Equipotential& eq) {
     occ.term.clock           = pin->clock;
     occ.term.role            = pin->role;
     occ.term.inverted        = pin->inverted;
+    occ.term.inlineConstant  = pin->inlineConstant;
     if (eq.graph) {
         // The pin is on the net in the box's parent design: that level's
         // node, if the graph has one; else the net is drawn whole.
@@ -856,6 +868,7 @@ std::vector<EquipotentialView::ExpandedPort> EquipotentialView::portsFromJson(co
         ep.role    = t.value("role", std::string());
         ep.inverted = t.value("inverted", false);
         ep.unconnected = t.value("unconnected", false);
+        ep.inlineConstant = readInlineConstant(t);
         ep.directionStatus = directionStatusFromString(t.value("direction_status", std::string()));
         int dirInt   = t.value("direction", 0);
         ep.direction = dirInt == 1 ? Direction::Output
@@ -1422,6 +1435,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::string           role;
         DirectionStatus       directionStatus = DirectionStatus::Declared;
         bool                  inverted = false;
+        char                  inlineConstant = 0;
         std::vector<unsigned> pathIds;
     };
     struct MInst {
@@ -1471,6 +1485,12 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         Equipotential* eq = equipotentials[ei];
         if (!eq || (eq->terms.empty() && eq->occurrences.empty())) continue;
         buildItems(eq, fanNets[ei].drivers, fanNets[ei].receivers);
+        if (std::all_of(fanNets[ei].receivers.begin(), fanNets[ei].receivers.end(),
+                        [](const Item& r) { return r.inlineConstant != 0; })) {
+            std::erase_if(fanNets[ei].drivers, [](const Item& d) {
+                return d.primitiveType == PrimitiveType::Constant;
+            });
+        }
         // Sinks in natural name order: the first max_sinks drawn, the rest
         // summarized, both in the order a reader expects (lut_111 < lut_1037).
         std::stable_sort(fanNets[ei].receivers.begin(), fanNets[ei].receivers.end(),
@@ -1549,6 +1569,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     ps.role        = item.role;
                     ps.directionStatus = item.directionStatus;
                     ps.inverted    = item.inverted;
+                    ps.inlineConstant = item.inlineConstant;
                     ps.pathIds     = item.pathIds;
                     mi.ports.push_back(std::move(ps));
                     // A constant source's pin is no host pin: nothing to
@@ -1565,7 +1586,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                             g_pendingPinNets.resolve(pinRequestKey(g_portEquiByPortId[pid]));
                     }
                 }
-                equiEnds[ei].push_back({ false, item.path, "", pid, -1, pass == 0 });
+                if (!item.inlineConstant || pass == 0)
+                    equiEnds[ei].push_back({ false, item.path, "", pid, -1, pass == 0 });
                 if (item.primitiveType == PrimitiveType::Constant) {
                     mi.constantValue = item.constantValue;
                     continue;
@@ -1661,13 +1683,14 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             p.lx        = p.isInput ? 0.5f : -0.5f;                 // its wire goes in
             p.ly        = 0.f;
             p.color     = DiagnosisStore::netColor(pin.owner, stripBusIndex(p.name));
+            p.inlineConstant = pin.term.inlineConstant;
             inst.w      = boundaryFlagWidth(p.name, /*hierPin=*/true);
             inst.h      = boundaryFlagHeight();
             inst.hierPin = true;
             // Open, framed or not: its net outside isn't in the view (a
             // click loads it).
-            p.open    = true;
-            p.pending = g_pendingPinNets.isPending(pinRequestKey(g_portEquiByPortId[p.id]), ImGui::GetTime());
+            p.open    = !p.inlineConstant;
+            p.pending = p.open && g_pendingPinNets.isPending(pinRequestKey(g_portEquiByPortId[p.id]), ImGui::GetTime());
             pathToInstId[key] = inst.id;
             if (g_showHierarchy) {
                 // A point on the edge: an input's wire goes in rightwards,
@@ -1753,18 +1776,23 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             // interface branch below so a bus collapses to one pin here too.
             // `open`: no loaded equipotential backs this pin, i.e. its net
             // isn't in the view yet -- clicking it will add it.
-            struct ResolvedPort { const EquipotentialView::ExpandedPort* ep; int pid; bool open; };
+            struct ResolvedPort { const EquipotentialView::ExpandedPort* ep; int pid; bool open; char literal; };
             std::vector<ResolvedPort> resolved;
             resolved.reserve(expIt->second.size());
             for (const auto& ep : expIt->second) {
                 int pid = nextPortId++;
-                bool open = true;
+                char literal = ep.inlineConstant;
+                bool open = !literal;
                 for (const auto& ps : mi.ports) {
-                    if (ps.name == ep.name && ps.direction == ep.direction)
-                        { pid = ps.portId; nextPortId--; open = false; break; }
+                    if (ps.name != ep.name || ps.direction != ep.direction) continue;
+                    pid = ps.portId;
+                    nextPortId--;
+                    open = false;
+                    literal = ps.inlineConstant;
+                    break;
                 }
                 g_portEquiByPortId[pid] = { mi.pathIds, ep.childId, ep.bit };
-                resolved.push_back({ &ep, pid, open });
+                resolved.push_back({ &ep, pid, open, literal });
             }
 
             struct Row { std::vector<const ResolvedPort*> members; bool merged = false;
@@ -1814,7 +1842,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                         p.open        = p.open || (m->open && !nc);
                         p.unconnected = p.unconnected && nc;
                         if (m->open && !nc) g_busOpenBitsByPortId[p.id].push_back(r);
+                        if (m->literal && m->ep->bit) p.inlineConstantBits.emplace_back(*m->ep->bit, m->literal);
                     }
+                    labelInlineConstants(p, row.members.size());
                 } else {
                     p.id   = row.members[0]->pid;
                     p.name = row.members[0]->ep->name;
@@ -1822,6 +1852,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     p.role  = row.members[0]->ep->role;
                     p.directionStatus = row.members[0]->ep->directionStatus;
                     p.inverted = row.members[0]->ep->inverted;
+                    p.inlineConstant = row.members[0]->literal;
                     p.color = DiagnosisStore::netColor(key, stripBusIndex(row.members[0]->ep->name));
                     if (row.isExpandedBusBit) {
                         g_expandedBusGroupByPortId[p.id] = row.groupKey;
@@ -1893,6 +1924,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     for (auto* m : row.members) logicalToRenderedPortId[m->portId] = p.id;
                     g_busGroupByPortId[p.id] = row.groupKey;
                     p.color = DiagnosisStore::netColor(key, row.busBase);
+                    for (auto* m : row.members)
+                        if (m->inlineConstant && m->termBit) p.inlineConstantBits.emplace_back(*m->termBit, m->inlineConstant);
+                    labelInlineConstants(p, row.members.size());
                 } else {
                     p.id   = row.members[0]->portId;
                     p.name = row.members[0]->name;
@@ -1900,6 +1934,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     p.role  = row.members[0]->role;
                     p.directionStatus = row.members[0]->directionStatus;
                     p.inverted = row.members[0]->inverted;
+                    p.inlineConstant = row.members[0]->inlineConstant;
                     p.color = DiagnosisStore::netColor(key, stripBusIndex(row.members[0]->name));
                     if (row.isExpandedBusBit) {
                         g_expandedBusGroupByPortId[p.id] = row.groupKey;
@@ -2275,6 +2310,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                         p.color     = DiagnosisStore::netColor(slot.pin.frame, stripBusIndex(slot.pin.name));
                         p.framePin  = true;
                         p.innerFace = face == 1;
+                        if (!p.innerFace) {
+                            p.inlineConstant = slot.pin.inlineConstant;
+                            if (p.inlineConstant)
+                                g_portEquiByPortId[p.id] = { pathIds(slot.pin.frame), slot.pin.termId, slot.pin.bit };
+                        }
                         shape.ports.push_back(std::move(p));
                     }
                 }
@@ -2774,6 +2814,20 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         g_schematic.nets = std::move(merged);
     }
 
+    // A literal on a frame pin drives the inside directly. If all branches
+    // were such pins, its original source has no wires left on this sheet.
+    if (std::any_of(g_schematic.instances.begin(), g_schematic.instances.end(),
+                    [](const InstanceShape& s) { return s.constantValue != 0; })) {
+        std::set<int> wired;
+        for (const auto& net : g_schematic.nets) {
+            wired.insert(net.srcInstance);
+            wired.insert(net.dstInstance);
+        }
+        std::erase_if(g_schematic.instances, [&](const InstanceShape& inst) {
+            return inst.constantValue && !wired.count(inst.id);
+        });
+    }
+
     // Route the top-level wires as one orthogonal tree per driving pin (see
     // SchematicLayout::routeNets), around the boxes. Wiring nested inside an
     // expanded instance keeps its simple per-wire drawing.
@@ -2784,6 +2838,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::vector<size_t>       regionShapes; // and their shapes
         for (const auto& inst : g_schematic.instances) {
             if (inst.parentShapeId >= 0) continue;
+            for (const Port& p : inst.ports)
+                if (auto marker = inlineConstantRect(inst, p)) keepOut.push_back(*marker);
             // Net labels: in the box's span (so the trunk goes after them);
             // an input port's sit in the stretch of wire before its channel.
             for (const auto& l : netLabelPlaces(inst, instanceNameWidth))
@@ -3134,13 +3190,18 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             else if (inst->constantValue)
                 ImGui::Text("Constant %s", port->name.c_str());
             else                           ImGui::Text("%s / %s", inst->name.c_str(), port->name.c_str());
+            if (port->inlineConstant)
+                ImGui::Text("Constant %s", constantLiteral(port->inlineConstant).c_str());
+            for (const auto& [bit, value] : port->inlineConstantBits)
+                ImGui::Text("[%d] = %s", bit, constantLiteral(value).c_str());
             switch (action) {
                 case PinAction::LoadBus:   ImGui::TextDisabled("Click: add the bus's nets to the view"); break;
                 case PinAction::LoadNet:   ImGui::TextDisabled("Click: add this net to the view"); break;
                 case PinAction::Loading:   ImGui::TextDisabled("Loading net..."); break;
                 case PinAction::None:
-                    ImGui::TextDisabled(port->unconnected ? "Not connected"
-                                        : port->isBus     ? "Nets shown" : "Net shown");
+                    if (!port->inlineConstant && port->inlineConstantBits.empty())
+                        ImGui::TextDisabled(port->unconnected ? "Not connected"
+                                            : port->isBus     ? "Nets shown" : "Net shown");
                     break;
             }
             switch (busToggle(port->id)) {

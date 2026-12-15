@@ -388,6 +388,14 @@ class ConstantProtocol : public ::testing::Test {
 
 CaseSuite* ConstantProtocol::suite_ = nullptr;
 
+class InlineConstantProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("inline_constant_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* InlineConstantProtocol::suite_ = nullptr;
+
 } // namespace
 
 TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
@@ -442,6 +450,10 @@ TEST_F(UnnamedTermProtocol, TermRequestTakesATermId) {
 // Constant drivers (structural 0/1/x/z nets, through assigns, bus bits and
 // a module port): constant_protocol_cases.json.
 TEST_F(ConstantProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+TEST_F(InlineConstantProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
 }
 
