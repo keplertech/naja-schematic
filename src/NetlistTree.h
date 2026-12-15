@@ -3,6 +3,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "imgui.h"
 
@@ -140,6 +142,9 @@ class NetlistTree {
     unsigned rowsDrawnForTesting() const { return rowsDrawn_; }
     // The gui ids of those rows, in drawing order.
     const std::vector<unsigned>& rowOrderForTesting() const { return rowOrder_; }
+    // How many rows the last render()/renderSelectionPanel() looked at one
+    // by one, drawn or not: the rest were stepped over in runs.
+    unsigned rowsVisitedForTesting() const { return rowsVisited_; }
   private:
     friend class NetlistTreeNode;
     INetlistProvider*       ws_                    {nullptr};
@@ -152,12 +157,20 @@ class NetlistTree {
     std::optional<RevealLeaf>   revealLeaf_;
     // The term/net row a leaf reveal ended on, drawn selected.
     std::optional<unsigned>     highlighted_;
-    // Nodes render() must open (once each) / scroll to, after a reveal.
-    // The tree and the selection panel draw the same row nodes, each in its
-    // own window, so each has its own.
+    // A view of the rows: the tree or the selection panel, which draw the
+    // same row nodes, each in its own window, so each has its own.
     struct RevealView {
+      // Nodes render() must open (once each) / scroll to, after a reveal.
       std::set<unsigned>      forceOpen;
       std::optional<unsigned> scrollTo;
+      // The rows found open when last drawn. A row opens or closes only
+      // while it's drawn (a click, a key, forceOpen), and an open row is
+      // always drawn, so this is ImGui's open state without asking it row
+      // by row.
+      std::unordered_set<unsigned> open;
+      // The row whose context menu is open: drawn wherever it is, so the
+      // menu stays.
+      std::optional<unsigned> menuRow;
     };
     RevealView              treeView_;
     RevealView              panelView_;
@@ -170,6 +183,9 @@ class NetlistTree {
     // The panel's rows as last filtered, and what they were filtered from:
     // filtered again only when that changes, not every frame (an instance
     // of a gate-level netlist has a hundred thousand nets).
+    // Where each row is in a list that isn't a node's children (gui id ->
+    // index), for renderRows().
+    using RowPositions = std::unordered_map<unsigned, size_t>;
     struct PanelRows {
       const NetlistTreeNode* terms {nullptr};
       const NetlistTreeNode* nets {nullptr};
@@ -179,6 +195,7 @@ class NetlistTree {
       const NetlistTreeNode* revealed {nullptr};
       bool valid {false};
       std::vector<NetlistTreeNode*> rows;
+      RowPositions positions;  // of `rows`
       size_t total {0};  // the signals listed before filtering
     };
     PanelRows               panelRows_;
@@ -189,12 +206,22 @@ class NetlistTree {
     mutable unsigned                    foundAtNextID_ {0};
     mutable NetlistTreeNode*            found_ {nullptr};
     // Draws `rows` (siblings) one under the other. A closed row outside the
-    // window's visible area is only its height, and its width when last
-    // drawn: a level with thousands of rows costs what its visible ones do. Not skipped: a row a reveal opens
-    // or scrolls to, or whose context menu is open.
-    static void renderRows(const std::vector<NetlistTreeNode*>& rows, RevealView& view);
+    // window's visible area is only its height, and `width` (the widest of
+    // them when last drawn), and runs of such rows are stepped over at once,
+    // as a list clipper does, without looking at each: a level with hundreds
+    // of thousands of rows costs what its visible ones and its exceptions
+    // do. The exceptions, drawn wherever they are: an open row (its contents
+    // follow it), a row a reveal opens or scrolls to, a row whose context
+    // menu is open. They're found by id: each row is at its levelIndex_ in
+    // `rows` (a node's children), or where `positions` says (a filtered
+    // list).
+    static void renderRows(const std::vector<NetlistTreeNode*>& rows, float width,
+                           RevealView& view, const RowPositions* positions = nullptr);
     // Rows render() and renderSelectionPanel() drew in full last time (tests).
     unsigned                rowsDrawn_ {0};
+    // Rows renderRows() looked at one by one last time, drawn or not (tests):
+    // the visible ones and the exceptions, never a whole level.
+    unsigned                rowsVisited_ {0};
     std::vector<unsigned>   rowOrder_;
     // Last SelectionStore revision render() reacted to.
     unsigned                seenSelectionRevision_ {0};
@@ -235,6 +262,8 @@ class NetlistTreeNode {
       bool hasSources = false,
       BlackBoxKind blackbox = BlackBoxKind::None);
     void createChildren();
+    // Appends `child` to children_, recording its index there.
+    void addChild(NetlistTreeNode* child);
     bool hasChildren() const { return children_ != nullptr; }
     virtual NetlistTreeInstanceNode* getInstanceNode() const;
     virtual DesignRef getDesignRef() const;
@@ -323,8 +352,12 @@ class NetlistTreeNode {
 
     void*       parent_               {nullptr};
     bool        hasRequestedChildren_ {false};
-    // The row's width when last drawn (0: never drawn), from its indent.
-    float       rowWidth_             {0.f};
+    // Where this node is in its parent's children_ (addChild()).
+    size_t      levelIndex_           {0};
+    // The widest of the children's rows when last drawn, each from its
+    // indent: what renderRows() keeps the content wide by when it steps
+    // over them.
+    float       childWidth_           {0.f};
 };
 
 class NetlistTreeInstanceNode : public NetlistTreeNode {

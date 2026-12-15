@@ -531,6 +531,7 @@ TEST_F(TreeReveal, OffScreenRowsAreSkippedAtTheirHeight) {
   EXPECT_NEAR(rows, std::round(rows), 1e-3f);
   EXPECT_GE(rows, kRows + 1.f);  // the top, its groups and every child
   EXPECT_LT(tree.rowsDrawnForTesting(), 60u);
+  EXPECT_LT(tree.rowsVisitedForTesting(), 60u);
   // At the bottom: the last row is where it would be with every row drawn.
   scrollTo = FLT_MAX;
   frame();
@@ -663,6 +664,317 @@ class SelectionPanel : public TreeReveal {
 };
 
 }  // namespace
+
+namespace {
+
+// A headless ImGui context drawing the tree (or its selection panel) in a
+// fixed 400x500 window, scrolled to `scrollY` (FLT_MAX: the bottom), and
+// what it measured: where the content starts and ends on screen (`end`,
+// the cursor after the last row) and how far it's scrolled.
+struct ScrolledWindow {
+  ScrolledWindow() {
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(800.f, 600.f);
+    io.DeltaTime   = 1.f / 60.f;
+    io.IniFilename = nullptr;
+    unsigned char* px; int w, h;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+  }
+  ~ScrolledWindow() { ImGui::DestroyContext(); }
+  // One frame drawing `draw` inside the window.
+  template <typename Draw> void frame(Draw&& draw) {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(400, 500));
+    ImGui::Begin("Rows", nullptr, ImGuiWindowFlags_NoMove);
+    if (scrollY) ImGui::SetScrollY(*scrollY == FLT_MAX ? ImGui::GetScrollMaxY() : *scrollY);
+    origin = ImGui::GetCursorScreenPos();
+    pitch  = ImGui::GetTextLineHeightWithSpacing();
+    draw();
+    end    = ImGui::GetCursorScreenPos().y;
+    scroll = ImGui::GetScrollY();
+    ImGui::End();
+    ImGui::Render();
+  }
+  // The content's height in rows, wherever it's scrolled.
+  float contentRows() const { return (end + scroll - (origin.y + scroll)) / pitch; }
+  // Where the content ends, in the window's content coordinates: the same
+  // at every scroll position when every row is where it would be drawn.
+  float contentEnd() const { return end + scroll; }
+  // A left or right click at `pos`, over three frames, then one more.
+  template <typename Draw> void click(ImVec2 pos, ImGuiMouseButton button, Draw&& draw) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(pos.x, pos.y);
+    frame(draw);
+    io.AddMouseButtonEvent(button, true);
+    frame(draw);
+    io.AddMouseButtonEvent(button, false);
+    frame(draw);
+    frame(draw);
+  }
+  std::optional<float> scrollY;
+  ImVec2 origin;
+  float  pitch = 0.f, end = 0.f, scroll = 0.f;
+};
+
+// The gui id of the row labeled `name` (its label starts with "name ").
+unsigned rowNamed(const NetlistTree& tree, unsigned from, unsigned to, const std::string& name) {
+  for (unsigned id = from; id < to; ++id)
+    if (NetlistTreeNode* n = tree.getNode(id); n && n->getLabel().rfind(name + " ", 0) == 0)
+      return id;
+  return ~0u;
+}
+
+}  // namespace
+
+// The rows of a long level that need no drawing are stepped over in runs,
+// not looked at one by one: a frame costs what the visible rows do, at the
+// top, in the middle and at the bottom of a level of a hundred thousand,
+// and the level is as tall as if every row were drawn.
+TEST_F(TreeReveal, OffScreenRunsAreNotVisitedRowByRow) {
+  TreeFilterReset reset;
+  NetlistTree::showTermsInTree = NetlistTree::showNetsInTree = false;
+  NetlistTree::showPrimitivesInTree = true;
+  ScrolledWindow win;
+  auto draw = [&] { tree.render(); };
+  constexpr int kRows = 100000;
+  SelectionStore::clear();
+  tree.reveal(InstancePath{{0, "u0"}});
+  win.frame(draw);
+  auto inst = take("load_instances");
+  auto prim = take("load_primitives");
+  ASSERT_EQ(inst.size(), 1u);
+  ASSERT_EQ(prim.size(), 1u);
+  std::vector<Child> children;
+  for (int i = 0; i < kRows; ++i) children.push_back({"u" + std::to_string(i), i, false});
+  answer(inst[0]["gui_id"].get<unsigned>(), children);
+  answer(prim[0]["gui_id"].get<unsigned>(), {});
+  win.frame(draw);
+  win.frame(draw);
+  ASSERT_FALSE(tree.isRevealPending());
+
+  std::optional<float> top;
+  for (float at : {0.f, 50000.f * 17.f, FLT_MAX}) {
+    win.scrollY = at;
+    win.frame(draw);
+    win.frame(draw);
+    EXPECT_LT(tree.rowsDrawnForTesting(), 60u) << "scrolled to " << at;
+    EXPECT_LT(tree.rowsVisitedForTesting(), 60u) << "scrolled to " << at;
+    // The top, every child, the top's Primitives group.
+    EXPECT_NEAR(win.contentRows(), kRows + 2.f, 1e-2f) << "scrolled to " << at;
+    if (!top) top = win.contentEnd();
+    EXPECT_NEAR(win.contentEnd(), *top, 1e-1f) << "scrolled to " << at;
+  }
+  SelectionStore::clear();
+}
+
+// An open row among a long level's rows is drawn wherever it is, with its
+// contents, so every row after it stays where it would be with every row
+// drawn; once closed, it's one row again, even scrolled away.
+TEST_F(TreeReveal, AnOpenRowKeepsItsContentsWhenScrolledAway) {
+  TreeFilterReset reset;
+  NetlistTree::showTermsInTree = NetlistTree::showNetsInTree = false;
+  NetlistTree::showPrimitivesInTree = true;
+  ScrolledWindow win;
+  auto draw = [&] { tree.render(); };
+  constexpr int kRows = 5000, kOpen = 10, kInner = 30;
+  SelectionStore::clear();
+  tree.reveal(InstancePath{{0, "u0"}});
+  win.frame(draw);
+  auto inst = take("load_instances");
+  auto prim = take("load_primitives");
+  ASSERT_EQ(inst.size(), 1u);
+  std::vector<Child> children;
+  for (int i = 0; i < kRows; ++i) children.push_back({"u" + std::to_string(i), i, i == kOpen});
+  answer(inst[0]["gui_id"].get<unsigned>(), children);
+  answer(prim[0]["gui_id"].get<unsigned>(), {});
+  win.scrollY = 0.f;
+  win.frame(draw);
+  win.frame(draw);
+  ASSERT_FALSE(tree.isRevealPending());
+  const float closed = win.contentRows();
+  EXPECT_NEAR(closed, kRows + 2.f, 1e-3f);  // the top, the children, Primitives
+  const unsigned u10 = rowNamed(tree, 0u, 100000u, "u" + std::to_string(kOpen));
+  ASSERT_NE(u10, ~0u);
+
+  // Open u10 by its arrow (row 1 + kOpen, one indent in).
+  win.scrollY.reset();
+  const ImVec2 arrow(win.origin.x + ImGui::GetStyle().IndentSpacing + ImGui::GetFontSize() * 0.5f,
+                     win.origin.y + (1 + kOpen) * win.pitch + ImGui::GetFontSize() * 0.5f);
+  win.click(arrow, ImGuiMouseButton_Left, draw);
+  auto innerInst = take("load_instances");
+  ASSERT_EQ(innerInst.size(), 1u);
+  std::vector<Child> inner;
+  for (int i = 0; i < kInner; ++i) inner.push_back({"v" + std::to_string(i), i, false});
+  answer(innerInst[0]["gui_id"].get<unsigned>(), inner);
+  win.frame(draw);
+  const float opened = closed + kInner + 1.f;  // its children, its Primitives group (closed)
+  EXPECT_NEAR(win.contentRows(), opened, 1e-3f);
+  const float openEnd = win.contentEnd();
+
+  // Scrolled away: u10 is above the window, still drawn, still open.
+  win.scrollY = FLT_MAX;
+  win.frame(draw);
+  win.frame(draw);
+  EXPECT_NEAR(win.contentRows(), opened, 1e-3f);
+  EXPECT_NEAR(win.contentEnd(), openEnd, 1e-1f);
+  const auto& order = tree.rowOrderForTesting();
+  EXPECT_NE(std::find(order.begin(), order.end(), u10), order.end());
+  EXPECT_LT(tree.rowsVisitedForTesting(), 60u);
+
+  // Closed again: one row, and no longer drawn once out of view.
+  win.scrollY = 0.f;
+  win.frame(draw);
+  win.scrollY.reset();
+  win.click(arrow, ImGuiMouseButton_Left, draw);
+  EXPECT_NEAR(win.contentRows(), closed, 1e-3f);
+  win.scrollY = FLT_MAX;
+  win.frame(draw);
+  win.frame(draw);
+  EXPECT_NEAR(win.contentRows(), closed, 1e-3f);
+  const auto& after = tree.rowOrderForTesting();
+  EXPECT_EQ(std::find(after.begin(), after.end(), u10), after.end());
+  SelectionStore::clear();
+}
+
+// A row whose context menu is open stays drawn when it scrolls out of view,
+// so the menu stays open; once the menu closes, the row is stepped over.
+TEST_F(TreeReveal, AContextMenuKeepsItsRowWhenScrolledAway) {
+  TreeFilterReset reset;
+  NetlistTree::showTermsInTree = NetlistTree::showNetsInTree = false;
+  ScrolledWindow win;
+  auto draw = [&] { tree.render(); };
+  constexpr int kRows = 5000, kMenu = 5;
+  SelectionStore::clear();
+  tree.reveal(InstancePath{{0, "u0"}});
+  win.frame(draw);
+  auto inst = take("load_instances");
+  auto prim = take("load_primitives");
+  ASSERT_EQ(inst.size(), 1u);
+  std::vector<Child> children;
+  for (int i = 0; i < kRows; ++i) children.push_back({"u" + std::to_string(i), i, false});
+  answer(inst[0]["gui_id"].get<unsigned>(), children);
+  answer(prim[0]["gui_id"].get<unsigned>(), {});
+  win.scrollY = 0.f;
+  win.frame(draw);
+  win.frame(draw);
+  const unsigned row = rowNamed(tree, 0u, 100000u, "u" + std::to_string(kMenu));
+  ASSERT_NE(row, ~0u);
+
+  win.scrollY.reset();
+  win.click(ImVec2(win.origin.x + 60.f,
+                   win.origin.y + (1 + kMenu) * win.pitch + ImGui::GetFontSize() * 0.5f),
+            ImGuiMouseButton_Right, draw);
+  ASSERT_TRUE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+
+  win.scrollY = FLT_MAX;
+  win.frame(draw);
+  win.frame(draw);
+  EXPECT_TRUE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+  const auto& order = tree.rowOrderForTesting();
+  EXPECT_NE(std::find(order.begin(), order.end(), row), order.end());
+  EXPECT_LT(tree.rowsVisitedForTesting(), 60u);
+
+  // A click outside every window closes the menu; the row goes back to
+  // being stepped over.
+  win.scrollY.reset();
+  win.click(ImVec2(700.f, 550.f), ImGuiMouseButton_Left, draw);
+  EXPECT_FALSE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+  win.frame(draw);
+  const auto& after = tree.rowOrderForTesting();
+  EXPECT_EQ(std::find(after.begin(), after.end(), row), after.end());
+  SelectionStore::clear();
+}
+
+// The selection panel's list (filtered, so its rows aren't one node's
+// children) is stepped over in runs too, and a bus a reveal opened there
+// keeps its bits' height wherever the panel is scrolled.
+TEST(SelectionPanelRows, OffScreenRunsAndAnOpenBus) {
+  PanelFilterReset reset;
+  SelectionStore::clear();
+  FakeNetlistProvider provider;
+  NetlistTree tree{&provider};
+  tree.createRootNode("top", DesignRef{1, 1, 0}, /*hasTerms=*/true, /*hasPrimitives=*/false,
+                      /*hasInstances=*/false, /*hasNets=*/false);
+  ScrolledWindow win;
+  auto draw = [&] { tree.renderSelectionPanel(); };
+  // The panel's rows are in a child window of their own: scroll that one,
+  // and measure its content (its height in rows, as laid out this frame).
+  auto rows = [] {
+    ImGuiWindow* w = ImGui::FindWindowByName("Rows");
+    return w && !w->DC.ChildWindows.empty() ? w->DC.ChildWindows.back() : nullptr;
+  };
+  auto scrollTo = [&](float y) {
+    ImGuiWindow* child = rows();
+    ASSERT_NE(child, nullptr);
+    ImGui::SetScrollY(child, y == FLT_MAX ? child->ScrollMax.y : y);
+    win.frame(draw);
+    win.frame(draw);
+  };
+  auto contentRows = [&] {
+    ImGuiWindow* child = rows();
+    // (The extent ends at the last row's text, before its item spacing.)
+    return (child->DC.CursorMaxPos.y - child->DC.CursorStartPos.y +
+            ImGui::GetStyle().ItemSpacing.y) / win.pitch;
+  };
+  win.frame(draw);
+  NetlistTreeNode* terms = nullptr;
+  for (const auto& s : provider.sent) {
+    auto j = nlohmann::json::parse(s);
+    if (j["request"] == "load_terms") terms = tree.getNode(j["gui_id"].get<unsigned>());
+  }
+  ASSERT_NE(terms, nullptr);
+  constexpr int kTerms = 20000, kBus = 10, kBits = 8;
+  terms->createChildren();
+  for (int i = 0; i < kTerms; ++i) {
+    if (i == kBus) terms->createTermNode("d", i, Direction::Input, kBits - 1, 0);
+    else terms->createTermNode("t" + std::to_string(i), i, Direction::Input, std::nullopt,
+                               std::nullopt);
+  }
+  win.frame(draw);
+  for (float at : {0.f, 10000.f * 17.f, FLT_MAX}) {
+    scrollTo(at);
+    EXPECT_LT(tree.rowsDrawnForTesting(), 60u) << "scrolled to " << at;
+    EXPECT_LT(tree.rowsVisitedForTesting(), 60u) << "scrolled to " << at;
+    EXPECT_NEAR(contentRows(), kTerms, 2e-2f) << "scrolled to " << at;
+  }
+  EXPECT_GT(rows()->Scroll.y, 1000.f * win.pitch);  // really scrolled
+
+  // A reveal of one of d's bits opens d in the panel and scrolls to it.
+  tree.reveal(InstancePath{},
+              NetlistTree::RevealLeaf{NetlistTree::RevealLeaf::Kind::Term, kBus, 3});
+  tree.advanceReveal();
+  ASSERT_FALSE(tree.isRevealPending());
+  win.frame(draw);
+  win.frame(draw);
+  EXPECT_NEAR(contentRows(), kTerms + kBits, 2e-2f);
+  unsigned bus = ~0u;
+  for (unsigned id = 0; id < 100000u && bus == ~0u; ++id)
+    if (NetlistTreeNode* n = tree.getNode(id); n && n == tree.highlightedNode()->getParent())
+      bus = id;
+  ASSERT_NE(bus, ~0u);
+  for (float at : {0.f, 10000.f * 17.f, FLT_MAX}) {
+    scrollTo(at);
+    EXPECT_LT(tree.rowsVisitedForTesting(), 70u) << "scrolled to " << at;
+    EXPECT_NEAR(contentRows(), kTerms + kBits, 2e-2f) << "scrolled to " << at;
+    const auto& order = tree.rowOrderForTesting();
+    EXPECT_NE(std::find(order.begin(), order.end(), bus), order.end()) << "scrolled to " << at;
+  }
+
+  // Another reveal, far down: d stays open (ImGui keeps it so), and the rows
+  // after it stay where they are.
+  tree.reveal(InstancePath{},
+              NetlistTree::RevealLeaf{NetlistTree::RevealLeaf::Kind::Term, kTerms - 5,
+                                      std::nullopt});
+  tree.advanceReveal();
+  ASSERT_FALSE(tree.isRevealPending());
+  win.frame(draw);
+  win.frame(draw);
+  EXPECT_GT(rows()->Scroll.y, 1000.f * win.pitch);
+  EXPECT_NEAR(contentRows(), kTerms + kBits, 2e-2f);
+  SelectionStore::clear();
+}
 
 // Nothing selected: the panel shows the top design, and asks for its terms
 // once.
