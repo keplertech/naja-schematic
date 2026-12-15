@@ -22,6 +22,8 @@
 #include <cfloat>
 #include <cmath>
 #include <map>
+#include <regex>
+#include <set>
 #include <cstdio>
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
@@ -616,13 +618,24 @@ TEST_F(OpenInstance, TheBoxIsReplacedByItsContentsInItsFrame) {
 TEST_F(OpenInstance, TheNetGoesOnThroughThePinAndTheOtherPinIsOnTheFramesEdge) {
   showU2();
   open();
-  // u1.Q is wired to g0.I (through u2.A, which has no box now).
+  // u1.Q is wired to g0.I through u2.A, which has no box now: a pin on
+  // the frame's edge, as when the net is reached without opening u2.
   const InstanceShape* u1 = shape({{1, "u1"}});
   const InstanceShape* g0 = shape({{2, "u2"}, {5, "g0"}});
-  ASSERT_TRUE(u1 && g0);
-  bool wired = false;
-  for (const auto& n : sv().nets) wired = wired || (n.srcInstance == u1->id && n.dstInstance == g0->id);
-  EXPECT_TRUE(wired);
+  const InstanceShape* f2 = frameOf({{2, "u2"}});
+  ASSERT_TRUE(u1 && g0 && f2);
+  int outerA = -1, innerA = -1;
+  for (const auto& p : f2->ports)
+    if (p.framePin && p.name == "A") (p.innerFace ? innerA : outerA) = p.id;
+  ASSERT_NE(outerA, -1);
+  ASSERT_NE(innerA, -1);
+  bool toPin = false, fromPin = false;
+  for (const auto& n : sv().nets) {
+    toPin   = toPin   || (n.srcInstance == u1->id && n.dstInstance == f2->id && n.dstPortId == outerA);
+    fromPin = fromPin || (n.srcInstance == f2->id && n.srcPortId == innerA && n.dstInstance == g0->id);
+  }
+  EXPECT_TRUE(toPin);
+  EXPECT_TRUE(fromPin);
   // A goes on outside: no pin of its own. Y has nothing outside: a pin on
   // the frame's right edge, where the box had it, open (its net outside
   // isn't shown), its wire from g0.O.
@@ -632,9 +645,9 @@ TEST_F(OpenInstance, TheNetGoesOnThroughThePinAndTheOtherPinIsOnTheFramesEdge) {
   EXPECT_FALSE(y->ports[0].isInput);
   EXPECT_TRUE(y->onFrameEdge);
   EXPECT_TRUE(y->ports[0].open);
-  bool toPin = false;
-  for (const auto& n : sv().nets) toPin = toPin || (n.srcInstance == g0->id && n.dstInstance == y->id);
-  EXPECT_TRUE(toPin);
+  bool toY = false;
+  for (const auto& n : sv().nets) toY = toY || (n.srcInstance == g0->id && n.dstInstance == y->id);
+  EXPECT_TRUE(toY);
   const InstanceShape* fr = frameOf({{2, "u2"}});
   ASSERT_NE(fr, nullptr);
   EXPECT_FLOAT_EQ(y->x, fr->x + fr->w);
@@ -655,6 +668,65 @@ TEST_F(OpenInstance, ClickingAPinOnTheFramesEdgeLoadsItsNet) {
   ASSERT_EQ(reqs.size(), 1u);
   EXPECT_EQ(reqs[0]["path"], nlohmann::json::array({2}));
   EXPECT_EQ(reqs[0]["term_id"], 21);
+  frame();
+  ASSERT_NE(flagNamed("Y"), nullptr);
+  EXPECT_TRUE(flagNamed("Y")->ports[0].pending);  // filled while it loads
+}
+
+namespace {
+// Show Hierarchy off for one test, back on whatever happens.
+struct NoFrames {
+  NoFrames() { EquipotentialView::setShowHierarchy(false); }
+  ~NoFrames() { EquipotentialView::setShowHierarchy(true); }
+};
+} // namespace
+
+// An opened instance's pin is a hierarchical pin, never drawn or exported
+// as a top-level port, with or without frames (issue #128).
+TEST_F(OpenInstance, ItsPinsAreHierarchicalPinsNotTopLevelPorts) {
+  showU2();
+  open();
+  const InstanceShape* y = flagNamed("Y");
+  ASSERT_NE(y, nullptr);
+  EXPECT_TRUE(y->hierPin);
+  const std::string svg = EquipotentialView::exportSvg();
+  EXPECT_NE(svg.find("class=\"hier-pin\" data-name=\"Y\""), std::string::npos);
+  EXPECT_NE(svg.find("data-path=\"u2\""), std::string::npos);
+  EXPECT_EQ(svg.find("class=\"port\""), std::string::npos);
+}
+
+TEST_F(OpenInstance, WithoutFramesItsPinIsAnOpenHierarchicalFlag) {
+  NoFrames noFrames;
+  showU2();
+  open();
+  const InstanceShape* y = flagNamed("Y");
+  ASSERT_NE(y, nullptr);
+  EXPECT_TRUE(y->hierPin);
+  EXPECT_FALSE(y->onFrameEdge);
+  EXPECT_TRUE(y->ports[0].open);
+  const std::string svg = EquipotentialView::exportSvg();
+  EXPECT_NE(svg.find("class=\"hier-pin\" data-name=\"Y\""), std::string::npos);
+  EXPECT_EQ(svg.find("class=\"port\""), std::string::npos);
+}
+
+// Without frames too, clicking the pin loads the instance pin's net outside.
+TEST_F(OpenInstance, WithoutFramesClickingItsPinLoadsItsNet) {
+  NoFrames noFrames;
+  showU2();
+  open();
+  const InstanceShape* y = flagNamed("Y");
+  ASSERT_NE(y, nullptr);
+  const ImVec2 at = portAnchor(*y, y->ports[0]);
+  moveTo(toScreen(ImVec2(at.x + 4.f, at.y)));  // on the output flag's body
+  EXPECT_EQ(sv().hoveredPortId, y->ports[0].id);
+  click();
+  const auto reqs = sent("load_equipotential");
+  ASSERT_EQ(reqs.size(), 1u);
+  EXPECT_EQ(reqs[0]["path"], nlohmann::json::array({2}));
+  EXPECT_EQ(reqs[0]["term_id"], 21);
+  frame();
+  ASSERT_NE(flagNamed("Y"), nullptr);
+  EXPECT_TRUE(flagNamed("Y")->ports[0].pending);  // filled while it loads
 }
 
 TEST_F(OpenInstance, TheFramesGlyphClosesIt) {
@@ -1072,13 +1144,25 @@ TEST_F(OpenInstance, ABoxInsideAnOpenedInstanceJoinsItsNetsThroughItsPin) {
   EXPECT_EQ(drawn, 1);
   EXPECT_EQ(shape(hg), nullptr);
   EXPECT_NE(frameOf(kU2), nullptr);
-  // h.O drives r through u2.Y: one net, so u2.Y gets no flag.
+  // h.O drives r through u2.Y: one net, so u2.Y gets no flag, but a frame
+  // pin, as when the net is reached without opening u2: h.O to its inner
+  // face, its outer face to r.
   const InstanceShape* hs = shape(h);
   const InstanceShape* r  = shape(kR);
-  ASSERT_TRUE(hs && r);
-  bool wired = false;
-  for (const auto& n : sv().nets) wired = wired || (n.srcInstance == hs->id && n.dstInstance == r->id);
-  EXPECT_TRUE(wired);
+  const InstanceShape* fr = frameOf(kU2);
+  ASSERT_TRUE(hs && r && fr);
+  int innerY = -1, outerY = -1;
+  for (const auto& p : fr->ports)
+    if (p.framePin && p.name == "Y") (p.innerFace ? innerY : outerY) = p.id;
+  ASSERT_NE(innerY, -1);
+  ASSERT_NE(outerY, -1);
+  bool in = false, out = false;
+  for (const auto& n : sv().nets) {
+    in  = in  || (n.srcInstance == hs->id && n.dstInstance == fr->id && n.dstPortId == innerY);
+    out = out || (n.srcInstance == fr->id && n.srcPortId == outerY && n.dstInstance == r->id);
+  }
+  EXPECT_TRUE(in);
+  EXPECT_TRUE(out);
   EXPECT_EQ(flagNamed("Y"), nullptr);
 }
 
@@ -3005,4 +3089,160 @@ TEST_F(SchematicClicks, ASampledZeroIsNoConstant) {
   EXPECT_TRUE(labeled) << "the overlay still labels the sampled net";
   EXPECT_TRUE(constantShapes(sv()).empty());
   SignalValueStore::clear();
+}
+
+
+// ---------------------------------------------------------------------------
+// Exploring from the top or from inside a module draws the same (issue #128)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// u1.Q -> u2.A -> g0 (a buffer in u2) -> u2.Y -> u3.D, as a host answers:
+// each net with its graph, and u2's view with each pin's net.
+nlohmann::json netIntoU2() {
+  return nlohmann::json::parse(R"({
+    "response": "equipotential_response", "found": true, "terms": [],
+    "occurrences": [
+      {"path": [["u1", 1, "DRV"]], "name": "Q", "child_id": 10, "direction": 1, "bit_term_count": 1,
+       "net": "n1", "net_id": 7},
+      {"path": [["u2", 2, "sub"], ["g0", 5, "BUF"]], "name": "I", "child_id": 0, "direction": 0,
+       "primitive_type": "buf", "bit_term_count": 2, "net": "a", "net_id": 1}],
+    "graph": {"nodes": [{"path": [], "net": "n1", "net_id": 7, "occurrences": [0], "terms": []},
+                        {"path": [["u2", 2, "sub"]], "net": "a", "net_id": 1, "occurrences": [1], "terms": []}],
+              "edges": [{"kind": "port", "from": 0, "to": 1,
+                         "pin": {"path": [["u2", 2, "sub"]], "name": "A", "child_id": 20, "direction": 0}}]}})");
+}
+// The same net on the top sheet (load_top_view): one level, u2 a box, no graph.
+nlohmann::json topSheetNetIntoU2() {
+  return nlohmann::json::parse(R"({
+    "terms": [],
+    "occurrences": [
+      {"path": [["u1", 1, "DRV"]], "name": "Q", "child_id": 10, "direction": 1, "bit_term_count": 1,
+       "net": "n1", "net_id": 7},
+      {"path": [["u2", 2, "sub"]], "name": "A", "child_id": 20, "direction": 0, "has_instances": true,
+       "bit_term_count": 2, "net": "n1", "net_id": 7}]})");
+}
+nlohmann::json netOutOfU2() {
+  return nlohmann::json::parse(R"({
+    "response": "equipotential_response", "found": true, "terms": [],
+    "occurrences": [
+      {"path": [["u2", 2, "sub"], ["g0", 5, "BUF"]], "name": "O", "child_id": 1, "direction": 1,
+       "primitive_type": "buf", "bit_term_count": 2, "net": "y", "net_id": 2},
+      {"path": [["u3", 3, "RCV"]], "name": "D", "child_id": 0, "direction": 0, "bit_term_count": 1,
+       "net": "n2", "net_id": 8}],
+    "graph": {"nodes": [{"path": [["u2", 2, "sub"]], "net": "y", "net_id": 2, "occurrences": [0], "terms": []},
+                        {"path": [], "net": "n2", "net_id": 8, "occurrences": [1], "terms": []}],
+              "edges": [{"kind": "port", "from": 1, "to": 0,
+                         "pin": {"path": [["u2", 2, "sub"]], "name": "Y", "child_id": 21, "direction": 1}}]}})");
+}
+nlohmann::json u2ViewWithNets() {
+  return nlohmann::json::parse(R"({
+    "response": "instance_view_response", "found": true, "path": ["u2"], "id_path": [2],
+    "model": "sub", "instance_count": 1, "contents": true,
+    "nets": [
+      {"terms": [{"name": "A", "child_id": 20, "direction": 0, "net": "a", "net_id": 1}],
+       "occurrences": [{"path": [["u2", 2, "sub"], ["g0", 5, "BUF"]], "name": "I", "child_id": 0,
+                        "direction": 0, "primitive_type": "buf", "bit_term_count": 2, "net": "a", "net_id": 1}]},
+      {"terms": [{"name": "Y", "child_id": 21, "direction": 1, "net": "y", "net_id": 2}],
+       "occurrences": [{"path": [["u2", 2, "sub"], ["g0", 5, "BUF"]], "name": "O", "child_id": 1,
+                        "direction": 1, "primitive_type": "buf", "bit_term_count": 2, "net": "y", "net_id": 2}]}]
+  })");
+}
+
+} // namespace
+
+class TopDownBottomUp : public OpenInstance {
+ protected:
+  void clearView() {
+    for (auto* eq : eqs) delete eq;
+    eqs.clear();
+    EquipotentialView::resetLayout();
+    provider.sent.clear();
+    frame(2);
+  }
+  const InstanceShape* frameU2() const { return frameOf(kU2); }
+  // From the top: the top sheet's net from u1 to u2's box; open u2 with
+  // its "+"; click the pin u2.Y left open on its frame and get its net.
+  std::string fromTheTop() {
+    Equipotential sheet = topSheetNetIntoU2().get<Equipotential>();
+    sheet.found = true;
+    add(sheet);
+    frame(3);
+    const InstanceShape* box = shape(kU2);
+    EXPECT_NE(box, nullptr);
+    if (!box) return "";
+    moveTo(toScreen(glyphCenter(*box)));
+    click();
+    EXPECT_EQ(sent("load_instance_view").size(), 1u);
+    EquipotentialView::applyInstanceView(u2ViewWithNets());
+    frame(3);
+    const InstanceShape* y = flagNamed("Y");
+    EXPECT_NE(y, nullptr);
+    if (!y) return "";
+    moveTo(toScreen(ImVec2(y->x, y->y)));
+    click();
+    EXPECT_EQ(sent("load_equipotential").size(), 1u);
+    add(netOutOfU2().get<Equipotential>());
+    frame(3);
+    return EquipotentialView::exportSvg();
+  }
+  // From inside: g0's two nets (its pins clicked), then the "+" on the
+  // frame they put around it opens u2 whole.
+  std::string fromInside() {
+    add(netIntoU2().get<Equipotential>());
+    frame(3);
+    add(netOutOfU2().get<Equipotential>());
+    frame(3);
+    const InstanceShape* fr = frameU2();
+    EXPECT_NE(fr, nullptr);
+    if (!fr) return "";
+    EXPECT_TRUE(canShowHierToggle(*fr));
+    EXPECT_FALSE(fr->hierExpanded);  // a "+": u2 isn't opened
+    moveTo(toScreen(glyphCenter(*fr)));
+    click();
+    EXPECT_EQ(sent("load_instance_view").size(), 1u);
+    EquipotentialView::applyInstanceView(u2ViewWithNets());
+    frame(3);
+    EXPECT_TRUE(EquipotentialView::isOpened(kU2));
+    return EquipotentialView::exportSvg();
+  }
+};
+
+// Opened from the top, u2's pins A and Y are frame pins once both nets are
+// in, as when the same nets are reached from inside u2 without opening it.
+TEST_F(TopDownBottomUp, AnOpenedInstanceKeepsItsFramePins) {
+  fromTheTop();
+  const InstanceShape* fr = frameU2();
+  ASSERT_NE(fr, nullptr);
+  EXPECT_TRUE(fr->hierExpanded);
+  std::set<std::string> pins;
+  for (const auto& p : fr->ports)
+    if (p.framePin && !p.innerFace) pins.insert(p.name);
+  EXPECT_EQ(pins, (std::set<std::string>{"A", "Y"}));
+  EXPECT_EQ(flagNamed("Y"), nullptr);  // its net outside is in: no open pin left
+}
+
+TEST_F(TopDownBottomUp, AFrameReachedFromInsideOpensWithItsPlus) {
+  const std::string svg = fromInside();
+  EXPECT_NE(svg, "");
+  const InstanceShape* fr = frameU2();
+  ASSERT_NE(fr, nullptr);
+  EXPECT_TRUE(fr->hierExpanded);  // now a "-"
+}
+
+// The same drawing either way: the same shapes, pins, frame pins, labels
+// and wires, in the same order. Coordinates aside: the boxes kept in place
+// as each step is laid out (layout hints) depend on the steps taken, by a
+// fraction of a pixel here.
+TEST_F(TopDownBottomUp, BothWaysDrawTheSame) {
+  auto shapeOf = [](const std::string& svg) {
+    return std::regex_replace(svg, std::regex(R"(-?[0-9]+(\.[0-9]+)?)"), "#");
+  };
+  const std::string top = fromTheTop();
+  clearView();
+  const std::string inside = fromInside();
+  ASSERT_NE(top, "");
+  EXPECT_EQ(shapeOf(top), shapeOf(inside));
+  EXPECT_NE(top.find("class=\"module\""), std::string::npos);
 }

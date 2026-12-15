@@ -158,6 +158,16 @@ TEST_F(ThemeTest, PaperIsTheClassicAndLightSchematic) {
   EXPECT_EQ(SchematicView{}.colors, paperPalette());
 }
 
+// Hierarchical pins never take a top-level port's colors (issue #128).
+TEST_F(ThemeTest, HierarchicalPinsAreNotDrawnAsTopLevelPorts) {
+  for (int i = 0; i < kThemeCount; ++i) {
+    const SchematicPalette& p = themeAt(i).schematic;
+    EXPECT_NE(p.hierPinLine, p.portLine) << themeAt(i).name;
+    EXPECT_NE(p.hierPinFill, p.portFill) << themeAt(i).name;
+    EXPECT_NE(p.hierPinFill, p.canvas) << themeAt(i).name;  // a hollow pin still shows
+  }
+}
+
 // The baked colors are the paper ones, mapped to a palette's when drawn.
 TEST_F(ThemeTest, InkMapsBakedColors) {
   const SchematicPalette& dark = themeById(ThemeId::Dark).schematic;

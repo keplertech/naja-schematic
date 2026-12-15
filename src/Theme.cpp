@@ -16,6 +16,8 @@ SchematicPalette darkSchematic() {
     p.instanceModel = IM_COL32(150, 152, 168, 235);
     p.portFill      = IM_COL32(36, 84, 52, 255);
     p.portLine      = IM_COL32(110, 205, 140, 255);
+    p.hierPinFill   = IM_COL32(48, 54, 84, 255);
+    p.hierPinLine   = IM_COL32(150, 168, 235, 255);
     p.hover         = IM_COL32(80, 160, 255, 255);
     p.hoverHalo     = IM_COL32(80, 160, 255, 55);
     p.pending       = IM_COL32(185, 140, 250, 255);

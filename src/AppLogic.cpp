@@ -145,6 +145,7 @@ static void renderShortcutsWindow(bool& open) {
     {"Click a wire",                 "Select (highlight) its net"},
     {"Click a box's + glyph",        "Open the instance: its contents, laid out, in its frame, kept in place (grey: too large to open)"},
     {"Click a frame's - glyph",      "Close the opened instance: its box again, in place"},
+    {"Click a frame's + glyph",      "Open the module reached from inside it: all its contents in its frame"},
     {"Click a review badge",         "Open its thread in the Review tab"},
     {"Right-click",                  "Context menu of the pin, wire (its net) or box under it: trace, sources, properties, comment, open/close, fit, clear"},
     {"Right-click a tree, pin or net row", "Its menu; Add Comment... starts a review thread (with --review)"},

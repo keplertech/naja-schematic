@@ -127,6 +127,9 @@ void addSelectionOutline(SchematicPainter* dl, ImVec2 rmin, ImVec2 rmax) {
 // Open-pin stub circle (see Port::open), world-space "1x zoom" radius.
 constexpr float kOpenPinBaseR = 3.5f;
 constexpr float kMinOpenPinR  = 2.0f;
+// A hierarchical pin's flag (no frames): its open circle, past the flag's
+// outer end, before its name.
+constexpr float kHierFlagStub = 2.0f * kOpenPinBaseR + kBoundaryPortLabelGap;
 
 // Returns 0.0f when the label would render too small to read -- callers
 // should skip drawing (and any backing rect) in that case.
@@ -500,10 +503,11 @@ float instanceNameWidth(const std::string& name) {
     return ImGui::GetFont()->CalcTextSizeA(kInstanceLabelBaseSize, FLT_MAX, 0.0f, name.c_str()).x;
 }
 
-float boundaryFlagWidth(const std::string& name) {
+float boundaryFlagWidth(const std::string& name, bool hierPin) {
     const float textW = name.empty() ? 0.0f
                       : ImGui::GetFont()->CalcTextSizeA(kPortLabelBaseSize, FLT_MAX, 0.0f, name.c_str()).x;
     return (kBoundaryPortBodyHalfHs + 1.0f) * kBoundaryPortHalfHBase +
+           (hierPin ? kHierFlagStub : 0.0f) +
            (textW > 0.0f ? kBoundaryPortLabelGap + textW : 0.0f);
 }
 
@@ -1134,6 +1138,37 @@ static void drawOperatorInstance(SchematicPainter* dl, const InstanceShape& inst
 // drawPorts() for every other kind of port: a boundary port isn't a pin on a
 // box, it *is* the box.
 // ---------------------------------------------------------------------------
+// A hierarchical pin's marker (a net crossing a module's boundary: a frame
+// pin, an opened instance's pin): an arrowhead on `at` pointing the way the
+// signal flows (rightwards: frames take their inputs on the left and give
+// their outputs on the right), a diamond for an inout. Hollow while its net
+// outside isn't in view. Never a top-level port's flag or color.
+static void drawHierPinMarker(SchematicPainter* dl, ImVec2 at, float r, bool inout, bool hollow,
+                              ImU32 color, float line) {
+    ImVec2 pts[4];
+    int n = 0;
+    if (inout) {
+        pts[n++] = ImVec2(at.x - r, at.y);
+        pts[n++] = ImVec2(at.x, at.y - r);
+        pts[n++] = ImVec2(at.x + r, at.y);
+        pts[n++] = ImVec2(at.x, at.y + r);
+    } else {
+        pts[n++] = ImVec2(at.x - r, at.y - r);
+        pts[n++] = ImVec2(at.x + r, at.y);
+        pts[n++] = ImVec2(at.x - r, at.y + r);
+    }
+    dl->AddConvexPolyFilled(pts, n, hollow ? pal().hierPinFill : color);
+    dl->AddPolyline(pts, n, color, line, ImDrawFlags_Closed);
+}
+
+// The color a hierarchical pin is drawn in: interaction feedback, then
+// diagnosis > style > the palette's.
+static ImU32 hierPinColor(const Port& p, const SchematicView& sv) {
+    if (!sv.exporting && p.id == sv.hoveredPortId) return pal().hover;
+    if (!sv.exporting && p.pending) return pal().pending;
+    return p.color != 0 ? p.color : p.styleColor != 0 ? p.styleColor : pal().hierPinLine;
+}
+
 static void drawBoundaryPortInstance(SchematicPainter* dl, const InstanceShape& inst,
                                      const SchematicView& sv,
                                      const ImVec2& canvasPos, const ImVec2& canvasSize) {
@@ -1148,13 +1183,18 @@ static void drawBoundaryPortInstance(SchematicPainter* dl, const InstanceShape& 
 
     const bool hovered = !sv.exporting && p.id == sv.hoveredPortId;
     const bool pending = !sv.exporting && p.pending;
-    ImU32 outline = hovered ? pal().hover : pending ? pal().pending
+    // An opened instance's pin drawn without frames is a hierarchical pin,
+    // not a top-level port: the hierarchical pins' colors, and a notch in
+    // the flag's base (see below).
+    const bool hier = inst.hierPin;
+    ImU32 outline = hier ? hierPinColor(p, sv)
+                  : hovered ? pal().hover : pending ? pal().pending
                   : p.color != 0 ? p.color
                   : p.styleColor != 0 ? p.styleColor : pal().portLine;
     float lineThickness = p.styleWidth > 0.0f ? std::max(1.0f, p.styleWidth * sv.transform.scale)
                                               : std::max(1.0f, 1.25f * sv.transform.scale);
     const std::string& shownName = p.label.empty() ? p.name : p.label;
-    const ImU32 flagFill = fillOf(inst, pal().portFill);
+    const ImU32 flagFill = fillOf(inst, hier ? pal().hierPinFill : pal().portFill);
     if (hovered) lineThickness *= 2.0f;
 
     // Name shown whenever instance names are (same visibility threshold),
@@ -1175,21 +1215,31 @@ static void drawBoundaryPortInstance(SchematicPainter* dl, const InstanceShape& 
     float bodyX = baseX + bodyLen;
     float tipX  = bodyX + tipLen;
 
-    ImVec2 pts[5] = {
+    // A hierarchical pin's flag has its base notched, an arrow's tail: the
+    // same footprint as a top-level port's, a different outline.
+    ImVec2 pts[6] = {
         { baseX, anchor.y - halfH },
         { bodyX, anchor.y - halfH },
         { tipX,  anchor.y },
         { bodyX, anchor.y + halfH },
         { baseX, anchor.y + halfH },
+        { baseX + halfH * 0.6f, anchor.y },
     };
-    dl->AddConvexPolyFilled(pts, 5, flagFill);
-    dl->AddPolyline(pts, 5, outline, lineThickness, ImDrawFlags_Closed);
+    const int nPts = hier ? 6 : 5;
+    if (hier) dl->AddConcavePolyFilled(pts, nPts, flagFill);
+    else      dl->AddConvexPolyFilled(pts, nPts, flagFill);
+    dl->AddPolyline(pts, nPts, outline, lineThickness, ImDrawFlags_Closed);
     // Open (its net isn't in the view yet, see Port::open): a hollow
     // circle where its wire would start, filled while it loads -- the same
-    // "click here to see more" as an instance's open pin.
+    // "click here to see more" as an instance's open pin. A hierarchical
+    // pin's net to load is outside: past the flag's outer end.
+    const float outerX = p.isInput ? baseX : tipX;
+    const float stub   = hier ? kHierFlagStub * sv.transform.scale : 0.0f;
     if (p.open && !sv.hideUiGlyphs) {
         const float r = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
-        const ImVec2 c(anchor.x + (p.isInput ? r : -r), anchor.y);
+        const float gap = kBoundaryPortLabelGap * sv.transform.scale;
+        const ImVec2 c = hier ? ImVec2(outerX + (p.isInput ? -(gap + r) : gap + r), anchor.y)
+                              : ImVec2(anchor.x + (p.isInput ? r : -r), anchor.y);
         dl->AddCircleFilled(c, r, pending ? outline : pal().canvas);
         dl->AddCircle(c, r, outline, 0, std::max(1.0f, lineThickness * 0.8f));
     }
@@ -1201,13 +1251,13 @@ static void drawBoundaryPortInstance(SchematicPainter* dl, const InstanceShape& 
         dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), outline, lineThickness);
     }
     if (inst.diagOutline != 0)
-        dl->AddPolyline(pts, 5, pal().ink(inst.diagOutline), outlineThickness(inst, sv.transform.scale, 3.0f),
+        dl->AddPolyline(pts, nPts, pal().ink(inst.diagOutline), outlineThickness(inst, sv.transform.scale, 3.0f),
                         ImDrawFlags_Closed);
 
     if (fontSize > 0.0f && !shownName.empty()) {
         // Outside the flag: left of an input's base, right of an output's tip.
         const float gap = std::max(2.0f, kBoundaryPortLabelGap * sv.transform.scale);
-        const float textX = p.isInput ? baseX - gap - textSize.x : tipX + gap;
+        const float textX = p.isInput ? baseX - stub - gap - textSize.x : tipX + stub + gap;
         dl->AddText(font, fontSize, ImVec2(textX, anchor.y - textSize.y * 0.5f), pal().pinLabel,
                     shownName.c_str());
     }
@@ -1306,9 +1356,9 @@ static void drawHierGroupInstance(SchematicPainter* dl, const InstanceShape& ins
     for (const auto& p : inst.ports) {
         if (!p.framePin || p.innerFace) continue;
         const ImVec2 at = sv.worldToScreen(portAnchor(inst, p), canvasPos, canvasSize);
-        const ImU32 color = p.color != 0 ? p.color : p.styleColor != 0 ? p.styleColor : pal().pinLine;
-        const float r = std::max(1.5f, 3.0f * sv.transform.scale);
-        dl->AddRectFilled(ImVec2(at.x - r, at.y - r), ImVec2(at.x + r, at.y + r), color, 0.0f);
+        const float r = std::max(2.0f, 4.0f * sv.transform.scale);
+        drawHierPinMarker(dl, at, r, p.direction == Direction::Inout, /*hollow=*/false,
+                          hierPinColor(p, sv), std::max(1.0f, 1.0f * sv.transform.scale));
         if (labelSize <= 0.0f) continue;
         const std::string& name = p.label.empty() ? p.name : p.label;
         const SchematicLayout::RouteRect rect = framePinLabelRect(inst, p);
@@ -1332,12 +1382,12 @@ static void drawFrameEdgePin(SchematicPainter* dl, const InstanceShape& inst, co
     const ImVec2 at = sv.worldToScreen(ImVec2(inst.x, inst.y), canvasPos, canvasSize);
     const bool hovered = !sv.exporting && p.id == sv.hoveredPortId;
     const bool pending = !sv.exporting && p.pending;
-    const ImU32 color = hovered ? pal().hover : pending ? pal().pending
-                      : p.color != 0 ? p.color : p.styleColor != 0 ? p.styleColor : pal().pinLine;
-    const float r = std::max(1.5f, 3.0f * sv.transform.scale) * (hovered ? 1.5f : 1.0f);
-    dl->AddRectFilled(ImVec2(at.x - r, at.y - r), ImVec2(at.x + r, at.y + r), color, 0.0f);
+    const ImU32 color = hierPinColor(p, sv);
+    const float r = std::max(2.0f, 4.0f * sv.transform.scale) * (hovered ? 1.5f : 1.0f);
     const float outward = p.lx >= 0.0f ? -1.0f : 1.0f;  // an input's outside is left of the edge
     const float line = std::max(1.0f, 1.25f * sv.transform.scale);
+    drawHierPinMarker(dl, at, r, p.direction == Direction::Inout, p.open && !pending, color,
+                      std::max(1.0f, 1.0f * sv.transform.scale));
     if (p.open && !sv.hideUiGlyphs) {
         const float cr = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
         const ImVec2 c(at.x + outward * (r + cr), at.y);
@@ -1676,7 +1726,7 @@ void shapeWorldExtent(const InstanceShape& inst, ImVec2& outMin, ImVec2& outMax)
     float flag = 0.0f;
     if (port && !inst.ports.empty()) {
         const Port& p = inst.ports[0];
-        flag = boundaryFlagWidth(p.label.empty() ? p.name : p.label);
+        flag = boundaryFlagWidth(p.label.empty() ? p.name : p.label, inst.hierPin);
     }
     const bool named = !SchematicLayout::shownName(inst, instanceNameWidth).empty();
     const float stack = inst.isSummary ? 2.0f * kSummaryStackStep : 0.0f;
@@ -1885,6 +1935,13 @@ SchematicPainter::GroupAttrs SchematicView::instanceGroup(const InstanceShape& i
         const Port* p = inst.ports.empty() ? nullptr : &inst.ports[0];
         const char* dir = !p ? "" : p->direction == Direction::Input ? "input"
                                   : p->direction == Direction::Output ? "output" : "inout";
+        if (inst.hierPin) {
+            // An opened instance's pin: its owner is its path less the
+            // made-up last segment.
+            const InstancePath owner(inst.path.begin(), inst.path.empty() ? inst.path.end() : inst.path.end() - 1);
+            return { { "class", "hier-pin" }, { "data-name", p ? p->name : inst.name }, { "data-direction", dir },
+                     { "data-path", displayPath(owner) }, { "data-id-path", idPathText(owner) } };
+        }
         return { { "class", "port" }, { "data-name", p ? p->name : inst.name }, { "data-direction", dir } };
     }
     if (inst.isSummary)
