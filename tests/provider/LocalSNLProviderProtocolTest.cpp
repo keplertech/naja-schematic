@@ -830,3 +830,33 @@ TEST(ProviderLoading, ATreeLevelSendsEachModelOnce) {
   }
   EXPECT_EQ(nextNew, models.size());  // every model is used
 }
+
+TEST(ProviderLoading, BusTargetsResolveInDeclaredOrder) {
+  LoadedProvider p;
+  auto* db = NLDB::create(NLUniverse::get());
+  auto* lib = NLLibrary::create(db, NLName("bus_targets"));
+  auto* top = SNLDesign::create(lib, NLName("top"));
+  auto* child = SNLDesign::create(lib, NLName("child"));
+  createTerms(top, {{"descending", "output", 3, 0}, {"scalar", "output"}});
+  createTerms(child, {{"ascending", "input", -1, 2}});
+  auto* inst = SNLInstance::create(top, child, NLName("u/inner:literal"));
+  db->setTopDesign(top);
+  p.provider.setDB(db);
+
+  std::string error;
+  auto whole = p.provider.termRequest("descending", error);
+  ASSERT_TRUE(whole) << error;
+  EXPECT_EQ(whole->at("bits"), json({3, 2, 1, 0}));
+  auto range = p.provider.termRequest("u/inner:literal:ascending[1:-1]", error);
+  ASSERT_TRUE(range) << error;
+  EXPECT_EQ(range->at("path"), json({inst->getID()}));
+  EXPECT_EQ(range->at("bits"), json({-1, 0, 1}));
+  auto jsonRange = p.provider.termRequest({{"terminal", "descending"}, {"bits", {1, 2}}}, error);
+  ASSERT_TRUE(jsonRange) << error;
+  EXPECT_EQ(jsonRange->at("bits"), json({2, 1}));
+  auto scalar = p.provider.termRequest("scalar", error);
+  ASSERT_TRUE(scalar) << error;
+  EXPECT_FALSE(scalar->contains("bit") || scalar->contains("bits"));
+  EXPECT_FALSE(p.provider.termRequest("descending[4:1]", error));
+  EXPECT_NE(error.find("[3:0]"), std::string::npos) << error;
+}

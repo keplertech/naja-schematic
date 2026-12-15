@@ -312,9 +312,20 @@ void setupProvider(AppState& state) {
         // so a box's pin is on it nowhere: added from the echoed "start",
         // as for a pin click's net, so the cone reaches the box.
         const json start = {{"found", true}, {"start", j.value("start", json())}};
+        const bool fanIn = j.value("fan_in", true);
         for (const auto& e : j["equipotentials"]) {
           auto* eq = new Equipotential(e.get<Equipotential>());
-          if (n++ == 0) EquipotentialView::addStartPin(start, *eq);
+          if (e.contains("start_bits") && e["start_bits"].is_array()) {
+            json seed = start;
+            for (const auto& bit : e["start_bits"]) {
+              seed["start"]["bit"] = bit;
+              if (fanIn || !EquipotentialView::noteUnconnectedReply(seed, *eq))
+                EquipotentialView::addStartPin(seed, *eq);
+            }
+          } else if (n == 0) {
+            EquipotentialView::addStartPin(start, *eq);
+          }
+          ++n;
           if (state.guiData->addEquipotential(eq, traceId)) ++added;
         }
       }

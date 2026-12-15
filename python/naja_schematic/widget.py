@@ -160,21 +160,12 @@ class Schematic(anywidget.AnyWidget):
         self._session.show_instance(target)
 
     def show_net(self, target, *, label=None, color=None, add=True, trace=False):
-        """Draw the net on one pin as a colored one-net trace, as the tree's
-        Show Equipotential does: its own color and a row in the Traces tab.
-        Kept across view reloads, until show_instance() or
-        show_net(..., add=False).
+        """Draw the selected pin's nets as one colored trace.
 
-        `target` is one bit: a najaeda Term (e.g. inst.get_term("A"), or
-        term.get_bit(0) of a bus), Net or Equipotential; a naja
-        SNLOccurrence, SNLInstTerm, top-level term or SNLEquipotential; or
-        a tuple (instance, terminal[, bit]) with `instance` as
-        show_instance() takes it ([] = a top-level port). A target that
-        doesn't resolve raises ValueError. `label` names the trace (default:
-        the pin), `color` ("#rrggbb" or (r, g, b)) replaces its palette
-        color, and add=False clears the schematic first. trace=True draws
-        the pin's whole fan-in cone instead, as the tree's Trace to Driver
-        does.
+        Pass a scalar, a bus or an inclusive range, such as "u1:D[3:1]".
+        Targets also accept dicts, pin tuples and najaeda objects. See
+        session.net_pin() for the supported forms. trace=True draws the
+        fan-in cone and add=False clears the view before drawing.
         """
         self._session.show_net(target, label=label, color=color, add=add, trace=trace)
 

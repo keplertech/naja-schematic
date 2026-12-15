@@ -126,7 +126,7 @@ def test_targets_in_the_text_and_json_forms(top):
 
 def test_bad_targets_name_the_item(top):
     for target, error in (("u_sub/nope:O", "no pin"), ([[], "nope"], "no terminal"),
-                          ("d", "a bus"), ([["nope"], "O"], "no instance")):
+                          ("d[2:1]", "outside"), ([["nope"], "O"], "no instance")):
         with pytest.raises(ValueError, match=f"style item 0: target .*{error}"):
             style_response([{"kind": "net", "target": target}])
     with pytest.raises(ValueError, match="style item 1: target 'u_sub/x'.*no instance"):
@@ -228,3 +228,16 @@ def test_render_cli_refuses_a_bad_style(tmp_path):
         cwd=DATA, capture_output=True, text=True, timeout=120)
     assert result.returncode != 0 and "no instance" in result.stderr
     assert not out.exists()
+
+
+@pytest.mark.parametrize("kind", ("term", "net"))
+def test_bus_style_targets(top, kind):
+    for target in ("d", "d[0:1]", [[], "d", [0, 1]], {"terminal": "d", "bits": [1, 0]}):
+        items = style_response([{"kind": kind, "target": target, "color": "#1f77b4"}])["items"]
+        if kind == "net":
+            assert {item["bit"] for item in items} == {0, 1}
+        else:
+            assert len(items) == 1 and "bit" not in items[0]  # also styles a merged pin
+        assert all(item["id_path"] == [] and item["color"] == "#1f77b4" for item in items)
+    [item] = style_response([{"kind": kind, "terminal": "d", "bits": [1, 1]}])["items"]
+    assert item["bit"] == 1

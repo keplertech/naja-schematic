@@ -29,6 +29,7 @@ import collections
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -82,6 +83,8 @@ def _is_net_target(target):
     # (session.instance_paths()). A tuple is (instance, terminal[, bit]).
     if isinstance(target, tuple):
         return True
+    if isinstance(target, dict):
+        return "terminal" in target or "term_id" in target
     if hasattr(target, "termID") or hasattr(target, "equi"):  # najaeda Term, Equipotential
         return True
     if hasattr(target, "pathIDs") and (hasattr(target, "net") or hasattr(target, "net_concat")):
@@ -101,7 +104,8 @@ def _as_list(targets):
 
 
 def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, style=None,
-                   view_options=None, svg=True, png_scale=None, signal_trace=None, trace_time=None):
+                   view_options=None, svg=True, png_scale=None, signal_trace=None, trace_time=None,
+                   trace_per_bit=False):
     """The pushes drawing these targets on a fresh view: the view options
     (`view_options` over protocol.DEFAULT_VIEW_OPTIONS), the styling
     (`style`, see session.style_response()), the instances (the first one
@@ -146,9 +150,17 @@ def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, styl
     for trace, pin_targets in ((False, net_targets), (True, trace_targets)):
         for target in pin_targets:
             pin = session.net_pin(target)
-            label = pin["label"].removesuffix(" (net)") if trace else pin["label"]
-            pushes.append(protocol.show_net(pin["id_path"], pin["term_id"], pin["bit"],
-                                            path=pin["path"], label=label, trace=trace))
+            if trace and trace_per_bit and "bits" in pin:
+                for bit in pin["bits"]:
+                    bit_pin = session.net_pin((pin["id_path"], pin["term_id"], bit))
+                    pushes.append(protocol.show_net(
+                        pin["id_path"], pin["term_id"], bit, path=pin["path"],
+                        label=bit_pin["label"].removesuffix(" (net)"), trace=True))
+            else:
+                label = pin["label"].removesuffix(" (net)") if trace else pin["label"]
+                pushes.append(protocol.show_net(
+                    pin["id_path"], pin["term_id"], pin["bit"], bits=pin.get("bits"),
+                    path=pin["path"], label=label, trace=trace))
     if svg:
         pushes.append(protocol.export_svg())
     if png_push is not None:
@@ -310,7 +322,7 @@ def _write_svg(path, svg):
 def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=None,
                style=None, view_options=None, title=None, caption=None, legend=None,
                hide_ui_glyphs=None, timeout=DEFAULT_TIMEOUT, source_roots=(),
-               source_maps=(), signal_trace=None, trace_time=None):
+               source_maps=(), signal_trace=None, trace_time=None, trace_per_bit=False):
     """Draw part of the design in the current NLUniverse as an SVG
     schematic, with no browser or display; returns the SVG, also written to
     `path` when given.
@@ -326,10 +338,14 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
 
     - an instance is drawn as a box with every pin open, as the viewer's
       show_instance() draws it; the first one selected (highlighted);
-    - a net (one bit) is drawn as a colored one-net trace, as the tree's
-      Show Equipotential;
+    - a net target draws the nets on its pin or selected range as one
+      colored trace, as the tree's Show Equipotential;
     - a trace is the pin's combinational fan-in cone, back to flops, ports
       and blackboxes, as the tree's Trace to Driver.
+
+    `nets` and `traces` also accept the CLI text and dict forms, such as
+    "u1:D[3:1]" or {"terminal": "D", "bits": [3, 1]}. A bus or range uses
+    one color unless `trace_per_bit=True` splits its fan-in cones by bit.
 
     `style` colors, widens, fills and labels nets, instances and pins in
     the drawing, as Schematic.style() does in a viewer (see
@@ -371,6 +387,7 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
     ViewerSession (they don't change the drawing)."""
     pushes = drawing_pushes(targets, nets=nets, instances=instances, traces=traces,
                             style=style, signal_trace=signal_trace, trace_time=trace_time,
+                            trace_per_bit=trace_per_bit,
                             view_options=_with_decorations(view_options, title, caption,
                                                            legend, hide_ui_glyphs))
     with Renderer(source_roots, source_maps) as renderer:
@@ -383,7 +400,7 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
 def export_png(targets=None, path=None, *, scale=1.0, nets=None, instances=None,
                traces=None, style=None, view_options=None, title=None, caption=None,
                legend=None, hide_ui_glyphs=None, timeout=DEFAULT_TIMEOUT,
-               source_roots=(), source_maps=(), signal_trace=None, trace_time=None):
+               source_roots=(), source_maps=(), signal_trace=None, trace_time=None, trace_per_bit=False):
     """export_svg()'s drawing as a PNG image: returns its bytes, also
     written to `path` when given. `scale` is the number of pixels per SVG
     pixel (0 < scale <= 64): text, strokes and shapes are drawn at that
@@ -393,6 +410,7 @@ def export_png(targets=None, path=None, *, scale=1.0, nets=None, instances=None,
     pixels."""
     pushes = drawing_pushes(targets, nets=nets, instances=instances, traces=traces,
                             style=style, signal_trace=signal_trace, trace_time=trace_time,
+                            trace_per_bit=trace_per_bit,
                             view_options=_with_decorations(view_options, title, caption,
                                                            legend, hide_ui_glyphs),
                             svg=False, png_scale=scale)
@@ -408,12 +426,12 @@ def export_svgs(jobs, *, timeout=DEFAULT_TIMEOUT, source_roots=(), source_maps=(
     their SVGs, in order. Each job is a dict of export_svg()'s arguments:
     "targets", "path", "nets", "instances", "traces", "style",
     "view_options", "title", "caption", "legend", "hide_ui_glyphs",
-    "signal_trace", "trace_time". Every job is
+    "signal_trace", "trace_time", "trace_per_bit". Every job is
     resolved before anything is drawn, and files are written only once
     all are drawn: a bad target raises without writing any. `timeout`
     applies to each drawing."""
     keys = {"targets", "path", "nets", "instances", "traces", "style", "view_options",
-            "signal_trace", "trace_time",
+            "signal_trace", "trace_time", "trace_per_bit",
             *protocol.EXPORT_DECORATIONS}
     plans = []
     for i, job in enumerate(jobs):
@@ -427,6 +445,7 @@ def export_svgs(jobs, *, timeout=DEFAULT_TIMEOUT, source_roots=(), source_maps=(
             pushes = drawing_pushes(job.get("targets"), nets=job.get("nets"),
                                     instances=job.get("instances"),
                                     traces=job.get("traces"), style=job.get("style"),
+                                    trace_per_bit=job.get("trace_per_bit", False),
                                     signal_trace=job.get("signal_trace"), trace_time=job.get("trace_time"),
                                     view_options=_with_decorations(
                                         job.get("view_options"), job.get("title"),
@@ -515,14 +534,9 @@ def parse_instance_arg(text):
 
 
 def parse_pin_arg(text):
-    """--net/--trace: INST:TERM, INST:TERM[BIT], or TERM / TERM[BIT] for a
-    top-level port (INST matched as for --instance), where TERM may be
-    #ID, the term's id (an unnamed term has no other name: naja's gates
-    for operators); or JSON, {"id_path" or "path": the instance ([] or
-    absent = a top-level port), "terminal": "A" or "term_id": 2, "bit": 0}.
-    Returns (instance id path, term id, bit or None), a pin
-    session.net_pin() takes."""
-    value = _json_arg(text)
+    """Resolve a --net/--trace target to (instance ids, term id, selector).
+    Selectors are None, one bit index, or a pair of range endpoints."""
+    value = text if isinstance(text, dict) else _json_arg(text)
     if value is not None:
         by_id = isinstance(value, dict) and value.get("term_id") is not None
         if not isinstance(value, dict) or not (
@@ -532,29 +546,39 @@ def parse_pin_arg(text):
                              "(or \"term_id\": 2 for the terminal)")
         path = value.get("id_path", value.get("path", []))
         ids = session.instance_paths(path)[1] if path else []
+        bit = value.get("bit")
+        if "bits" in value:
+            if bit is not None or not isinstance(value["bits"], (list, tuple)):
+                raise ValueError("use either bit (an integer) or bits (two range endpoints)")
+            bit = tuple(value["bits"])
+        elif bit is not None and type(bit) is not int:
+            raise ValueError("bit must be an integer")
         if by_id:
-            return _pin_by_id(ids, value["term_id"], value.get("bit"), text)
-        return _pin_on(ids, value["terminal"], value.get("bit"), text)
+            return _pin_by_id(ids, value["term_id"], bit, text)
+        return _pin_on(ids, value["terminal"], bit, text)
 
-    pins = set()
+    pins, errors = set(), []
     splits = [i for i, c in enumerate(text) if c == ":"]
     for i in [-1] + splits:
         inst_text, term_text = text[:max(i, 0)], text[i + 1:]
         for ids in _instances_matching(inst_text):
+            design = session._model_at(ids)
             for name, bit in _term_spellings(term_text):
-                try:
-                    pins.add(_pin_on(ids, name, bit, text))
-                except ValueError:
-                    pass
-                term_id = name[1:] if name.startswith("#") else ""
-                if term_id.isdigit():
+                terms = [design.getTerm(name)]
+                if name.startswith("#") and name[1:].isdigit():
+                    terms.append(design.getTermByID(int(name[1:])))
+                for term in terms:
+                    if term is None:
+                        continue
                     try:
-                        pins.add(_pin_by_id(ids, int(term_id), bit, text))
-                    except ValueError:
-                        pass
+                        pins.add(_pin_of_term(ids, term, bit, text))
+                    except ValueError as e:
+                        errors.append(e)
     if not pins:
-        raise ValueError(f"no pin {text} in the design (INST:TERM, INST:TERM[BIT], or TERM "
-                         "for a top-level port; a bus needs a bit)")
+        if errors:
+            raise errors[0]
+        raise ValueError(f"no pin {text} in the design (TERM or INST:TERM, optionally "
+                         "with [BIT] or [FIRST:LAST])")
     if len(pins) > 1:
         raise ValueError(f"{text} names several pins: give it as JSON, e.g. "
                          "--net '{\"id_path\": [3, 7], \"terminal\": \"A\", \"bit\": 0}'")
@@ -562,12 +586,12 @@ def parse_pin_arg(text):
 
 
 def _term_spellings(text):
-    # The terminal as written, else TERM[BIT] read as bit BIT of bus TERM.
+    # Try the literal name as well as a terminal with a bit or range suffix.
     yield text, None
-    if text.endswith("]") and "[" in text:
-        base, _, bit = text[:-1].rpartition("[")
-        if base and bit.isdigit():
-            yield base, int(bit)
+    match = re.fullmatch(r"(.+)\[(-?[0-9]+)(?::(-?[0-9]+))?\]", text)
+    if match:
+        name, first, last = match.groups()
+        yield name, int(first) if last is None else (int(first), int(last))
 
 
 def _pin_on(ids, terminal, bit, text):
@@ -575,7 +599,7 @@ def _pin_on(ids, terminal, bit, text):
     term = design.getTerm(terminal)
     if term is None:
         raise ValueError(f"{text}: no terminal {terminal!r} on {design.getName()}")
-    return _pin_of_term(ids, term, terminal, bit, text)
+    return _pin_of_term(ids, term, bit, text)
 
 
 def _pin_by_id(ids, term_id, bit, text):
@@ -585,17 +609,14 @@ def _pin_by_id(ids, term_id, bit, text):
     term = design.getTermByID(term_id)
     if term is None:
         raise ValueError(f"{text}: no term with id {term_id} on {design.getName()}")
-    return _pin_of_term(ids, term, term.getName() or f"<pin #{term_id}>", bit, text)
+    return _pin_of_term(ids, term, bit, text)
 
 
-def _pin_of_term(ids, term, terminal, bit, text):
-    if isinstance(term, naja.SNLBusTerm):
-        if bit is None or term.getBusTermBit(bit) is None:
-            raise ValueError(f"{text}: {terminal} is a bus "
-                             f"[{term.getMSB()}:{term.getLSB()}]: give one bit")
-    elif bit is not None:
-        raise ValueError(f"{text}: {terminal} is not a bus")
-    return (tuple(ids), term.getID(), bit)
+def _pin_of_term(ids, term, bit, text):
+    term_id, selection, _ = session._pin_of(term, bit, text)
+    if isinstance(selection, tuple):
+        selection = None if bit is None else (selection[0], selection[-1])
+    return tuple(ids), term_id, selection
 
 
 def build_arg_parser():
@@ -616,24 +637,27 @@ def build_arg_parser():
                         dest="instances",
                         help="Instance drawn as a box with every pin open (repeatable): "
                              "u1/u2, or JSON ids [3,7] / names [\"u1\",\"u2\"]")
-    parser.add_argument("--net", action="append", default=[], metavar="INST:TERM[BIT]",
+    parser.add_argument("--net", action="append", default=[], metavar="PIN",
                         dest="nets",
                         help="Net on a pin, drawn as a colored trace (repeatable): "
-                             "u1/u2:A, u1:D[3], or y for a top-level port, u1:#2 for "
-                             "the term with id 2 (an unnamed one); or JSON "
-                             "{\"id_path\":[3,7],\"terminal\":\"A\",\"bit\":0} "
-                             "(\"term_id\":2 for the terminal)")
-    parser.add_argument("--trace", action="append", default=[], metavar="INST:TERM[BIT]",
+                             "TERM or INST:TERM for a scalar or whole bus, "
+                             "optionally with [BIT] or [FIRST:LAST], e.g. u1:D[3:1]; "
+                             "or JSON {\"path\":[\"u1\"],\"terminal\":\"D\",\"bits\":[3,1]} "
+                             "(use bit for one index, omit bit/bits for the whole bus; "
+                             "id_path and term_id also accepted)")
+    parser.add_argument("--trace", action="append", default=[], metavar="PIN",
                         dest="traces",
                         help="Fan-in cone of a pin, back to flops, ports and blackboxes "
                              "(repeatable); same forms as --net")
+    parser.add_argument("--trace-per-bit", action="store_true",
+                        help="Use a separate trace color for each bit of a bus or range")
     parser.add_argument("--style", metavar="FILE",
                         help="Style JSON ({\"items\": [...]} or a bare array: colors, "
                              "widths, fills, labels on nets, instances and pins) drawn "
                              "into the SVG. An item names its object by "
                              "\"target\": --instance/--net text (\"u1/u2\", \"u1:A[3]\", "
-                             "\"y\") or a [path, terminal(, bit)] list; or by "
-                             "\"path\"/\"id_path\" (+ \"terminal\", \"bit\")")
+                             "\"y\") or a [path, terminal(, selector)] list; or by "
+                             "\"path\"/\"id_path\" (+ \"terminal\", \"bit\" or \"bits\")")
     parser.add_argument("--verbose", "-v", action="store_true", help="Log to stderr")
     add_view_arguments(parser)
     add_design_arguments(parser)
@@ -690,6 +714,7 @@ def main(argv=None):
     try:
         pushes = drawing_pushes(None, nets=nets, instances=instances, traces=traces,
                                 style=style, view_options=view_options, svg=bool(args.svg),
+                                trace_per_bit=args.trace_per_bit,
                                 png_scale=args.scale if args.png else None)
         with Renderer() as renderer:
             outputs = renderer.render_outputs(pushes)

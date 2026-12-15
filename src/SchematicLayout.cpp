@@ -735,6 +735,7 @@ float muxSlant(float h, size_t rightPins) {
 
 bool isOperatorSymbol(PrimitiveType type) {
     switch (type) {
+        case PrimitiveType::Eq:   case PrimitiveType::Lt:
         case PrimitiveType::Add:  case PrimitiveType::Sub:
         case PrimitiveType::Mul:  case PrimitiveType::DivMod:
         case PrimitiveType::Shl:  case PrimitiveType::Shr:

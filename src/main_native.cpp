@@ -35,7 +35,7 @@ int main(int argc, char* argv[]) {
   //                                     [--group-by model|hierarchy|role|pin] [--no-convergence-outline]
   //                                     [--title TEXT] [--caption TEXT] [--legend] [--hide-ui-glyphs]
   //                                     [--export <out.svg>] [--png <out.png> [--scale S]]
-  //                                     [--focus <json>] [--trace <json>]... [--equipotential <json>]...
+  //                                     [--focus <json>] [--trace PIN]... [--equipotential PIN]... [--trace-per-bit]
   // <design> is loaded by extension (.sv/.v/.vhd/.vhdl/otherwise-assumed-SNL-directory);
   // only VHDL takes several, all .vhd/.vhdl, in any order;
   // --top (.sv and VHDL) forces the top module/entity instead of inferring it;
@@ -91,7 +91,18 @@ int main(int argc, char* argv[]) {
   for (int i = 1; i < argc; ++i) {
     std::string arg(argv[i]);
     std::string error;
-    if (arg == "--export" && i + 1 < argc) {
+    if (arg == "--help" || arg == "-h") {
+      std::cout << "Usage: naja-schematic-standalone [design] [options]\n"
+                   "Headless drawing: --export FILE.svg and/or --png FILE.png [--scale S]\n"
+                   "  --focus PATH        Draw an instance by JSON path or id_path\n"
+                   "  --trace PIN         Draw the pin's fan-in cone (repeatable)\n"
+                   "  --net PIN           Draw the pin's nets (also --equipotential; repeatable)\n"
+                   "  --trace-per-bit     Use a separate color for each traced bit\n"
+                   "  PIN: TERM or INST:TERM, optionally with [BIT] or [FIRST:LAST].\n"
+                   "       JSON: {\"path\":[\"u1\"],\"terminal\":\"D\",\"bits\":[3,1]}\n"
+                   "       Use bit for one index or omit both selectors for a whole bus.\n";
+      return 0;
+    } else if (arg == "--export" && i + 1 < argc) {
       exportOptions.outPath = argv[++i];
       exporting = true;
     } else if (arg == "--png" && i + 1 < argc) {
@@ -133,7 +144,9 @@ int main(int argc, char* argv[]) {
     } else if (arg == "--focus" && i + 1 < argc) {
       exportOptions.focus = parseFocusArg(argv[++i], error);
       if (!exportOptions.focus) { std::cerr << error << "\n"; return 1; }
-    } else if ((arg == "--trace" || arg == "--equipotential") && i + 1 < argc) {
+    } else if (arg == "--trace-per-bit") {
+      exportOptions.tracePerBit = true;
+    } else if ((arg == "--trace" || arg == "--equipotential" || arg == "--net") && i + 1 < argc) {
       auto spec = parseTermArg(argv[++i], error);
       if (!spec) { std::cerr << arg << ": " << error << "\n"; return 1; }
       (arg == "--trace" ? exportOptions.traces : exportOptions.equipotentials).push_back(*spec);

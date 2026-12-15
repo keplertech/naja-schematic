@@ -118,6 +118,8 @@ def get_primitive_type(model):
         if not model.isShiftRight():
             return "shl"
         return "ashr" if model.isShiftArithmetic() else "shr"
+    if getattr(model, "isCompare", lambda: False)():
+        return "eq" if model.isEquality() else "lt"
     if model.isDivMod():
         return "divmod"
     if model.isMux():
@@ -906,7 +908,7 @@ def sink_key(sink):
     return term_key(sink)
 
 
-def trace_driver_cone(starts):
+def trace_driver_cone(starts, *, fan_in=True):
     # Breadth-first from the start nets toward the drivers, so each net in the
     # result shares an instance with an earlier one (the layout relies on that
     # to chain nets left-to-right). The cone ends at sequential cells and at
@@ -933,7 +935,7 @@ def trace_driver_cone(starts):
             enqueue(start)
 
     i = 0
-    while i < len(cone):
+    while fan_in and i < len(cone):
         for occ in list(cone[i][0].getInstTermOccurrences()):
             driver = occ.getInstTerm()
             if driver.getDirection() != naja.SNLTerm.Direction.Output:
@@ -1097,21 +1099,30 @@ def _handle_trace_driver(u, request):
     log.debug("trace_driver for path: %s term_id: %s bit: %s bits: %s",
               path_ids, term_id, request.get("bit"), bits)
     top = u.getTopDesign()
-    if bits is not None:
-        starts = [resolve_start_point(top, path_ids, term_id, b) for b in bits]
-    else:
-        starts = [resolve_start_point(top, path_ids, term_id, request.get("bit", None))]
-    cone, truncated = trace_driver_cone(starts)
+    indices = bits if bits is not None else [request.get("bit")]
+    starts = [resolve_start_point(top, path_ids, term_id, bit) for bit in indices]
+    fan_in = request.get("fan_in", True)
+    cone, truncated = trace_driver_cone(starts, fan_in=fan_in)
+    seed_bits = {sink_key(start): bit for bit, start in zip(indices, starts)
+                 if bits is not None and start is not None}
+    equipotentials = []
+    for equi, sinks in cone:
+        net = equipotential_to_json(equi, sinks if fan_in else None)
+        if bits is not None:
+            net["start_bits"] = [seed_bits[key] for key in sorted(sinks & seed_bits.keys())]
+        equipotentials.append(net)
     if truncated:
         log.warning("trace_driver: cone truncated at %d nets", MAX_TRACE_NETS)
     reply = {
         "response": "trace_driver_response",
-        "equipotentials": [equipotential_to_json(e, sinks) for e, sinks in cone],
+        "equipotentials": equipotentials,
         "truncated": truncated
     }
     # Echoed so the viewer knows which of its traces the nets are for.
     if "trace_id" in request:
         reply["trace_id"] = request["trace_id"]
+    if not fan_in:
+        reply["fan_in"] = False
     # So is the pin traced from, as for load_equipotential: a box's pin
     # isn't a leaf, so its net lists it nowhere, and the viewer adds it to
     # the first net. Same as LocalSNLProvider.cpp.
@@ -2035,7 +2046,7 @@ def view_options(options=None, **kwargs):
     return message
 
 
-def show_net(id_path, term_id, bit=None, *, path=None, label=None, color=None, add=True,
+def show_net(id_path, term_id, bit=None, *, bits=None, path=None, label=None, color=None, add=True,
              trace=False):
     """Build a show_net push message: the viewer draws the net on a pin as
     a colored one-net trace, as the tree's Show Equipotential does. The pin
@@ -2055,6 +2066,8 @@ def show_net(id_path, term_id, bit=None, *, path=None, label=None, color=None, a
         message["path"] = [str(name) for name in path]
     if bit is not None:
         message["bit"] = int(bit)
+    if bits is not None:
+        message["bits"] = list(bits)
     if label is not None:
         message["label"] = str(label)
     if color is not None:

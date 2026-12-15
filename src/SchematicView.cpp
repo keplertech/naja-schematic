@@ -1096,6 +1096,8 @@ static void drawScanDffInstance(SchematicPainter* dl, const InstanceShape& inst,
 // ---------------------------------------------------------------------------
 static const char* operatorGlyph(PrimitiveType type) {
     switch (type) {
+        case PrimitiveType::Eq:     return "==";
+        case PrimitiveType::Lt:     return "<";
         case PrimitiveType::Add:    return "+";
         case PrimitiveType::Sub:    return "-";
         case PrimitiveType::Mul:    return "*";
@@ -1487,6 +1489,7 @@ void SchematicView::drawInstance(SchematicPainter* dl, const InstanceShape& inst
         case PrimitiveType::Mux:
             drawMuxInstance(dl, inst, *this, canvasPos, canvasSize);
             break;
+        case PrimitiveType::Eq:   case PrimitiveType::Lt:
         case PrimitiveType::Add:  case PrimitiveType::Sub:
         case PrimitiveType::Mul:  case PrimitiveType::DivMod:
         case PrimitiveType::Shl:  case PrimitiveType::Shr:

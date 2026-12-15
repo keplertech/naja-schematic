@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from naja_schematic import RenderError, export_png, export_svg, export_svgs
-from naja_schematic import protocol, render
+from naja_schematic import protocol, render, session
 from najaeda import naja
 from protocol_cases import build_design, check_case, load_spec, substitute
 
@@ -61,11 +61,13 @@ def test_pin_text_forms(top):
     assert render.parse_pin_arg("d[1]")[2] == 1               # a bit of a top-level bus
     assert render.parse_pin_arg(":clk") == render.parse_pin_arg("clk")
     assert render.parse_pin_arg('{"path": ["u_sub"], "terminal": "a"}')[0] == (0,)
-    with pytest.raises(ValueError, match="no pin"):
-        render.parse_pin_arg("d")                              # a whole bus
+    assert session.net_pin("d")["bits"] == [1, 0]
+    assert session.net_pin("d[0:1]")["bits"] == [1, 0]
+    assert session.net_pin({"terminal": "d", "bits": [0, 1]})["bits"] == [1, 0]
+    assert session.net_pin(([], "d", (0, 1)))["bits"] == [1, 0]
     with pytest.raises(ValueError, match="no pin"):
         render.parse_pin_arg("u_sub:nope")
-    with pytest.raises(ValueError, match="no pin"):
+    with pytest.raises(ValueError, match="not a bus"):
         render.parse_pin_arg("q[0]")                           # not a bus
 
 
@@ -647,3 +649,109 @@ def test_net_groups_are_named_by_their_net(tmp_path):
     # The net, not the driver's pin (which stays data-driver).
     assert nets == {"en": "en", "en_reg:Q": "en_q", "en_reg_fo1:Q": "en_q_fo1",
                     "en_reg_fo2:Q": "en_q_fo2"}
+
+
+@pytest.fixture
+def byte_enable_sv(tmp_path):
+    source = tmp_path / "byte_enable.sv"
+    source.write_text("""
+module t(input logic [1:0] addr, input logic [1:0] size,
+         output logic [3:0] be, output logic [0:3] ascending,
+         output logic gt, output logic eq);
+  assign be = ((4'(1) << (3'(1) << size)) - 1'b1) << addr;
+  assign ascending = be;
+  assign gt = addr > size;
+  assign eq = addr == size;
+endmodule
+""")
+    return source
+
+
+@needs_renderer
+def test_bus_render_cli(byte_enable_sv, tmp_path):
+    import re
+
+    def draw(name, *args):
+        out = tmp_path / (name + ".svg")
+        result = _cli("render", "--sv", str(byte_enable_sv), "--top", "t",
+                      *args, "--svg", str(out), cwd=tmp_path)
+        assert result.returncode == 0, result.stderr
+        return out.read_bytes()
+
+    def wires(svg):
+        groups = _groups(svg.decode(), "net")
+        # A merged bus segment takes the name of its first member.
+        drivers = [re.sub(r"\[-?\d+(?::-?\d+)?\]", "", g.get("data-driver")) for g in groups]
+        colors = {e.get("stroke") for group in groups for e in group if e.get("stroke")}
+        return drivers, colors
+
+    def individual(port, bits):
+        return [arg for bit in bits for arg in ("--trace", f"{port}[{bit}]")]
+
+    for port, bits in (("be", [3, 2, 1, 0]), ("ascending", [0, 1, 2, 3])):
+        old = draw("individual", *individual(port, bits))
+        grouped = draw("grouped", "--trace", port)
+        assert draw("split", "--trace", port, "--trace-per-bit") == old
+        single = [wires(draw(f"bit-{i}", *individual(port, [i])))[0] for i in bits]
+        drivers, colors = wires(grouped)
+        assert set(drivers) == set().union(*single)
+        assert len(drivers) == len(set(drivers))
+        assert len(colors) == 1 and len(wires(old)[1]) > 1
+
+    selected = draw("range", "--trace", "be[2:1]")
+    assert selected == draw("reversed", "--trace", "be[1:2]")
+    assert selected == draw("json", "--trace", '{"terminal":"be","bits":[1,2]}')
+    assert set(wires(selected)[0]) == set().union(
+        *(wires(draw(f"range-bit-{i}", *individual("be", [i])))[0] for i in (2, 1)))
+    assert draw("ascending-range", "--trace", "ascending[2:1]", "--trace-per-bit") == draw(
+        "ascending-bits", *individual("ascending", [1, 2]))
+    assert draw("index", "--trace", "be[2]") == draw(
+        "json-index", "--trace", '{"terminal":"be","bit":2}')
+    assert draw("scalar", "--trace", "gt") == draw("json-scalar", "--trace", '{"terminal":"gt"}')
+
+    net = draw("net", "--net", "be[2:1]")
+    assert len(wires(net)[1]) == 1
+    assert {g.get("data-path") for g in _groups(net.decode(), "instance")} < {
+        g.get("data-path") for g in _groups(selected.decode(), "instance")}
+    assert draw("net-bus", "--net", "be") == draw("net-json", "--net", '{"terminal":"be"}')
+
+
+@needs_renderer
+@pytest.mark.parametrize("target", ("be[4]", "be[2:-1]", '{"terminal":"be","bits":[3,7]}'))
+def test_bus_indices_report_declared_bounds(byte_enable_sv, tmp_path, target):
+    out = tmp_path / "bad.svg"
+    result = _cli("render", "--sv", str(byte_enable_sv), "--trace", target,
+                  "--svg", str(out), cwd=tmp_path)
+    assert result.returncode != 0 and "outside be[3:0]" in result.stderr
+    assert not out.exists()
+
+
+@needs_renderer
+@pytest.mark.skipif(not hasattr(naja.SNLDesign, "isCompare"), reason="requires najaeda 0.8.10")
+def test_word_comparison_symbols(byte_enable_sv, tmp_path):
+    out = tmp_path / "compare.svg"
+    result = _cli("render", "--sv", str(byte_enable_sv), "--trace", "gt", "--trace", "eq",
+                  "--svg", str(out), cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    instances = _groups(out.read_text(), "instance")
+    # naja lowers > to a less-than primitive with swapped operands.
+    for model, symbol in (("naja_lt__w", "<"), ("naja_eq__w", "==")):
+        [cell] = [g for g in instances if g.get("data-model", "").startswith(model)]
+        assert symbol in _group_texts(cell)
+
+
+@needs_renderer
+def test_eight_bit_bus_svg_size(tmp_path):
+    source = tmp_path / "byte_enable_rv64.sv"
+    source.write_text("""
+module t(input logic [2:0] addr, input logic [1:0] size, output logic [7:0] be_o);
+  logic [8:0] mask;
+  assign mask = (9'd1 << (9'd1 << size)) - 9'd1;
+  assign be_o = (int'(addr) + (1 << size) > 8) ? 8'b0 : (mask[7:0] << addr);
+endmodule
+""")
+    separate = [arg for bit in range(7, -1, -1) for arg in ("--trace", f"be_o[{bit}]")]
+    for name, args in (("bits", separate), ("bus", ["--trace", "be_o"])):
+        result = _cli("render", "--sv", str(source), *args, "--svg", f"{name}.svg", cwd=tmp_path)
+        assert result.returncode == 0, result.stderr
+    assert (tmp_path / "bus.svg").stat().st_size <= 1.2 * (tmp_path / "bits.svg").stat().st_size
