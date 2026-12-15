@@ -374,6 +374,7 @@ struct Item {
     std::string            role;           // naja's term role, "" = data (BitTerm::role)
     bool                   inverted = false;  // a gate input with a bubble (BitTerm::inverted)
     char                   constantValue = 0;  // a constant source's (InstTermOccurrence's)
+    char                   inlineConstant = 0; // a literal on the pin itself
     // The pin's net at its own level, for display (displayNetLabel()); ""
     // when the host didn't say (older hosts) or the pin is unconnected.
     std::string            netName;
@@ -424,6 +425,7 @@ struct FramePin {
     std::string        name;        // its label: "a", "d[3]"
     Direction          direction = Direction::Inout;
     bool               entering = true;  // left edge (else right)
+    char               inlineConstant = 0;
 };
 struct SegmentEnd {
     int  end   = -1;     // one of the caller's ends, or
@@ -479,10 +481,10 @@ struct OpenedView {
 // a shown net reaching an opened instance's pin continues, through it, on
 // the instance's inside net on that pin; an opened instance inside another
 // joins its parent's nets the same way. An opened instance's own pins are
-// dropped (it has no box). Its pin whose net reaches nothing outside the
-// instance becomes a BoundaryPin, an occurrence of the flag's made-up path
-// driving the inside net (an input) or receiving it (an output). Shown nets
-// keep their traces and stay separate from each other.
+// dropped (it has no box). A directly tied input or a pin whose net reaches
+// nothing outside becomes a BoundaryPin, an occurrence of the flag's made-up
+// path driving the inside net (an input) or receiving it (an output).
+// Shown nets keep their traces and stay separate from each other.
 OpenedView openInstances(const std::vector<const Equipotential*>& shown,
                          const std::map<InstancePath, OpenedInstance>& opened);
 

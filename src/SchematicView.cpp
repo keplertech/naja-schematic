@@ -902,31 +902,31 @@ static void drawBufLikeInstance(SchematicPainter* dl, const InstanceShape& inst,
 // symbol their output is tied to: a stem rising to a bar (VDD) or dropping
 // to the three-line ground symbol (GND), with a lead from the stem to the
 // output pin on the right edge. No body to fill: the symbol is the lines.
+static void drawTieGlyph(SchematicPainter* dl, ImVec2 rmin, ImVec2 rmax,
+                         bool high, ImU32 color, float thickness) {
+    const float w = rmax.x - rmin.x, h = rmax.y - rmin.y;
+    const float cy = (rmin.y + rmax.y) * 0.5f;
+    const float xs = rmin.x + w * 0.4f;
+    const float ye = high ? rmin.y + h * 0.2f : rmax.y - h * 0.35f;
+    dl->AddLine(ImVec2(rmax.x, cy), ImVec2(xs, cy), color, thickness);
+    dl->AddLine(ImVec2(xs, cy), ImVec2(xs, ye), color, thickness);
+    const int bars = high ? 1 : 3;
+    for (int i = 0; i < bars; ++i) {
+        const float half = w * 0.3f * (1.0f - i / 3.0f), y = ye + i * h * 0.1f;
+        dl->AddLine(ImVec2(xs - half, y), ImVec2(xs + half, y), color, thickness);
+    }
+}
+
 static void drawTieInstance(SchematicPainter* dl, const InstanceShape& inst,
                             const SchematicView& sv,
                             const ImVec2& canvasPos, const ImVec2& canvasSize,
                             bool high) {
     ImVec2 rmin, rmax;
     sv.worldRectToScreen(inst.x, inst.y, inst.w, inst.h, canvasPos, canvasSize, rmin, rmax);
-    const float w  = rmax.x - rmin.x, h = rmax.y - rmin.y;
-    const float cy = (rmin.y + rmax.y) * 0.5f;
-    const float xs = rmin.x + w * 0.4f;                         // stem
-    const float ye = high ? rmin.y + h * 0.2f : rmax.y - h * 0.35f; // stem end
-
-    auto stroke = [&](ImU32 color, float thickness) {
-        dl->AddLine(ImVec2(rmax.x, cy), ImVec2(xs, cy), color, thickness);
-        dl->AddLine(ImVec2(xs, cy), ImVec2(xs, ye), color, thickness);
-        if (high) {
-            dl->AddLine(ImVec2(xs - w * 0.3f, ye), ImVec2(xs + w * 0.3f, ye), color, thickness);
-        } else {
-            for (int i = 0; i < 3; ++i) {
-                float half = w * 0.3f * (1.0f - i / 3.0f), y = ye + i * h * 0.1f;
-                dl->AddLine(ImVec2(xs - half, y), ImVec2(xs + half, y), color, thickness);
-            }
-        }
-    };
-    if (inst.diagOutline != 0) stroke(pal().ink(inst.diagOutline), outlineThickness(inst, sv.transform.scale, 3.0f));
-    stroke(pal().instanceLine, std::max(1.25f, 1.5f * sv.transform.scale));
+    if (inst.diagOutline != 0)
+        drawTieGlyph(dl, rmin, rmax, high, pal().ink(inst.diagOutline),
+                     outlineThickness(inst, sv.transform.scale, 3.0f));
+    drawTieGlyph(dl, rmin, rmax, high, pal().instanceLine, std::max(1.25f, 1.5f * sv.transform.scale));
     finishGate(dl, inst, sv, canvasPos, canvasSize, rmin, rmax, /*negated=*/false);
 }
 
@@ -1236,7 +1236,7 @@ static void drawBoundaryPortInstance(SchematicPainter* dl, const InstanceShape& 
     // "click here to see more" as an instance's open pin. A hierarchical
     // pin's net to load is outside: past the flag's outer end.
     const float outerX = p.isInput ? baseX : tipX;
-    const float stub   = hier ? kHierFlagStub * sv.transform.scale : 0.0f;
+    const float stub = hier ? (p.inlineConstant ? 20.0f : kHierFlagStub) * sv.transform.scale : 0.0f;
     if (p.open && !sv.hideUiGlyphs) {
         const float r = std::max(kMinOpenPinR, kOpenPinBaseR * sv.transform.scale);
         const float gap = kBoundaryPortLabelGap * sv.transform.scale;
@@ -1720,6 +1720,76 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
     }
 }
 
+std::optional<SchematicLayout::RouteRect> inlineConstantRect(const InstanceShape& inst, const Port& p) {
+    if (!p.inlineConstant && p.inlineConstantLabel.empty()) return std::nullopt;
+    const ImVec2 at = portAnchor(inst, p);
+    float right = at.x - kPortTickBaseLen;
+    if (inst.onFrameEdge || p.framePin) right = at.x;
+    else if (inst.modelName == "port")
+        right = at.x - kBoundaryPortHalfHBase * (kBoundaryPortBodyHalfHs + 1.0f);
+    if (p.inlineConstant) return SchematicLayout::RouteRect{ right - 18.0f, at.y - 9.0f, right, at.y + 9.0f };
+    // A bus annotation sits above and outside the wire so tied bits and
+    // ordinary routed bits can share its collapsed pin.
+    const float width = 8.0f + ImGui::GetFont()->CalcTextSizeA(kPortLabelBaseSize, FLT_MAX, 0.0f,
+                                                             p.inlineConstantLabel.c_str()).x;
+    return SchematicLayout::RouteRect{ right - width - 3.0f, at.y - 16.0f, right - 3.0f, at.y - 2.0f };
+}
+
+static void drawInlineConstants(SchematicPainter* dl, const InstanceShape& inst, const SchematicView& sv,
+                                const ImVec2& canvasPos, const ImVec2& canvasSize) {
+    for (const Port& p : inst.ports) {
+        const auto rect = inlineConstantRect(inst, p);
+        if (!rect) continue;
+        ImVec2 lo = sv.worldToScreen({rect->x0, rect->y0}, canvasPos, canvasSize);
+        ImVec2 hi = sv.worldToScreen({rect->x1, rect->y1}, canvasPos, canvasSize);
+        if (inst.hierPin && !inst.onFrameEdge && inst.modelName == "port") {
+            const float dx = (kBoundaryPortBodyHalfHs + 1.0f) *
+                std::max(0.0f, kMinBoundaryPortHalfH - kBoundaryPortHalfHBase * sv.transform.scale);
+            lo.x -= dx;
+            hi.x -= dx;
+        }
+        SchematicPainter::GroupAttrs attrs{{"class", "inline-constant"}, {"data-pin", p.name}};
+        if (p.inlineConstant) {
+            attrs.emplace_back("data-value", std::string(1, p.inlineConstant));
+        } else {
+            std::string bits;
+            for (const auto& [bit, value] : p.inlineConstantBits) {
+                if (!bits.empty()) bits += ',';
+                bits += std::to_string(bit) + "=" + value;
+            }
+            attrs.emplace_back("data-bits", std::move(bits));
+        }
+        dl->BeginGroup(attrs);
+        const ImU32 ink = hierPinColor(p, sv);
+        const float stroke = std::max(1.0f, 1.25f * sv.transform.scale);
+        if (p.inlineConstant == '0' || p.inlineConstant == '1') {
+            drawTieGlyph(dl, lo, hi, p.inlineConstant == '1', ink, stroke);
+        } else {
+            const float cy = (lo.y + hi.y) * 0.5f;
+            std::string text = p.inlineConstantLabel;
+            float textRight = hi.x;
+            if (p.inlineConstant) {
+                text = p.inlineConstant == 'x' ? "X" : "Z";
+                textRight -= (hi.y - lo.y) * 0.35f;
+                const ImVec2 tag[] = {lo, {textRight, lo.y}, {hi.x, cy}, {textRight, hi.y}, {lo.x, hi.y}};
+                dl->AddConvexPolyFilled(tag, 5, pal().canvas);
+                dl->AddPolyline(tag, 5, ink, stroke, ImDrawFlags_Closed);
+            } else {
+                dl->AddRectFilled(lo, hi, pal().canvas, 2.0f * sv.transform.scale);
+                dl->AddRect(lo, hi, ink, 2.0f * sv.transform.scale, 0, stroke);
+            }
+            const float size = labelFontSize(kPortLabelBaseSize, sv.transform.scale);
+            if (size > 0) {
+                ImFont* font = ImGui::GetFont();
+                const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+                dl->AddText(font, size, {(lo.x + textRight - ts.x) * 0.5f, cy - ts.y * 0.5f},
+                            ink, text.c_str());
+            }
+        }
+        dl->EndGroup();
+    }
+}
+
 // Main render entry
 // What a shape covers when drawn: the shape itself, plus a port's flag and
 // its name (as drawBoundaryPortInstance draws them at 1x) or an instance's
@@ -1736,6 +1806,13 @@ void shapeWorldExtent(const InstanceShape& inst, ImVec2& outMin, ImVec2& outMax)
     outMin = ImVec2(inst.x - flag, inst.y - (named ? SchematicLayout::kNameH : 0.0f));
     outMax = ImVec2(inst.x + SchematicLayout::footprintWidth(inst, instanceNameWidth) + flag + stack,
                     inst.y + std::max(SchematicLayout::footprintHeight(inst, instanceNameWidth), inst.h + stack));
+    for (const Port& p : inst.ports) {
+        if (const auto r = inlineConstantRect(inst, p)) {
+            outMin.x = std::min(outMin.x, r->x0);
+            outMin.y = std::min(outMin.y, r->y0);
+            outMax.y = std::max(outMax.y, r->y1);
+        }
+    }
 }
 
 bool SchematicView::computeWorldBounds(ImVec2& outMin, ImVec2& outMax) const {
@@ -2045,6 +2122,7 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
         if (inst.isHierGroup && shapeSeen(inst)) {
             dl->BeginGroup(instanceGroup(inst));
             drawInstance(dl, inst, canvasPos, canvasSize);
+            drawInlineConstants(dl, inst, *this, canvasPos, canvasSize);
             drawReviewBadge(dl, inst, *this, canvasPos, canvasSize);
             dl->EndGroup();
         }
@@ -2104,6 +2182,7 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
         if (shapeSeen(inst)) {
             dl->BeginGroup(instanceGroup(inst));
             drawInstance(dl, inst, canvasPos, canvasSize);
+            drawInlineConstants(dl, inst, *this, canvasPos, canvasSize);
             drawReviewBadge(dl, inst, *this, canvasPos, canvasSize);
             dl->EndGroup();
         }

@@ -415,6 +415,42 @@ TEST_F(SchematicClicks, ANetNotFromAClickIsLaidOutFresh) {
   EXPECT_GT(shape({{3, "u3"}})->x, shape({{2, "u2"}})->x);
 }
 
+TEST_F(SchematicClicks, ExpandingAMixedBusDrawsSymbolsOnlyOnItsTiedBits) {
+  const InstancePath bus{{2, "u2"}};
+  Equipotential e;
+  e.found = true;
+  e.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  e.occurrences.push_back(occ("u2", 2, "D", 20, Direction::Input, 3, 0));
+  add(e);
+  for (const auto& [bit, value] : {std::pair{1, 'z'}, std::pair{2, 'x'}}) {
+    Equipotential tie;
+    tie.found = true;
+    auto sink = occ("u2", 2, "D", 20, Direction::Input, 3, bit);
+    sink.term.inlineConstant = value;
+    tie.occurrences.push_back(sink);
+    ConstantSource source;
+    source.value = value;
+    source.netId = unsigned(bit);
+    tie.constantSources.push_back(source);
+    add(tie);
+  }
+  frame(3);
+  const Port* merged = pin(bus, "D[2:0]");
+  ASSERT_NE(merged, nullptr);
+  EXPECT_EQ(merged->inlineConstantLabel, "2 tied");
+  ASSERT_EQ(sv().nets.size(), 1u);
+
+  moveTo(pinScreen(bus, "D[2:0]"));
+  doubleClick();
+  frame();
+  ASSERT_TRUE(pin(bus, "D[0]") && pin(bus, "D[1]") && pin(bus, "D[2]"));
+  EXPECT_EQ(pin(bus, "D[0]")->inlineConstant, 0);
+  EXPECT_EQ(pin(bus, "D[1]")->inlineConstant, 'z');
+  EXPECT_EQ(pin(bus, "D[2]")->inlineConstant, 'x');
+  ASSERT_EQ(sv().nets.size(), 1u);
+  EXPECT_EQ(sv().nets.front().dstPortId, pin(bus, "D[0]")->id);
+}
+
 // Issue #74: a bus stays one pin (and one wire) until double-clicked, and a
 // double-click on one of its bits merges it back.
 TEST_F(SchematicClicks, DoubleClickTogglesABusBetweenOnePinAndItsBits) {
@@ -779,6 +815,39 @@ TEST_F(OpenInstance, AnInstanceShownAloneOpensWithItsPinsOnItsFrame) {
   ASSERT_TRUE(in && out);
   EXPECT_FLOAT_EQ(a->y, portAnchor(*g0, *in).y);
   EXPECT_FLOAT_EQ(y->y, portAnchor(*g0, *out).y);
+}
+
+TEST_F(OpenInstance, ADirectLiteralDrivesTheInsideFromTheInputFlag) {
+  Equipotential e;
+  e.found = true;
+  auto sub = occ("u2", 2, "A", 20, Direction::Input, 2);
+  sub.has_instances = true;
+  sub.pathModels = {"sub"};
+  sub.term.inlineConstant = '1';
+  e.occurrences.push_back(sub);
+  ConstantSource constant;
+  constant.value = '1';
+  constant.netId = 0;
+  e.constantSources.push_back(constant);
+  add(e);
+  frame(3);
+  ASSERT_NE(pin({{2, "u2"}}, "A"), nullptr);
+  EXPECT_EQ(pin({{2, "u2"}}, "A")->inlineConstant, '1');
+  EXPECT_TRUE(sv().nets.empty());
+
+  open();
+  const InstanceShape* a = flagNamed("A");
+  const InstanceShape* g0 = shape({{2, "u2"}, {5, "g0"}});
+  ASSERT_TRUE(a && g0);
+  EXPECT_TRUE(a->onFrameEdge);
+  EXPECT_EQ(a->ports[0].inlineConstant, '1');
+  EXPECT_FALSE(a->ports[0].open);
+  EXPECT_TRUE(std::any_of(sv().nets.begin(), sv().nets.end(), [&](const NetWire& n) {
+    return n.srcInstance == a->id && n.dstInstance == g0->id;
+  }));
+  EXPECT_TRUE(std::none_of(sv().instances.begin(), sv().instances.end(), [](const InstanceShape& s) {
+    return s.constantValue != 0;
+  }));
 }
 
 TEST_F(OpenInstance, TooManyInstancesLeavesTheBox) {

@@ -249,6 +249,7 @@ struct BitTerm {
   std::optional<std::string> net;
   unsigned netId = 0;
   std::optional<int> netBit;  // "net_bit": the bit, when the net is a bus-net bit
+  char inlineConstant = 0;    // value of a literal on the instance pin itself
   // naja's direction, or inferred, or none (an unknown cell's pin).
   DirectionStatus directionStatus = DirectionStatus::Declared;
 
@@ -360,6 +361,7 @@ struct InstTermOccurrence {
 // A net's structural constant value on the wire ("0", "1", "x", "z"; X/Z
 // in either case) as '0', '1', 'x', 'z'; 0 for anything else.
 char constantValueFromString(const std::string& s);
+char readInlineConstant(const json& pin);
 
 // A constant net driving an equipotential ("constant_sources" entry): its
 // value, and the net it is, at `path` ({} = the top).
@@ -583,6 +585,9 @@ struct Port {
     // The host found nothing else on this pin's net (EquipotentialView::
     // markUnconnected()): drawn with a no-connect cross, never "open".
     bool unconnected = false;
+    char inlineConstant = 0;
+    std::vector<std::pair<int, char>> inlineConstantBits;  // collapsed bus
+    std::string inlineConstantLabel;
     // Open review threads on this pin's term (ReviewStore::pinThreads):
     // a numbered disc by the pin, in `reviewColor`, like a box's badge.
     int   reviewOpen = 0;

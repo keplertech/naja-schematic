@@ -25,6 +25,7 @@ class EquipotentialView {
       // with the no-connect cross at once (markUnconnected()).
       bool                 unconnected = false;
       DirectionStatus      directionStatus = DirectionStatus::Declared;
+      char                 inlineConstant = 0;
     };
 
     // One instance to draw on its own, with its full interface and no net

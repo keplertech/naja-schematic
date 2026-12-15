@@ -39,6 +39,7 @@ void buildItems(const Equipotential* eq,
         item.blackbox    = occ.blackbox;
         item.inverted    = occ.term.inverted;
         item.constantValue = occ.constantValue;
+        item.inlineConstant = occ.term.inlineConstant;
         if (occ.term.net) {
             item.netName = displayNetLabel(*occ.term.net, occ.term.netId);
             // In the instance's parent design.
@@ -260,10 +261,36 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
     // Every pin a piece has; an opened instance's net also has the
     // instance's own pins (its terms).
     std::map<PinKey, std::vector<size_t>> piecesOfPin;
+    std::map<PinKey, char> inlineInputs;
+    std::set<PinKey> outsidePins, graphPins;
     for (size_t i = 0; i < pieces.size(); ++i) {
-        for (const auto& occ : pieces[i].eq->occurrences) piecesOfPin[pinKey(occ.path, occ.term)].push_back(i);
+        for (const auto& occ : pieces[i].eq->occurrences) {
+            const auto key = pinKey(occ.path, occ.term);
+            piecesOfPin[key].push_back(i);
+            if (!opened.count(occ.path)) continue;
+            outsidePins.insert(key);
+            if (occ.term.inlineConstant) inlineInputs.emplace(key, occ.term.inlineConstant);
+        }
+        if (const auto& graph = pieces[i].eq->graph) {
+            for (const auto& edge : graph->edges) {
+                if (!edge.port || !opened.count(edge.path)) continue;
+                const auto key = pinKey(edge.path, edge.pin);
+                graphPins.insert(key);
+                outsidePins.insert(key);
+                piecesOfPin[key].push_back(i);
+            }
+        }
         if (pieces[i].owner)
             for (const auto& t : pieces[i].eq->terms) piecesOfPin[pinKey(pieces[i].owner->path, t)].push_back(i);
+    }
+    for (const auto& key : graphPins) inlineInputs.erase(key);  // handled by splitNet()
+    for (const Piece& piece : pieces) {
+        if (!piece.owner) continue;
+        for (const auto& term : piece.eq->terms) {
+            if (!term.inlineConstant) continue;
+            const auto key = pinKey(piece.owner->path, term);
+            if (!outsidePins.count(key)) inlineInputs.emplace(key, term.inlineConstant);
+        }
     }
     // Joined where they share a pin, when an opened instance's net is one
     // of them (two shown nets stay apart, as they're drawn without it).
@@ -274,6 +301,7 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
         return i;
     };
     for (const auto& [key, ids] : piecesOfPin) {
+        if (inlineInputs.count(key)) continue;  // the input flag drives the inside separately
         if (std::none_of(ids.begin(), ids.end(), [&](size_t i) { return pieces[i].owner != nullptr; })) continue;
         for (size_t k = 1; k < ids.size(); ++k) parent[find(ids[k])] = find(ids[0]);
     }
@@ -338,25 +366,30 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
         std::vector<InstTermOccurrence> flagOccs;  // appended after: `anchors` points into the list
         for (const auto& f : flags) {
             const InstancePath& owner = f.owner->path;
+            const auto key = pinKey(owner, *f.term);
+            const auto literal = inlineInputs.find(key);
             bool alone = std::all_of(anchors.begin(), anchors.end(),
                                      [&](const InstancePath* a) { return strictlyInside(owner, *a); });
             for (const auto& g : flags)
                 alone = alone && (g.owner->path == owner || strictlyInside(owner, g.owner->path));
-            if (!alone) continue;
+            if (!alone && literal == inlineInputs.end()) continue;
             InstTermOccurrence occ;
             occ.path = owner;
-            occ.path.push_back({ kBoundaryIdBase + flagIndex[pinKey(owner, *f.term)], "" });
+            occ.path.push_back({ kBoundaryIdBase + flagIndex[key], "" });
             occ.pathIds    = pathIds(owner);
             occ.pathModels = f.owner->pathModels;
             occ.pathModels.push_back("");
             occ.term       = *f.term;
+            if (literal != inlineInputs.end()) occ.term.inlineConstant = literal->second;
             // Seen from inside: an input pin drives the net, an output
             // receives it.
             occ.term.direction = f.term->direction == Direction::Input  ? Direction::Output
                                : f.term->direction == Direction::Output ? Direction::Input
                                                                         : Direction::Inout;
             occ.bit_term_count = 1;
-            view.boundary[occ.path] = { owner, f.owner->pathModels, *f.term };
+            BitTerm outerTerm = *f.term;
+            outerTerm.inlineConstant = occ.term.inlineConstant;
+            view.boundary[occ.path] = { owner, f.owner->pathModels, std::move(outerTerm) };
             flagOccs.push_back(std::move(occ));
         }
         for (auto& occ : flagOccs) {
@@ -471,6 +504,20 @@ std::optional<Equipotential> addConstantSources(const Equipotential& eq,
                                                 const std::function<unsigned(const ConstantKey&)>& idOf) {
     if (eq.constantSources.empty()) return std::nullopt;
     Equipotential out = eq;
+    // Keep an explicit source and the original wiring when the body has
+    // competing drivers. A partial trace can still have multiple sources.
+    const bool ambiguous = eq.constantSources.size() != 1
+        || std::any_of(eq.terms.begin(), eq.terms.end(), [](const BitTerm& t) {
+            return t.direction != Direction::Output;
+        })
+        || std::any_of(eq.occurrences.begin(), eq.occurrences.end(), [](const InstTermOccurrence& occ) {
+            return occ.term.direction != Direction::Input;
+        });
+    if (ambiguous) {
+        for (auto& occ : out.occurrences) occ.term.inlineConstant = 0;
+        if (out.graph)
+            for (auto& edge : out.graph->edges) edge.pin.inlineConstant = 0;
+    }
     for (const ConstantSource& src : eq.constantSources) {
         if (!src.value) continue;
         const ConstantKey key{ src.path, src.netId.value_or(~0u), src.netBit.value_or(-1) };
@@ -1764,10 +1811,12 @@ FanoutPlan planFanout(const std::vector<FanoutNet>& nets, int maxSinks, FanoutGr
     for (size_t ni = 0; ni < nets.size(); ++ni) plan.groupOf[ni].assign(nets[ni].receivers.size(), -1);
     if (maxSinks <= 0) return plan;
 
-    auto isSink = [](const Item& it) { return !it.isTerm; };
+    auto isSink = [](const Item& it) { return !it.isTerm && !it.inlineConstant; };
     std::set<InstancePath> shown = pinned;
-    for (const auto& net : nets)
+    for (const auto& net : nets) {
         for (const auto& d : net.drivers) if (!d.isTerm) shown.insert(d.path);
+        for (const auto& r : net.receivers) if (r.inlineConstant) shown.insert(r.path);
+    }
     // Nets with few enough sinks draw them all.
     std::vector<size_t> big;
     for (size_t ni = 0; ni < nets.size(); ++ni) {
@@ -1947,11 +1996,13 @@ std::optional<NetSegments> splitNet(const NetGraph& graph, const std::vector<std
             pin.name      = edge.pin.getString();
             pin.direction = edge.pin.direction;
             pin.entering  = entering;
+            if (entering && !reached.count(there)) pin.inlineConstant = edge.pin.inlineConstant;
             const int pi = int(out.pins.size());
+            const bool wiredOutside = !pin.inlineConstant;
             out.pins.push_back(std::move(pin));
             // Here's face receives; the face beyond drives its segment --
             // unless that one's reached already (a loop): it receives there too.
-            segment(here).receivers.push_back({ -1, pi, !entering });
+            if (wiredOutside) segment(here).receivers.push_back({ -1, pi, !entering });
             if (reached.insert(there).second) {
                 NetSegment& beyond = segment(there);
                 beyond.source = { -1, pi, entering };

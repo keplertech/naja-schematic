@@ -946,6 +946,15 @@ symbols (`drawTieInstance()`), X and Z as a tag holding the letter (SVG
 `data-constant`). An undriven net
 has none. Older replies (no fields) draw as before.
 
+An input bit connected directly to an unnamed scalar literal net carries
+`"inline_constant": "0"` (or `"1"`, `"x"`, `"z"`) in occurrence,
+interface and hierarchy-crossing pin entries. In an opened view's
+`terms` entry it describes the connection outside the module. The viewer
+draws a symbol on each such input and omits that branch from routing. A
+named net driven by an assign still routes from its constant source,
+even when Naja shares that source with inline inputs. A collapsed bus
+shows a compact annotation with the tied bits listed in its tooltip.
+
 Occurrence `path` entries (in `equipotential_response` and each
 `trace_driver_response` net) are `[name, child_id, model_name]`; the third
 element is optional on parse (`InstTermOccurrence::pathModels`, `""` when

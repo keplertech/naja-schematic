@@ -184,6 +184,12 @@ static void readPinNet(const json& j, BitTerm& term) {
   if (j.contains("net_bit") && j["net_bit"].is_number_integer()) term.netBit = j["net_bit"].get<int>();
 }
 
+char readInlineConstant(const json& pin) {
+  const auto it = pin.find("inline_constant");
+  return it != pin.end() && it->is_string()
+      ? constantValueFromString(it->get_ref<const std::string&>()) : 0;
+}
+
 // [name, child_id, model] levels, as occurrence paths carry them.
 static bool readLevels(const json& j, InstancePath& path, std::vector<std::string>& models) {
   if (!j.is_array()) return false;
@@ -244,6 +250,7 @@ static std::optional<NetGraph> readNetGraph(const json& j, const Equipotential& 
       edge.pin.name      = pin.value("name", std::string());
       edge.pin.child_id  = pin["child_id"].get<unsigned>();
       edge.pin.direction = intToDirection(pin.value("direction", 2));
+      edge.pin.inlineConstant = readInlineConstant(pin);
       if (pin.contains("bit") && pin["bit"].is_number_integer()) edge.pin.bit = pin["bit"].get<int>();
     }
     g.edges.push_back(std::move(edge));
@@ -272,6 +279,7 @@ void from_json(const json& j, Equipotential& e) {
         term.bit = std::nullopt;
       }
       readPinNet(termJson, term);
+      term.inlineConstant = readInlineConstant(termJson);
 
       e.terms.push_back(std::move(term));
     }
@@ -321,6 +329,7 @@ void from_json(const json& j, Equipotential& e) {
       }
 
       readPinNet(occJson, term);
+      term.inlineConstant = readInlineConstant(occJson);
 
       occurrence.term = std::move(term);
 
