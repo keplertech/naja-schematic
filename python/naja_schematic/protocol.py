@@ -346,26 +346,39 @@ def model_fields(model):
     return fields, model.getSourceDeclaration() is not None
 
 
-def serialize_model(model, child_id, name, instance=None, models=None):
-    """An instance entry (a tree row), or the top design's with no
-    `instance`. `models`, a dict kept over one reply, holds each model's
-    model_fields(): a gate-level module has a hundred thousand instances of
-    a few dozen cells, and classifying the cell (get_primitive_type()) is
-    most of the cost of an entry."""
-    if models is None:
-        fields, declared = model_fields(model)
-    else:
+def serialize_model(model, child_id, name):
+    """The top design's entry (the tree's root): an instance entry with
+    the model's fields inline."""
+    fields, _ = model_fields(model)
+    return with_sources({"name": name, "child_id": child_id, **fields},
+                        has_sources(model))
+
+
+def instance_entries(instances):
+    """A tree level's `models` and `children`: each model's
+    model_fields() once in `models`, in order of first use, and per
+    instance only its own fields, naming its model by index -- a gate-level
+    module has a hundred thousand instances of a few dozen cells, so
+    repeating the model's fields made most of the reply, and classifying the
+    cell (get_primitive_type()) most of the cost of an entry. Assigns are
+    left out."""
+    models, children, index = [], [], {}
+    for instance in instances:
+        model = instance.getModel()
+        if model.isAssign():
+            continue
         key = _design_key(model)
-        cached = models.get(key)
-        if cached is None:
-            cached = models[key] = model_fields(model)
-        fields, declared = cached
-    result = {"name": name, "child_id": child_id, **fields}
-    if instance is None:
-        return with_sources(result, has_sources(model))
-    # has_sources(instance, model), with the model's part from the cache.
-    return with_sources(result, declared or instance.hasSourceReferences()
-                        or instance.hasSourceLoc())
+        entry = index.get(key)
+        if entry is None:
+            fields, declared = model_fields(model)
+            entry = index[key] = (len(models), declared)
+            models.append(fields)
+        position, declared = entry
+        # has_sources(instance, model), with the model's part from the table.
+        children.append(with_sources(
+            {"name": instance.getName(), "child_id": instance.getID(), "model": position},
+            declared or instance.hasSourceReferences() or instance.hasSourceLoc()))
+    return models, children
 
 
 def direction_to_int(direction):
@@ -1011,20 +1024,13 @@ def _handle_design_request(u, request):
         }]
 
     if req_type in {"load_primitives", "load_instances"}:
-        children = []
-        models = {}
-        instances = (design.getPrimitiveInstances()
-                     if req_type == "load_primitives"
-                     else design.getNonPrimitiveInstances())
-        for instance in instances:
-            model = instance.getModel()
-            if model.isAssign():
-                continue
-            children.append(serialize_model(
-                model, instance.getID(), instance.getName(), instance, models))
+        models, children = instance_entries(
+            design.getPrimitiveInstances() if req_type == "load_primitives"
+            else design.getNonPrimitiveInstances())
         return [{
             "response": req_type.replace("load_", "") + "_response",
             "gui_id": gui_id,
+            "models": models,
             "children": children
         }]
 

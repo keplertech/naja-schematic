@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -628,11 +629,23 @@ struct LoadedProvider {
     return replies.empty() ? json() : replies[0];
   }
 
+  // A tree level's children (`request`: load_instances/load_primitives),
+  // each with its model's fields from the reply's table merged in.
+  json children(const std::string& request, const json& designRef) {
+    const json reply = ask({{"request", request}, {"design_ref", designRef}});
+    json out = json::array();
+    for (const auto& c : reply.at("children")) {
+      json entry = reply.at("models").at(c.at("model").get<size_t>());
+      entry.update(c);
+      out.push_back(std::move(entry));
+    }
+    return out;
+  }
+
   // name -> primitive_type of the primitives directly in `designRef`.
   std::map<std::string, std::string> primitiveTypes(const json& designRef) {
     std::map<std::string, std::string> types;
-    const json reply = ask({{"request", "load_primitives"}, {"design_ref", designRef}});
-    for (const auto& c : reply["children"])
+    for (const auto& c : children("load_primitives", designRef))
       types[c["model_name"].get<std::string>()] = c["primitive_type"].get<std::string>();
     return types;
   }
@@ -652,7 +665,7 @@ TEST(ProviderLoading, LoadsVHDLInAnyFileOrder) {
   EXPECT_EQ(root["name"], "top");
   EXPECT_TRUE(root.value("has_sources", false));  // naja's VHDL frontend records declarations
 
-  json instances = p.ask({{"request", "load_instances"}, {"design_ref", root["design_ref"]}})["children"];
+  json instances = p.children("load_instances", root["design_ref"]);
   ASSERT_EQ(instances.size(), 1u);
   EXPECT_EQ(instances[0]["name"], "u_leaf");
   EXPECT_EQ(p.primitiveTypes(instances[0]["design_ref"])["naja_mux2__w1"], "mux");
@@ -717,7 +730,7 @@ TEST(ProviderLoading, WordBitwiseTermsKeepTheirBusNames) {
   p.provider.loadSystemVerilog({testData("sv/gates.sv")});
   ASSERT_TRUE(p.provider.hasDesign());
   json root = p.ask({{"request", "load_root"}})["root"];
-  json prims = p.ask({{"request", "load_primitives"}, {"design_ref", root["design_ref"]}})["children"];
+  json prims = p.children("load_primitives", root["design_ref"]);
   bool sawGate = false;
   for (const auto& gate : prims) {
     if (gate["model_name"] != "naja_bitwise_and__n2_w1" &&
@@ -756,4 +769,64 @@ TEST(ProviderLoading, WordLevelOperatorsGetTheirPrimitiveType) {
   EXPECT_EQ(types["naja_bitwise_not__n1_w4"], "inv");
   EXPECT_EQ(types["naja_bitwise_and__n2_w1"], "and");
   EXPECT_EQ(types.size(), 17u);  // no scalar gates in place of word operators
+}
+
+// A tree level sends each model's fields once, in "models", in order of
+// first use, and per child only its own fields and its model's index: a
+// gate-level module has a hundred thousand instances of a few dozen cells.
+TEST(ProviderLoading, ATreeLevelSendsEachModelOnce) {
+  LoadedProvider p;
+  // 30 cells: INV, AND2, INV, AND2, ... then one BUF.
+  auto* db = NLDB::create(NLUniverse::get());
+  auto* prims = NLLibrary::create(db, NLLibrary::Type::Primitives, NLName("level_prims"));
+  auto cell = [&](const char* name) {
+    auto* d = SNLDesign::create(prims, SNLDesign::Type::Primitive, NLName(name));
+    SNLScalarTerm::create(d, SNLTerm::Direction::Input, NLName("A"));
+    SNLScalarTerm::create(d, SNLTerm::Direction::Output, NLName("Y"));
+    return d;
+  };
+  auto* inv = cell("INV");
+  auto* and2 = cell("AND2");
+  auto* buf = cell("BUF");
+  auto* top = SNLDesign::create(NLLibrary::create(db, NLName("level_work")), NLName("level"));
+  for (int i = 0; i < 30; ++i)
+    SNLInstance::create(top, i % 2 ? and2 : inv, NLName("g" + std::to_string(i)));
+  SNLInstance::create(top, buf, NLName("last"));
+  db->setTopDesign(top);
+  p.provider.setDB(db);
+
+  json root = p.ask({{"request", "load_root"}})["root"];
+  const json reply = p.ask({{"request", "load_primitives"}, {"design_ref", root["design_ref"]},
+                            {"gui_id", 3}});
+  EXPECT_EQ(reply["response"], "primitives_response");
+  EXPECT_EQ(reply["gui_id"], 3);
+  const json& models = reply.at("models");
+  const json& children = reply.at("children");
+  ASSERT_EQ(models.size(), 3u);
+  ASSERT_EQ(children.size(), 31u);
+  EXPECT_EQ(models[0]["model_name"], "INV");
+  EXPECT_EQ(models[1]["model_name"], "AND2");
+  EXPECT_EQ(models[2]["model_name"], "BUF");
+  EXPECT_EQ(children[4], json({{"name", "g4"}, {"child_id", 4}, {"model", 0}}));
+  EXPECT_EQ(children[5]["model"], 1);
+  EXPECT_EQ(children[30]["name"], "last");
+  EXPECT_EQ(children[30]["model"], 2);
+
+  std::set<std::string> refs;
+  for (const auto& m : models) {
+    EXPECT_TRUE(refs.insert(m.at("design_ref").dump()).second) << "model sent twice: " << m.dump();
+    for (const char* key : {"model_name", "primitive_type", "has_terms", "has_primitives",
+                            "has_instances", "has_nets"})
+      EXPECT_TRUE(m.contains(key)) << key << " missing from " << m.dump();
+  }
+  size_t nextNew = 0;
+  for (const auto& c : children) {
+    for (auto it = c.begin(); it != c.end(); ++it)
+      EXPECT_TRUE(it.key() == "name" || it.key() == "child_id" || it.key() == "model" ||
+                  it.key() == "has_sources") << it.key() << " in a child: " << c.dump();
+    const auto index = c.at("model").get<size_t>();
+    ASSERT_LE(index, nextNew) << "models out of first-use order";
+    if (index == nextNew) ++nextNew;
+  }
+  EXPECT_EQ(nextNew, models.size());  // every model is used
 }

@@ -119,24 +119,68 @@ TEST(InstanceResponseJson, MissingNameDefaultsEmpty) {
   EXPECT_EQ(r.child_id, 0u);
 }
 
-TEST(InstancesResponseJson, ParsesChildrenArray) {
-  json j = {
-    {"gui_id", 5},
-    {"children", json::array({
-      {
-        {"name", "a"},
-        {"design_ref", {{"db_id", 1}, {"library_id", 1}, {"design_id", 1}}},
-        {"has_primitives", false},
-        {"has_instances", false},
-        {"has_terms", false},
-        {"has_nets", false},
-      },
-    })},
-  };
+// A tree level sends each model's fields once, in "models"; a child names
+// its entry by index and carries only its own name, id and has_sources.
+TEST(InstancesResponseJson, ChildrenTakeTheirModelsFieldsFromTheTable) {
+  json j = json::parse(R"({"gui_id": 5,
+    "models": [
+      {"model_name": "AND2", "primitive_type": "and",
+       "design_ref": {"db_id": 1, "library_id": 2, "design_id": 3},
+       "has_terms": true, "has_primitives": false, "has_instances": false, "has_nets": false},
+      {"model_name": "sub", "primitive_type": "unknown",
+       "design_ref": {"db_id": 1, "library_id": 1, "design_id": 9},
+       "has_terms": true, "has_primitives": true, "has_instances": true, "has_nets": true,
+       "blackbox": "user"}],
+    "children": [
+      {"name": "g0", "child_id": 0, "model": 0, "has_sources": true},
+      {"name": "u_sub", "child_id": 4, "model": 1},
+      {"name": "", "child_id": 7, "model": 0}]})");
   InstancesResponseJson r = j.get<InstancesResponseJson>();
   EXPECT_EQ(r.gui_id, 5);
+  ASSERT_EQ(r.children.size(), 3u);
+
+  const auto& g0 = r.children[0];
+  EXPECT_EQ(g0.name, "g0");
+  EXPECT_EQ(g0.child_id, 0u);
+  EXPECT_EQ(g0.model_name, "AND2");
+  EXPECT_EQ(g0.primitive_type, PrimitiveType::And);
+  EXPECT_EQ(g0.design_ref.design_id, 3);
+  EXPECT_TRUE(g0.has_terms);
+  EXPECT_FALSE(g0.has_instances);
+  EXPECT_TRUE(g0.has_sources);
+  EXPECT_EQ(g0.blackbox, BlackBoxKind::None);
+
+  const auto& sub = r.children[1];
+  EXPECT_EQ(sub.name, "u_sub");
+  EXPECT_EQ(sub.child_id, 4u);
+  EXPECT_EQ(sub.model_name, "sub");
+  EXPECT_EQ(sub.design_ref.design_id, 9);
+  EXPECT_TRUE(sub.has_instances);
+  EXPECT_TRUE(sub.has_nets);
+  EXPECT_FALSE(sub.has_sources);
+  EXPECT_EQ(sub.blackbox, BlackBoxKind::User);
+
+  // The same model again: its fields, not the previous child's own ones.
+  const auto& anon = r.children[2];
+  EXPECT_EQ(anon.name, "");
+  EXPECT_EQ(anon.child_id, 7u);
+  EXPECT_EQ(anon.model_name, "AND2");
+  EXPECT_FALSE(anon.has_sources);
+}
+
+// A child naming no entry of the table (or none at all) is dropped, not
+// shown with made-up fields.
+TEST(InstancesResponseJson, AChildWithNoModelIsDropped) {
+  json j = json::parse(R"({"gui_id": 2,
+    "models": [{"model_name": "INV", "design_ref": {"db_id": 1, "library_id": 1, "design_id": 1},
+                "has_terms": true, "has_primitives": false, "has_instances": false, "has_nets": false}],
+    "children": [{"name": "a", "child_id": 0, "model": 1},
+                 {"name": "b", "child_id": 1},
+                 {"name": "c", "child_id": 2, "model": 0}]})");
+  InstancesResponseJson r = j.get<InstancesResponseJson>();
   ASSERT_EQ(r.children.size(), 1u);
-  EXPECT_EQ(r.children[0].name, "a");
+  EXPECT_EQ(r.children[0].name, "c");
+  EXPECT_EQ(r.children[0].model_name, "INV");
 }
 
 TEST(InstancesResponseJson, MissingChildrenIsEmpty) {

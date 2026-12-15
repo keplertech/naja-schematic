@@ -50,7 +50,8 @@ def test_design_requests(top):
     assert [c["name"] for c in inst["children"]] == ["u_sub"]
 
     (prims,) = handle_request({"request": "load_primitives", "design_ref": ref})
-    assert [(c["name"], c["model_name"]) for c in prims["children"]] == [("r", "FDRE")]
+    assert [(c["name"], prims["models"][c["model"]]["model_name"])
+            for c in prims["children"]] == [("r", "FDRE")]
 
     terms = top_terms(top)
     assert terms["d"]["msb"] == 1 and terms["d"]["lsb"] == 0
@@ -71,11 +72,12 @@ def test_design_requests(top):
     assert not port["s"]
 
 
-def test_instance_levels_classify_each_model_once(top, monkeypatch):
-    # A tree level reuses each model's fields across its instances (a
-    # gate-level module has a hundred thousand instances of a few dozen
-    # cells): the entries are those of instances serialized one by one,
-    # and each model is classified once per reply.
+def test_instance_levels_send_each_model_once(top, monkeypatch):
+    # A tree level sends each model's fields once, in "models" (a gate-level
+    # module has a hundred thousand instances of a few dozen cells), and a
+    # child only its own fields and its model's index: merged back, the
+    # entries are those of instances serialized one by one, and each model
+    # is classified once per reply.
     def designs(design, seen):
         if protocol._design_key(design) in seen:
             return
@@ -84,28 +86,77 @@ def test_instance_levels_classify_each_model_once(top, monkeypatch):
             designs(instance.getModel(), seen)
     seen = {}
     designs(naja.NLUniverse.get().getTopDesign(), seen)
+
+    def one_by_one(instance):
+        model = instance.getModel()
+        entry = {"name": instance.getName(), "child_id": instance.getID(),
+                 **protocol.model_fields(model)[0]}
+        return protocol.with_sources(entry, protocol.has_sources(instance, model))
+
     classify = protocol.get_primitive_type
     calls = []
     monkeypatch.setattr(protocol, "get_primitive_type",
                         lambda model: calls.append(model) or classify(model))
+    levels = 0
     for design in seen.values():
         ref = {"db_id": design.getDB().getID(), "library_id": design.getLibrary().getID(),
                "design_id": design.getID()}
         for request, instances in (("load_primitives", design.getPrimitiveInstances()),
                                    ("load_instances", design.getNonPrimitiveInstances())):
-            expected = [protocol.serialize_model(i.getModel(), i.getID(), i.getName(), i)
-                        for i in instances if not i.getModel().isAssign()]
+            instances = [i for i in instances if not i.getModel().isAssign()]
+            expected = [one_by_one(i) for i in instances]
             calls.clear()
             (reply,) = handle_request({"request": request, "design_ref": ref})
-            assert reply["children"] == expected
-            assert len(calls) == len({protocol._design_key(m) for m in calls})
+            models = reply["models"]
+            assert all(set(c) <= {"name", "child_id", "model", "has_sources"}
+                       for c in reply["children"])
+            merged = [{**{k: v for k, v in c.items() if k != "model"}, **models[c["model"]]}
+                      for c in reply["children"]]
+            assert merged == expected
+            # One entry per model, in order of first use, each one used.
+            refs = [json.dumps(m["design_ref"], sort_keys=True) for m in models]
+            assert len(refs) == len(set(refs))
+            first_use = list(dict.fromkeys(c["model"] for c in reply["children"]))
+            assert first_use == list(range(len(models)))
+            assert len(calls) == len({protocol._design_key(m) for m in calls}) == len(models)
+            levels += bool(instances)
+    assert levels
+
+
+def test_a_level_of_many_instances_of_one_model_has_one_model_entry():
+    # The case the table is for: many instances of one cell. Built in a
+    # subprocess, which keeps it out of the session's universe.
+    script = (
+        "import json\n"
+        "from najaeda import naja\n"
+        "from naja_schematic.protocol import handle_request\n"
+        "db = naja.NLDB.create(naja.NLUniverse.create())\n"
+        "prims = naja.NLLibrary.createPrimitives(db, 'prims')\n"
+        "cell = naja.SNLDesign.createPrimitive(prims, 'INV')\n"
+        "naja.SNLScalarTerm.create(cell, naja.SNLTerm.Direction.Input, 'A')\n"
+        "naja.SNLScalarTerm.create(cell, naja.SNLTerm.Direction.Output, 'Y')\n"
+        "lib = naja.NLLibrary.create(db, 'work')\n"
+        "level = naja.SNLDesign.create(lib, 'level')\n"
+        "for i in range(100): naja.SNLInstance.create(level, cell, f'g{i}')\n"
+        "ref = {'db_id': db.getID(), 'library_id': lib.getID(), 'design_id': level.getID()}\n"
+        "(reply,) = handle_request({'request': 'load_primitives', 'design_ref': ref})\n"
+        "cell_ref = {'db_id': db.getID(), 'library_id': prims.getID(), 'design_id': cell.getID()}\n"
+        "print(json.dumps({'reply': reply, 'cell_ref': cell_ref}))\n")
+    run = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    out = json.loads(run.stdout.strip().splitlines()[-1])
+    reply = out["reply"]
+    assert [m["model_name"] for m in reply["models"]] == ["INV"]
+    assert reply["models"][0]["design_ref"] == out["cell_ref"]
+    assert reply["children"] == [{"name": f"g{i}", "child_id": i, "model": 0}
+                                 for i in range(100)]
 
 
 def test_instance_requests_echo_the_instance_path(top):
     # The viewer tags these requests with the box's instance path, a list of
     # names (one can contain "/"), and matches the reply by it.
     (inst,) = handle_request({"request": "load_instances", "design_ref": root(top)["design_ref"]})
-    sub_ref = inst["children"][0]["design_ref"]
+    sub_ref = inst["models"][inst["children"][0]["model"]]["design_ref"]
     path = ["u_sub", "a/b"]
     (terms,) = handle_request({"request": "expand_instance_terms",
                                "instance_path": path, "design_ref": sub_ref})
