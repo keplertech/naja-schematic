@@ -263,7 +263,10 @@ the top sheet (`showPageStart()`): lists of pins as the native
 `LocalSNLProvider::termRequest()`, each a colored trace; one that doesn't
 resolve logs an error. Any WASM page may also set `Module.najaLayout`
 (`{"schematic_share", "left_width"}`, the panel split, as a demo
-recording's keys; `applyPageLayout()`).
+recording's keys; `applyPageLayout()`), and `Module.najaOnMessage(json)`,
+called with every message the viewer gets, whole (`naja_on_message()` in
+`AppMessages.cpp`): the log keeps only each message's first bytes
+(`Console::abbreviate()`).
 `LocalSNLProvider::loadSNL()` refuses there. File > Open Verilog/
 SystemVerilog/VHDL... are the native dialogs (`NAJA_SCHEMATIC_HAS_NAJA` in
 `AppLogic.h` marks a build that links naja); their Browse buttons open the
@@ -286,7 +289,7 @@ touch-only device a "needs a mouse" notice that holds the wasm back
 `demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it,
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
 unless every design loads with its expected top, its start trace answered
-with some nets, its tour stepped through and no console error (and a
+with some nets (read through `Module.najaOnMessage`, set by an init script), its tour stepped through and no console error (and a
 phone gets the notice) -- add a design to both `demo.js` and
 its `EXPECTED_TOPS`. A design is a gzip-compressed netlist kept in
 `demo/designs/` (naja reads it as it is; tinyRocket, with the sky130

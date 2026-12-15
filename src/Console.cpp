@@ -95,6 +95,14 @@ void Console::Error(const std::string& msg) {
 
 #endif
 
+std::string Console::abbreviate(std::string_view msg, size_t max) {
+  if (msg.size() <= max) return std::string(msg);
+  // Not inside a UTF-8 sequence.
+  size_t cut = max;
+  while (cut > 0 && (static_cast<unsigned char>(msg[cut]) & 0xC0) == 0x80) --cut;
+  return std::string(msg.substr(0, cut)) + "... (" + std::to_string(msg.size()) + " bytes)";
+}
+
 void Console::setVerbose(bool v) {
   Buffer& b = buffer();
   std::lock_guard<std::mutex> lock(b.mutex);

@@ -71,6 +71,36 @@ def test_design_requests(top):
     assert not port["s"]
 
 
+def test_instance_levels_classify_each_model_once(top, monkeypatch):
+    # A tree level reuses each model's fields across its instances (a
+    # gate-level module has a hundred thousand instances of a few dozen
+    # cells): the entries are those of instances serialized one by one,
+    # and each model is classified once per reply.
+    def designs(design, seen):
+        if protocol._design_key(design) in seen:
+            return
+        seen[protocol._design_key(design)] = design
+        for instance in design.getInstances():
+            designs(instance.getModel(), seen)
+    seen = {}
+    designs(naja.NLUniverse.get().getTopDesign(), seen)
+    classify = protocol.get_primitive_type
+    calls = []
+    monkeypatch.setattr(protocol, "get_primitive_type",
+                        lambda model: calls.append(model) or classify(model))
+    for design in seen.values():
+        ref = {"db_id": design.getDB().getID(), "library_id": design.getLibrary().getID(),
+               "design_id": design.getID()}
+        for request, instances in (("load_primitives", design.getPrimitiveInstances()),
+                                   ("load_instances", design.getNonPrimitiveInstances())):
+            expected = [protocol.serialize_model(i.getModel(), i.getID(), i.getName(), i)
+                        for i in instances if not i.getModel().isAssign()]
+            calls.clear()
+            (reply,) = handle_request({"request": request, "design_ref": ref})
+            assert reply["children"] == expected
+            assert len(calls) == len({protocol._design_key(m) for m in calls})
+
+
 def test_instance_requests_echo_the_instance_path(top):
     # The viewer tags these requests with the box's instance path, a list of
     # names (one can contain "/"), and matches the reply by it.

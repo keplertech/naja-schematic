@@ -547,7 +547,9 @@ class ViewerSession:
 
     @staticmethod
     def _stamp(message, generation):
-        return json.dumps({**message, "generation": generation})
+        # Compact: a large module's tree level is tens of megabytes, a tenth
+        # of which would be the default separators' spaces.
+        return json.dumps({**message, "generation": generation}, separators=(",", ":"))
 
     # -- viewer -> host ----------------------------------------------------
 

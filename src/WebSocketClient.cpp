@@ -22,7 +22,7 @@ EM_BOOL on_message(int eventType, const EmscriptenWebSocketMessageEvent* e, void
   auto* client = reinterpret_cast<WebSocketClient*>(userData);
   if (e->isText && e->data) {
     std::string msg(reinterpret_cast<const char*>(e->data), e->numBytes);
-    Console::Log("💬 Received: " + msg);
+    Console::Log("💬 Received: " + Console::abbreviate(msg));
     if (client->msg_cb) client->msg_cb(msg);
   }
   return EM_TRUE;
@@ -69,7 +69,7 @@ WebSocketClient::WebSocketClient(const std::string& url) {
 void WebSocketClient::send(const std::string& msg) const {
   if (socket > 0) {
     emscripten_websocket_send_utf8_text(socket, msg.c_str());
-    Console::Log( "Sent: " + msg );
+    Console::Log("Sent: " + Console::abbreviate(msg));
   }
 }
 

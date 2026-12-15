@@ -44,4 +44,10 @@ class Console {
     // dropped past kMaxEntries: the Log tab's badge.
     static size_t errorCount();
     static void clear();
+
+    // `msg` cut to its first `max` bytes, with its size, for logging a
+    // protocol message: a large design's reply is tens of megabytes,
+    // which would be copied into the log, echoed and drawn whole.
+    static constexpr size_t kMaxMessageLog = 300;
+    static std::string abbreviate(std::string_view msg, size_t max = kMaxMessageLog);
 };

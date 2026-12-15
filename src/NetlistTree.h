@@ -167,6 +167,27 @@ class NetlistTree {
     // The selection panel's rows for `instance`: its pins, then its
     // internal nets, filtered.
     void renderPanelRows(NetlistTreeNode* instance);
+    // The panel's rows as last filtered, and what they were filtered from:
+    // filtered again only when that changes, not every frame (an instance
+    // of a gate-level netlist has a hundred thousand nets).
+    struct PanelRows {
+      const NetlistTreeNode* terms {nullptr};
+      const NetlistTreeNode* nets {nullptr};
+      size_t termCount {0}, netCount {0};
+      std::string filter;
+      bool inputs {false}, outputs {false}, inouts {false}, internal {false};
+      const NetlistTreeNode* revealed {nullptr};
+      bool valid {false};
+      std::vector<NetlistTreeNode*> rows;
+      size_t total {0};  // the signals listed before filtering
+    };
+    PanelRows               panelRows_;
+    // findInstance()'s last answer, while no node has been made since
+    // (nodes are never removed): the panel asks for the selected instance
+    // every frame, and a level can hold a hundred thousand.
+    mutable std::optional<InstancePath> foundPath_;
+    mutable unsigned                    foundAtNextID_ {0};
+    mutable NetlistTreeNode*            found_ {nullptr};
     // Draws `rows` (siblings) one under the other. A closed row outside the
     // window's visible area is only its height, and its width when last
     // drawn: a level with thousands of rows costs what its visible ones do. Not skipped: a row a reveal opens

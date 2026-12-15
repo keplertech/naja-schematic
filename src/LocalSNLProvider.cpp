@@ -14,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 
 // naja core
 #include "NLUniverse.h"
@@ -1008,16 +1009,17 @@ std::string LocalSNLProvider::buildInstancesResponse(
       ? design->getPrimitiveInstances()
       : design->getNonPrimitiveInstances();
 
-    for (auto* inst : instances) {
-      auto* model = inst->getModel();
-      if (model && NLDB0::isAssign(model)) {
-        continue;
-      }
-      children.push_back({
-        {"name",           instanceName(inst)},
+    // The fields that depend on the model only, made once per model: a
+    // gate-level module has a hundred thousand instances of a few dozen
+    // cells, and classifying the cell (getPrimitiveType()) is most of the
+    // cost of an entry.
+    std::unordered_map<SNLDesign*, json> modelFields;
+    auto fieldsOf = [&](SNLDesign* model) -> const json& {
+      auto it = modelFields.find(model);
+      if (it != modelFields.end()) return it->second;
+      json fields = {
         {"model_name",     model ? designName(model) : ""},
         {"primitive_type", toString(getPrimitiveType(model))},
-        {"child_id",       static_cast<unsigned>(inst->getID())},
         {"design_ref", {
           {"db_id",      model ? static_cast<unsigned>(model->getDB()->getID()) : 0u},
           {"library_id", model ? static_cast<unsigned>(model->getLibrary()->getID()) : 0u},
@@ -1027,9 +1029,21 @@ std::string LocalSNLProvider::buildInstancesResponse(
         {"has_primitives", model && hasVisiblePrimitiveInstances(model)},
         {"has_instances",  model && !model->getNonPrimitiveInstances().empty()},
         {"has_nets",       model && hasVisibleNets(model)}
-      });
-      withSources(children.back(), instanceHasSources(inst));
-      withBlackbox(children.back(), model);
+      };
+      withBlackbox(fields, model);
+      return modelFields.emplace(model, std::move(fields)).first->second;
+    };
+
+    for (auto* inst : instances) {
+      auto* model = inst->getModel();
+      if (model && NLDB0::isAssign(model)) {
+        continue;
+      }
+      json child = fieldsOf(model);
+      child["name"]     = instanceName(inst);
+      child["child_id"] = static_cast<unsigned>(inst->getID());
+      withSources(child, instanceHasSources(inst));
+      children.push_back(std::move(child));
     }
   }
 
