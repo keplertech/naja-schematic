@@ -636,6 +636,10 @@ struct InstanceShape {
     // BoundaryPin), on its frame's edge: drawn as a frame pin (a marker on
     // the edge, its name inside) rather than a flag, open outside the frame.
     bool onFrameEdge = false;
+    // A "port" standing for an opened instance's pin, framed or not: a
+    // hierarchical pin, never drawn as a top-level port's flag (its path is
+    // the owner's plus a made-up segment).
+    bool hierPin = false;
     // The instance's cell model (the last of its path's model names; "" if
     // unknown), drawn under the symbol when `showModel` is set -- see
     // ViewOptions' instance_label. `hideName` leaves the name out (the

@@ -320,7 +320,9 @@ top-level port's name) and `data-driver-id-path`, plus
 `data-partial="true"` when some of its sinks are in a summary; every box a
 `<g class="instance">` with `data-path` (`u1/u2`), `data-id-path` (`3,7`)
 and `data-model`; every top-level port flag a `<g class="port">` with
-`data-name` and `data-direction`; every summary box a
+`data-name` and `data-direction`; every pin of an opened instance a
+`<g class="hier-pin">` with `data-name`, `data-direction` and its
+instance's `data-path`/`data-id-path`; every summary box a
 `<g class="summary">` with `data-group` and `data-count`; every module
 frame a `<g class="module">`. When a name holds `/` or `:` (escaped
 Verilog names can) or is empty, `data-path-json`/`data-driver-json` give
@@ -342,8 +344,9 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Click a box | Select the instance (also in the design tree; its pins and nets in the panel below the tree) |
 | Click a stacked (summary) box | Show the sinks it gathers (a net's sinks past *View > Fanout*'s limit) |
 | Click a wire | Select (highlight) its net |
-| Click a box's `+` glyph | Open the instance: its contents, laid out like a trace, in its frame; wires reaching its pins go on inside, and its pins with nothing outside are port flags in the frame. The `-` takes the `+`'s place on screen and the other boxes keep their columns; the view zooms out only if the contents need it. An instance of more than 250 instances isn't opened: the canvas says so and its `+` turns grey |
+| Click a box's `+` glyph | Open the instance: its contents, laid out like a trace, in its frame; wires reaching its pins go on inside, and its pins with nothing outside are hierarchical pins on the frame's edge (blue arrowheads, never the green flags of the top design's ports): click one to load its net outside. The `-` takes the `+`'s place on screen and the other boxes keep their columns; the view zooms out only if the contents need it. An instance of more than 250 instances isn't opened: the canvas says so and its `+` turns grey |
 | Click an opened instance's frame `-` glyph | Close it: its box again, its `+` where the `-` was |
+| Click a frame's `+` glyph (a module reached from inside it) | Open it: all its contents in its frame, as opening its box from the top would draw them |
 | Click a review badge (numbered disc) | Open its thread in the Review tab |
 | Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
 

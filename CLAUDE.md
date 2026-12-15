@@ -867,7 +867,12 @@ The viewer draws it as **frame pins** (with Show Hierarchy): a net with a
 graph is wired one segment at a time, each segment's wire tree inside its
 own frame, joined through pins on the frames' edges -- a marker where the
 wire crosses the edge and the pin's name inside, above the wire
-(`framePinLabelRect()`). `SchematicLayout::splitNet()` cuts the net: from
+(`framePinLabelRect()`). The marker is the **hierarchical pin** glyph
+(`drawHierPinMarker()`: an arrowhead pointing the way the signal flows, a
+diamond for an inout, in `SchematicPalette::hierPinLine`/`hierPinFill`),
+shared with an opened instance's pins (below). Green flags
+(`portFill`/`portLine`) are only ever the top design's ports, so a pin of
+a module never reads as a primary input or output. `SchematicLayout::splitNet()` cuts the net: from
 the driver's segment, a pin is on a frame's left edge when the signal flows
 in, its right edge when it flows out; nodes joined by an assign, or by a
 pin of a module with no frame, are one segment. A pin has two faces at one
@@ -881,8 +886,25 @@ inside, deepest frames first; their edges split the routing channels and
 they keep other segments' spines out (`RouteRegion`, `RouteNet::confined`),
 so a wire only enters a frame through one of its pins. A segment is named
 by the net at its source (`data-net`). A net without a graph, or one
-`splitNet()` can't map (a fanout summary on it, opened instances), is drawn
-whole, crossing frames as before.
+`splitNet()` can't map (a fanout summary on it), is drawn whole, crossing
+frames as before.
+
+**Same drawing from the top or from inside.** Opening instances from the
+top sheet down and reaching the same nets from a cell inside a module must
+end on the same drawing (the same shapes, pins, frame pins, labels and
+wires; positions may differ by the layout hints of the steps taken).
+`openInstances()` therefore gives every net it joins a graph
+(`composeOpenedGraph()`): the shown nets' graphs merged, one node per
+(design path, net id, bit); a shown net without one (a top sheet's: all its
+pins at one level) as one node at that level; each opened instance's net a
+node at the instance's path (several, chained by assign edges, when an
+assign joins nets there; the pins' `net`/`net_id` say which), with a port
+edge from the node one level up holding the instance's pin; its pins with
+nothing outside (`BoundaryPin`) on its node. A frame reached from inside
+(only what was explored drawn in it) has a "+" that opens it whole, as its
+box would. `TopDownBottomUp` in `tests/EquipotentialViewTest.cpp` explores
+one design both ways and compares the exports: extend it when either path
+changes.
 
 **Constant sources.** A net driven by a structural constant -- a net naja
 types `Assign0`/`Supply0`, `Assign1`/`Supply1`, `AssignX` or `AssignZ`
@@ -1055,10 +1077,17 @@ frame's edge (`InstanceShape::onFrameEdge`, inputs left, outputs right),
 kept out of the placement and put level with what it leads to inside
 (`stackEdgePins()`, as frame pins), drawn as a frame pin with an open
 stub outside the edge -- a click loads its net outside. Without frames
-it's a port flag among the contents, placed like a box and turned into a
-flag (`modelName` "port", a non-empty path) once laid out. The
+it's a flag among the contents, placed like a box and turned into a
+flag (`modelName` "port", a non-empty path) once laid out, but a
+hierarchical pin's (`InstanceShape::hierPin`, set either way): notched,
+in the hierarchical pin colors, its open circle past its outer end
+(`kHierFlagStub`), clickable like the edge pin; SVG `class="hier-pin"`
+with the instance's `data-path`/`data-id-path`, never `class="port"`.
+Its request stays pending (the pin filled) until the net outside arrives:
+its own entry on the inside net doesn't resolve it. The
 frame of an opened instance shows "-", which closes it and every
-instance opened inside it. Over the cap nothing opens: the canvas says
+instance opened inside it; any other frame (a module reached from inside
+it) shows "+", which opens it. Over the cap nothing opens: the canvas says
 why for a few seconds (and the Log), and its "+" is greyed
 (`InstanceShape::openRefused`). Opening or closing keeps the instance
 where it was on screen -- the "-" where the "+" was, zoomed out about it
@@ -1723,8 +1752,10 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   - `layoutHierarchyGroups()`: module frames (with room for their pins,
     and empty frames for feed-throughs); `splitNet()`: a net's segments
     and frame pins (see `"graph"` under Wire protocol).
-  - `openInstances()`: the nets drawn once instances are opened (see
-    `load_instance_view` under Wire protocol).
+  - `openInstances()`: the nets drawn once instances are opened, each
+    with a graph (`composeOpenedGraph()`), so they split at frame pins as
+    nets reached from inside do (see `load_instance_view` under Wire
+    protocol).
   - `foldIntoBoxes()`: a net's pins inside a box drawn closed, moved
     onto the box's pins (see `load_instance_view` under Wire protocol).
   - Fanout: `layeredPlacement(..., maxSinkRows)` deals a column's sinks

@@ -69,6 +69,182 @@ PinKey pinKey(const InstancePath& path, const BitTerm& t) { return { path, t.chi
 bool strictlyInside(const InstancePath& outer, const InstancePath& path) {
     return path.size() > outer.size() && std::equal(outer.begin(), outer.end(), path.begin());
 }
+
+// The graph of a net openInstances() joined: `shown` nets (none without a
+// graph, or nothing) merged -- one node per (design path, net, bit) -- and
+// each opened instance's net a node at the instance's path (one per net an
+// assign joins in it, chained by assign edges), with a port edge from the
+// node one level up that holds the instance's pin (a shown net's, or the
+// net of the opened instance it's in). The instance's pins with nothing
+// outside (`boundary`) are occurrences of its node. `termIndex`/`occIndex`
+// give where each pin ended up in the joined net (a pin missing from it --
+// an opened instance's -- is in no node).
+std::optional<NetGraph> composeOpenedGraph(
+        const std::vector<const Equipotential*>& shown,
+        const std::vector<std::pair<const OpenedInstance*, const Equipotential*>>& opened,
+        const std::map<std::pair<unsigned, int>, size_t>& termIndex,
+        const std::map<PinKey, size_t>& occIndex,
+        const std::map<InstancePath, BoundaryPin>& boundary) {
+    // A shown net without a graph: one design's net only (a top sheet's or
+    // an opened instance's, whose pins are all at one level), or nothing.
+    std::vector<std::optional<InstancePath>> levelOf(shown.size());
+    std::vector<std::vector<std::string>>    levelModels(shown.size());
+    for (size_t i = 0; i < shown.size(); ++i) {
+        const Equipotential* eq = shown[i];
+        if (eq->graph) continue;
+        std::optional<InstancePath> level;
+        if (!eq->terms.empty()) level = InstancePath{};
+        for (const auto& occ : eq->occurrences) {
+            if (occ.path.empty()) return std::nullopt;
+            InstancePath parent(occ.path.begin(), occ.path.end() - 1);
+            if (level && *level != parent) return std::nullopt;
+            if (!level) levelModels[i].assign(occ.pathModels.begin(),
+                                              occ.pathModels.size() == occ.path.size() ? occ.pathModels.end() - 1
+                                                                                       : occ.pathModels.end());
+            level = parent;
+        }
+        if (!level) return std::nullopt;
+        levelOf[i] = level;
+    }
+    NetGraph g;
+    // A node's identity: its design path, net id and bit; `anon` keeps apart
+    // the nodes of nets with no id (an older host's), never merged.
+    using NodeKey = std::tuple<InstancePath, unsigned, int, long>;
+    std::map<NodeKey, size_t> nodeOf;
+    std::vector<std::set<size_t>> occsOf, termsOf;
+    long anon = 0;
+    auto node = [&](const InstancePath& path, const std::vector<std::string>& models,
+                    const std::optional<std::string>& net, std::optional<unsigned> netId,
+                    std::optional<int> bit) {
+        const NodeKey key{ path, netId.value_or(0), bit.value_or(-1), netId ? -1 : anon++ };
+        auto [it, added] = nodeOf.emplace(key, g.nodes.size());
+        if (added) {
+            NetGraphNode n;
+            n.path = path;
+            n.pathModels = models;
+            n.net = net.value_or("");
+            n.netId = netId;
+            n.bit = bit;
+            g.nodes.push_back(std::move(n));
+            occsOf.emplace_back();
+            termsOf.emplace_back();
+        }
+        return it->second;
+    };
+    std::set<std::tuple<bool, size_t, size_t, InstancePath, unsigned, int>> edgeSeen;
+    auto edge = [&](bool port, size_t from, size_t to, const InstancePath& path,
+                    const std::vector<std::string>& models, const BitTerm& pin) {
+        if (from == to) return;
+        if (!edgeSeen.emplace(port, from, to, path, pin.child_id, pin.bit.value_or(-1)).second) return;
+        NetGraphEdge e;
+        e.port = port;
+        e.from = from;
+        e.to = to;
+        e.path = path;
+        e.pathModels = models;
+        e.pin = pin;
+        g.edges.push_back(std::move(e));
+    };
+    auto addOcc = [&](size_t n, const PinKey& key) {
+        if (auto it = occIndex.find(key); it != occIndex.end()) occsOf[n].insert(it->second);
+    };
+    // The node holding each pin, kept or not (an opened instance's pin: the
+    // node outside it, one level up).
+    std::map<PinKey, size_t> nodeOfPin;
+    // The edges into each hierarchical pin a shown graph crosses.
+    std::map<PinKey, size_t> innerOfEdgePin;
+
+    // A net's pins at one level (`path`): one node per net there, chained by
+    // assign edges (an assign joins them).
+    auto oneLevel = [&](const InstancePath& path, const std::vector<std::string>& models) {
+        return [&, path, models, first = std::optional<size_t>()](const BitTerm& t) mutable {
+            const size_t n = node(path, models, t.net, t.net ? std::optional<unsigned>(t.netId) : std::nullopt,
+                                  t.netBit);
+            if (first && *first != n) edge(false, *first, n, {}, {}, BitTerm{});
+            if (!first) first = n;
+            return n;
+        };
+    };
+    for (size_t i = 0; i < shown.size(); ++i) {
+        const Equipotential* eq = shown[i];
+        if (!eq->graph) {
+            auto at = oneLevel(*levelOf[i], levelModels[i]);
+            for (const auto& occ : eq->occurrences) {
+                const size_t n = at(occ.term);
+                const PinKey key = pinKey(occ.path, occ.term);
+                nodeOfPin.emplace(key, n);
+                addOcc(n, key);
+            }
+            for (const auto& t : eq->terms) {
+                const size_t n = at(t);
+                auto it = termIndex.find({ t.child_id, t.bit.value_or(-1) });
+                if (it != termIndex.end()) termsOf[n].insert(it->second);
+            }
+            continue;
+        }
+        const NetGraph& sg = *eq->graph;
+        std::vector<size_t> local;
+        for (const auto& sn : sg.nodes) {
+            const size_t n = node(sn.path, sn.pathModels, sn.net, sn.netId, sn.bit);
+            if (sn.constant) g.nodes[n].constant = sn.constant;
+            for (size_t o : sn.occurrences) {
+                if (o >= eq->occurrences.size()) continue;
+                const PinKey key = pinKey(eq->occurrences[o].path, eq->occurrences[o].term);
+                nodeOfPin.emplace(key, n);
+                addOcc(n, key);
+            }
+            for (size_t t : sn.terms) {
+                if (t >= eq->terms.size()) continue;
+                auto it = termIndex.find({ eq->terms[t].child_id, eq->terms[t].bit.value_or(-1) });
+                if (it != termIndex.end()) termsOf[n].insert(it->second);
+            }
+            local.push_back(n);
+        }
+        for (const auto& se : sg.edges) {
+            if (se.from >= local.size() || se.to >= local.size()) continue;
+            edge(se.port, local[se.from], local[se.to], se.path, se.pathModels, se.pin);
+            if (se.port) innerOfEdgePin.emplace(pinKey(se.path, se.pin), local[se.to]);
+        }
+    }
+
+    // Each opened instance's pins: the node inside the instance on each.
+    struct InnerPin { const OpenedInstance* owner; BitTerm term; size_t node; };
+    std::map<PinKey, InnerPin> innerPins;
+    for (const auto& [oi, eq] : opened) {
+        auto at = oneLevel(oi->path, oi->pathModels);
+        bool any = false;
+        for (const auto& occ : eq->occurrences) {
+            any = true;
+            const size_t n = at(occ.term);
+            const PinKey key = pinKey(occ.path, occ.term);
+            nodeOfPin.emplace(key, n);
+            addOcc(n, key);
+        }
+        for (const auto& t : eq->terms) {
+            any = true;
+            innerPins.emplace(pinKey(oi->path, t), InnerPin{ oi, t, at(t) });
+        }
+        if (!any) at(BitTerm{});  // a net with no pin at all: still its segment
+    }
+    for (const auto& [key, ip] : innerPins) {
+        // A pin with nothing outside: its flag, inside.
+        for (const auto& [flagPath, bp] : boundary)
+            if (bp.owner == ip.owner->path && bp.term.child_id == ip.term.child_id && bp.term.bit == ip.term.bit)
+                addOcc(ip.node, pinKey(flagPath, bp.term));
+        if (auto e = innerOfEdgePin.find(key); e != innerOfEdgePin.end()) {
+            // A shown graph already crosses the pin: its inner node is this one.
+            edge(false, e->second, ip.node, {}, {}, BitTerm{});
+            continue;
+        }
+        if (auto outer = nodeOfPin.find(key); outer != nodeOfPin.end())
+            edge(true, outer->second, ip.node, ip.owner->path, ip.owner->pathModels, ip.term);
+    }
+    for (size_t n = 0; n < g.nodes.size(); ++n) {
+        g.nodes[n].occurrences.assign(occsOf[n].begin(), occsOf[n].end());
+        g.nodes[n].terms.assign(termsOf[n].begin(), termsOf[n].end());
+    }
+    return g;
+}
 } // namespace
 
 OpenedView openInstances(const std::vector<const Equipotential*>& shown,
@@ -123,8 +299,8 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
         Equipotential out;
         out.found = true;
         bool anyShown = false, direct = false;
-        std::set<std::pair<unsigned, int>> termSeen;
-        std::set<PinKey> occSeen;
+        std::map<std::pair<unsigned, int>, size_t> termIndex;  // in out.terms
+        std::map<PinKey, size_t> occIndex;                      // in out.occurrences
         struct Flag { const OpenedInstance* owner; const BitTerm* term; };
         std::vector<Flag> flags;
         std::set<PinKey> flagSeen;
@@ -139,14 +315,16 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
                 for (const auto& [id, insts] : pc.eq->traceInstances)
                     out.traceInstances[id].insert(insts.begin(), insts.end());
                 for (const auto& t : pc.eq->terms)
-                    if (termSeen.insert({ t.child_id, t.bit.value_or(-1) }).second) out.terms.push_back(t);
+                    if (termIndex.emplace(std::make_pair(t.child_id, t.bit.value_or(-1)), out.terms.size()).second)
+                        out.terms.push_back(t);
             } else {
                 for (const auto& t : pc.eq->terms)
                     if (flagSeen.insert(pinKey(pc.owner->path, t)).second) flags.push_back({ pc.owner, &t });
             }
             for (const auto& occ : pc.eq->occurrences) {
                 if (opened.count(occ.path)) continue;  // drawn as its contents
-                if (occSeen.insert(pinKey(occ.path, occ.term)).second) out.occurrences.push_back(occ);
+                if (occIndex.emplace(pinKey(occ.path, occ.term), out.occurrences.size()).second)
+                    out.occurrences.push_back(occ);
             }
         }
         out.direct = anyShown ? direct : true;
@@ -181,8 +359,22 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
             view.boundary[occ.path] = { owner, f.owner->pathModels, *f.term };
             flagOccs.push_back(std::move(occ));
         }
-        for (auto& occ : flagOccs) out.occurrences.push_back(std::move(occ));
+        for (auto& occ : flagOccs) {
+            occIndex.emplace(pinKey(occ.path, occ.term), out.occurrences.size());
+            out.occurrences.push_back(std::move(occ));
+        }
         if (out.terms.size() + out.occurrences.size() < 1) continue;
+        // Its graph, so its frame pins are drawn as they are for the same
+        // net reached without opening anything (from inside the module):
+        // the shown nets' graphs merged, plus each opened instance's net as
+        // a segment of its own, joined through the instance's pins.
+        std::vector<const Equipotential*> shownEqs;
+        std::vector<std::pair<const OpenedInstance*, const Equipotential*>> openedEqs;
+        for (size_t i : members[root]) {
+            if (pieces[i].owner) openedEqs.push_back({ pieces[i].owner, pieces[i].eq });
+            else                 shownEqs.push_back(pieces[i].eq);
+        }
+        out.graph = composeOpenedGraph(shownEqs, openedEqs, termIndex, occIndex, view.boundary);
         view.nets.push_back(std::move(out));
     }
     return view;

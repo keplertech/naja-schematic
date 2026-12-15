@@ -920,7 +920,10 @@ static const InstanceShape* pickToggle(ImVec2 wp) {
 
 void EquipotentialView::openInstance(const InstancePath& path) {
     if (!g_provider || path.empty() || g_opened.count(path) || !g_openPending.insert(path).second) return;
+    // Its "+" stays where it is: on its box, or on the frame it's in when
+    // reached from inside it.
     if (auto at = toggleCornerOnCanvas(path, false)) g_openAnchor = OpenAnchor{ path, *at, true };
+    else if (auto fat = toggleCornerOnCanvas(path, true)) g_openAnchor = OpenAnchor{ path, *fat, true };
     else                                             g_openAnchor.reset();
     json req;
     req["request"]       = "load_instance_view";
@@ -1286,7 +1289,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             ReviewView::commentMenuItem(ReviewStore::instanceAnchor(occIt->second.path),
                                         displayPath(occIt->second.path));
             auto* shape = g_schematic.findInstanceById(g_ctxInstanceId);
-            if (shape && !shape->isHierGroup && shape->hasChildren &&
+            if (shape && !shape->hierExpanded && shape->hasChildren &&
                 ImGui::MenuItem("Open Instance"))
                 openInstance(occIt->second.path);
             if (shape && shape->isHierGroup && g_opened.count(occIt->second.path) &&
@@ -1327,8 +1330,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         if (const InstanceShape* toggle = badgeHit ? nullptr : pickToggle(wp)) {
             glyphHit = true;
             const InstancePath path = toggle->path;  // the shapes are rebuilt below
-            if (toggle->isHierGroup) closeInstance(path);
-            else                     openInstance(path);
+            if (toggle->hierExpanded) closeInstance(path);
+            else                      openInstance(path);
         }
         if (badgeHit || glyphHit || clickPin(wp)) {
             // handled
@@ -1554,8 +1557,12 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                         g_constantPinById[pid] = { item.pathIds, item.termChildId, item.termBit };
                     } else {
                         g_portEquiByPortId[pid] = { item.pathIds, item.termChildId, item.termBit };
-                        // This pin's net is in the view now: its request is done.
-                        g_pendingPinNets.resolve(pinRequestKey(g_portEquiByPortId[pid]));
+                        // This pin's net is in the view now: its request is
+                        // done. Not an opened instance's pin standing alone
+                        // on its inside net: its request is for the net
+                        // outside, done once that one arrives.
+                        if (!g_boundaryPins.count(item.path))
+                            g_pendingPinNets.resolve(pinRequestKey(g_portEquiByPortId[pid]));
                     }
                 }
                 equiEnds[ei].push_back({ false, item.path, "", pid, -1, pass == 0 });
@@ -1654,18 +1661,20 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             p.lx        = p.isInput ? 0.5f : -0.5f;                 // its wire goes in
             p.ly        = 0.f;
             p.color     = DiagnosisStore::netColor(pin.owner, stripBusIndex(p.name));
-            inst.w      = boundaryFlagWidth(p.name);
+            inst.w      = boundaryFlagWidth(p.name, /*hierPin=*/true);
             inst.h      = boundaryFlagHeight();
+            inst.hierPin = true;
+            // Open, framed or not: its net outside isn't in the view (a
+            // click loads it).
+            p.open    = true;
+            p.pending = g_pendingPinNets.isPending(pinRequestKey(g_portEquiByPortId[p.id]), ImGui::GetTime());
             pathToInstId[key] = inst.id;
             if (g_showHierarchy) {
                 // A point on the edge: an input's wire goes in rightwards,
-                // an output's comes in from the left. Open: its net outside
-                // isn't in the view (a click loads it).
+                // an output's comes in from the left.
                 inst.onFrameEdge = true;
                 inst.w = inst.h = 0.f;
                 p.lx      = p.isInput ? 1.0f : -1.0f;
-                p.open    = true;
-                p.pending = g_pendingPinNets.isPending(pinRequestKey(g_portEquiByPortId[p.id]), ImGui::GetTime());
                 inst.ports.push_back(p);
                 edgePins.push_back(std::move(inst));
                 continue;
@@ -2046,7 +2055,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         using PinKey = std::tuple<InstancePath, unsigned, std::optional<int>>;
         std::vector<std::vector<std::optional<size_t>>> endNodesByEi(equipotentials.size());
         std::vector<bool> mappedByEi(equipotentials.size(), false);
-        for (size_t ei = 0; ei < equipotentials.size() && g_opened.empty(); ++ei) {
+        for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
             const Equipotential* eq = equipotentials[ei];
             if (!eq || !eq->graph) continue;
             std::map<PinKey, size_t> nodeOfPin;
@@ -2081,7 +2090,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         // Only for a net split at frame pins: one drawn whole would leave
         // the frame empty and unwired (its leaves summarized, say).
         std::map<InstancePath, EmptyFrame> emptyFrames;
-        for (size_t ei = 0; ei < equipotentials.size() && g_opened.empty(); ++ei) {
+        for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
             const Equipotential* eq = equipotentials[ei];
             if (!eq || !eq->graph || !mappedByEi[ei]) continue;
             for (const auto& edge : eq->graph->edges) {
@@ -2106,9 +2115,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         }
         for (const auto& [path, e] : emptyFrames)
             for (size_t k = 1; k <= path.size(); ++k) frameSet.insert(InstancePath(path.begin(), path.begin() + long(k)));
-        // (Opened instances' nets are rebuilt by openInstances(), without graphs.)
         std::map<std::tuple<InstancePath, unsigned, std::optional<int>>, size_t> slotOf;
-        for (size_t ei = 0; ei < equipotentials.size() && !frameSet.empty() && g_opened.empty(); ++ei) {
+        for (size_t ei = 0; ei < equipotentials.size() && !frameSet.empty(); ++ei) {
             const Equipotential* eq = equipotentials[ei];
             if (!eq || !eq->graph || !mappedByEi[ei]) continue;
             std::vector<bool> drives;
@@ -2170,9 +2178,14 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             f.shape.diagOutline = DiagnosisStore::instanceColor(f.shape.path);
             applyInstanceStyle(f.shape);
             f.shape.selected    = SelectionStore::isSelected(f.shape.path);
-            // An opened instance's frame: its "-" closes it.
-            f.shape.hasChildren  = g_opened.count(f.shape.path) > 0;
-            f.shape.hierExpanded = f.shape.hasChildren;
+            // Every frame is a hierarchical instance: an opened one's "-"
+            // closes it; one reached from inside it (only what was
+            // explored drawn in it) has a "+" opening it whole, as its box
+            // would -- so exploring from the top or from inside gets to the
+            // same drawing.
+            f.shape.hasChildren  = true;
+            f.shape.hierExpanded = g_opened.count(f.shape.path) > 0;
+            f.shape.openRefused  = g_openRefused.count(f.shape.path) > 0;
             setReviewBadge(f.shape);
             g_occInfoByShapeId[f.shape.id] = { f.shape.path, DesignRef{}, true };
             frameShapes.push_back(std::move(f.shape));
@@ -2783,7 +2796,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             }
             if (inst.modelName == "port" && !inst.path.empty() && !inst.ports.empty()) {
                 const Port& p = inst.ports[0];
-                const float fw = boundaryFlagWidth(p.name), fh = 0.5f * boundaryFlagHeight();
+                const float fw = boundaryFlagWidth(p.name, inst.hierPin), fh = 0.5f * boundaryFlagHeight();
                 obstacles.push_back(p.isInput ? RouteRect{ inst.x - fw, inst.y - fh, inst.x, inst.y + fh }
                                               : RouteRect{ inst.x, inst.y - fh, inst.x + fw, inst.y + fh });
                 continue;
@@ -3082,7 +3095,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             g_schematic.hoveredToggleId = toggle->id;
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             ImGui::BeginTooltip();
-            if (toggle->isHierGroup) {
+            if (toggle->hierExpanded) {
                 ImGui::Text("%s  (opened)", displayPath(toggle->path).c_str());
                 ImGui::TextDisabled("Click: close it, drawing it as a box again");
             } else {
@@ -3094,7 +3107,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                                         int(kMaxTopViewInstances));
                     ImGui::TextDisabled("Click its pins to add their nets instead");
                 } else {
-                    ImGui::TextDisabled("Click: open it, drawing its contents in place of the box");
+                    ImGui::TextDisabled(toggle->isHierGroup
+                                            ? "Click: open it, drawing all its contents in its frame"
+                                            : "Click: open it, drawing its contents in place of the box");
                 }
             }
             ImGui::EndTooltip();

@@ -18,7 +18,9 @@ float netLabelWidth(const std::string& label);
 // World size of a port flag (modelName "port") and its name, as
 // drawBoundaryPortInstance draws them at 1x: the flag's body and tip, then
 // the name past its base.
-float boundaryFlagWidth(const std::string& name);
+// `hierPin`: an opened instance's pin drawn without frames, whose open
+// circle sits past the flag's outer end, before its name.
+float boundaryFlagWidth(const std::string& name, bool hierPin = false);
 float boundaryFlagHeight();
 // Where a module frame's pin (Port::framePin) has its name: inside the
 // frame, above the wire, from the frame's edge -- as far as the name and a

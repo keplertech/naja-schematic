@@ -37,9 +37,15 @@ struct SchematicPalette {
     ImU32 instanceName  = IM_COL32(30, 40, 90, 235);
     ImU32 instanceModel = IM_COL32(95, 95, 110, 235);
     // Top-level port flags: green, so they don't read as a diagnosis
-    // severity (red/amber/blue).
+    // severity (red/amber/blue). Reserved for the top design's ports: no
+    // other pin is drawn in them.
     ImU32 portFill      = IM_COL32(196, 232, 204, 255);
     ImU32 portLine      = IM_COL32(28, 110, 60, 255);
+    // Hierarchical pins (a net crossing a module's boundary: frame pins, an
+    // opened instance's pins): an arrowhead in the module frames' blue-grey,
+    // so they read as part of the frame, never as a top-level port.
+    ImU32 hierPinFill   = IM_COL32(214, 220, 242, 255);
+    ImU32 hierPinLine   = IM_COL32(55, 70, 145, 255);
     // Interaction feedback: the pin under the cursor (and its halo), a pin
     // whose net is loading, the selection.
     ImU32 hover         = IM_COL32(20, 110, 235, 255);
