@@ -121,6 +121,7 @@ void NetlistTree::render() {
   }
   advanceReveal();
   rowsDrawn_ = 0;
+  rowsVisited_ = 0;
   rowOrder_.clear();
   if (root_) {
     pushRowColors();
@@ -179,37 +180,72 @@ void NetlistTree::renderFilterMenu() {
     ImGui::SetTooltip("What the tree shows under each instance");
 }
 
-void NetlistTree::renderRows(const std::vector<NetlistTreeNode*>& rows, RevealView& view) {
+void NetlistTree::renderRows(const std::vector<NetlistTreeNode*>& rows, float width,
+                             RevealView& view, const RowPositions* positions) {
+  if (rows.empty()) return;
+  NetlistTree* tree = rows.front()->getTree();
+  // The rows drawn wherever they are, by index in `rows`: found by id, from
+  // the few the view knows of, never by looking at every row.
+  std::vector<size_t> exceptions;
+  auto except = [&](unsigned guiID) {
+    if (positions) {
+      if (auto it = positions->find(guiID); it != positions->end())
+        exceptions.push_back(it->second);
+      return;
+    }
+    NetlistTreeNode* node = tree->getNode(guiID);
+    if (node && node->levelIndex_ < rows.size() && rows[node->levelIndex_] == node)
+      exceptions.push_back(node->levelIndex_);
+  };
+  for (unsigned id : view.open) except(id);
+  for (unsigned id : view.forceOpen) except(id);
+  if (view.scrollTo) except(*view.scrollTo);
+  if (view.menuRow) except(*view.menuRow);
+  std::sort(exceptions.begin(), exceptions.end());
+  exceptions.erase(std::unique(exceptions.begin(), exceptions.end()), exceptions.end());
+
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   // A closed row is one line of text (TreeNodeEx with no frame padding).
   const float step = ImGui::GetTextLineHeightWithSpacing();
   const float spacing = ImGui::GetStyle().ItemSpacing.y;
   const float clipTop = window->ClipRect.Min.y, clipBottom = window->ClipRect.Max.y;
-  ImGuiStorage* storage = ImGui::GetStateStorage();
   float y = ImGui::GetCursorScreenPos().y;
-  float skipped = 0.f;  // height of the skipped rows not yet stepped over
-  float skippedWidth = 0.f;  // the widest of them, when last drawn
-  auto flush = [&] {
-    if (skipped > 0.f) ImGui::Dummy(ImVec2(skippedWidth, skipped - spacing));
-    skipped = skippedWidth = 0.f;
+  float skipped = 0.f;  // height of the rows stepped over, not yet placed
+  auto skip = [&](size_t n) {
+    skipped += float(n) * step;
+    y += float(n) * step;
   };
-  for (auto* row : rows) {
-    const unsigned guiID = row->guiID_;
-    const ImGuiID id = ImGui::GetID((void*)(intptr_t)guiID);  // as TreeNodeEx's
-    const bool offScreen = y + step <= clipTop || y >= clipBottom;
-    if (offScreen && (row->isLeaf() || storage->GetInt(id, 0) == 0) &&
-        !view.forceOpen.count(guiID) && view.scrollTo != guiID &&
-        !ImGui::IsPopupOpen(id, ImGuiPopupFlags_None)) {
-      skipped += step;
-      skippedWidth = std::max(skippedWidth, row->rowWidth_);
-      y += step;
-      continue;
-    }
-    flush();
+  auto draw = [&](NetlistTreeNode* row) {
+    if (skipped > 0.f) ImGui::Dummy(ImVec2(width, skipped - spacing));
+    skipped = 0.f;
     row->render(view);
     y = ImGui::GetCursorScreenPos().y;
+  };
+  size_t i = 0;
+  auto next = exceptions.begin();
+  while (i < rows.size()) {
+    // Rows i..end-1 are closed, one line each: step over those wholly
+    // above the window at once, draw those in it, step over the rest.
+    const size_t end = next != exceptions.end() ? *next : rows.size();
+    if (y + step <= clipTop) {
+      const size_t above = std::min(end - i, static_cast<size_t>((clipTop - y) / step));
+      skip(above);
+      i += above;
+    }
+    for (; i < end && y < clipBottom; ++i) {
+      ++tree->rowsVisited_;
+      if (y + step <= clipTop) skip(1);  // rounding left one above
+      else draw(rows[i]);
+    }
+    skip(end - i);
+    i = end;
+    if (next != exceptions.end()) {
+      ++tree->rowsVisited_;
+      draw(rows[i++]);
+      ++next;
+    }
   }
-  flush();
+  if (skipped > 0.f) ImGui::Dummy(ImVec2(width, skipped - spacing));
 }
 
 void NetlistTree::reveal(const InstancePath& path, std::optional<RevealLeaf> leaf) {
@@ -335,7 +371,9 @@ void NetlistTree::advanceReveal() {
       highlighted_ = leaf->guiID_;
       // The selection panel shows the instance's rows at its top level:
       // only a bus row to open there.
-      panelView_ = RevealView{};
+      // (Its open rows and menu stay: they're ImGui's state, not the
+      // reveal's.)
+      panelView_.forceOpen.clear();
       if (leaf != row) panelView_.forceOpen.insert(row->guiID_);
       panelView_.scrollTo = leaf->guiID_;
     }
@@ -400,6 +438,7 @@ NetlistTreeNode* NetlistTree::selectionPanelInstance() const {
 
 void NetlistTree::renderSelectionPanel() {
   rowsDrawn_ = 0;
+  rowsVisited_ = 0;
   rowOrder_.clear();
   if (!root_) {
     ImGui::TextDisabled("Loading...");
@@ -551,7 +590,7 @@ void NetlistTree::renderPanelRows(NetlistTreeNode* instance) {
       cache.internal != panelShowInternal || cache.revealed != revealed) {
     cache = PanelRows{terms, nets, termCount, netCount, panelFilter, panelShowInputs,
                       panelShowOutputs, panelShowInouts, panelShowInternal, revealed, true,
-                      {}, 0};
+                      {}, {}, 0};
     auto matches = [](const NetlistTreeNode* row) {
       const std::string name = row->isBitNet() || row->isBusNet() ? row->getNetBaseName()
                                                                   : row->getTermBaseName();
@@ -568,7 +607,10 @@ void NetlistTree::renderPanelRows(NetlistTreeNode* instance) {
             case Direction::Inout:  shown = panelShowInouts; break;
           }
         }
-        if ((shown && matches(row)) || row == revealed) cache.rows.push_back(row);
+        if ((shown && matches(row)) || row == revealed) {
+          cache.positions.emplace(row->guiID_, cache.rows.size());
+          cache.rows.push_back(row);
+        }
       }
     }
     if (netCount) {
@@ -576,13 +618,18 @@ void NetlistTree::renderPanelRows(NetlistTreeNode* instance) {
         auto* net = dynamic_cast<NetlistTreeNetNode*>(row);
         if (net && net->isPort() && row != revealed) continue;  // listed as its port
         ++cache.total;
-        if ((panelShowInternal && matches(row)) || row == revealed) cache.rows.push_back(row);
+        if ((panelShowInternal && matches(row)) || row == revealed) {
+          cache.positions.emplace(row->guiID_, cache.rows.size());
+          cache.rows.push_back(row);
+        }
       }
     }
   }
   const std::vector<NetlistTreeNode*>& rows = cache.rows;
   const size_t total = cache.total;
-  if (!rows.empty()) renderRows(rows, panelView_);
+  const float width = std::max(terms ? terms->childWidth_ : 0.f,
+                               nets ? nets->childWidth_ : 0.f);
+  if (!rows.empty()) renderRows(rows, width, panelView_, &cache.positions);
   if (loading) {
     ImGui::TextDisabled("Loading...");
   } else if (rows.empty()) {
@@ -610,8 +657,8 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
     ImGui::PushStyleColor(ImGuiCol_Text, getColor());
   }
   // The row's own width (label and badge, from its indent), measured as the
-  // window's content extent over just this row: what renderRows() keeps
-  // the content wide by when it skips the row.
+  // window's content extent over just this row: renderRows() keeps the
+  // content as wide as the widest row of a level when it steps over them.
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   const float rowX = window->DC.CursorPos.x;
   const float maxX = window->DC.CursorMaxPos.x;
@@ -622,6 +669,13 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
                       : ImGui::TreeNodeEx((void*)(intptr_t)guiID_, flags, "%s", getLabel().c_str());
   if (getColor() != 0) {
     ImGui::PopStyleColor();
+  }
+  const ImGuiID rowID = ImGui::GetItemID();
+  // What renderRows() reads instead of ImGui's storage: a row's open state
+  // changes only here, while it's drawn.
+  if (!isLeaf()) {
+    if (isOpen) view.open.insert(guiID_);
+    else view.open.erase(guiID_);
   }
   if (view.scrollTo == guiID_) {
     ImGui::SetScrollHereY(0.5f);
@@ -751,7 +805,10 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
     ImGui::SameLine();
     ImGui::TextColored(ImColor(ReviewStore::openColor(review.threads)).Value, "[%zu]", open);
   }
-  rowWidth_ = window->DC.CursorMaxPos.x - rowX;
+  if (ImGui::IsPopupOpen(rowID, ImGuiPopupFlags_None)) view.menuRow = guiID_;
+  else if (view.menuRow == guiID_) view.menuRow.reset();
+  if (NetlistTreeNode* parent = getParent())
+    parent->childWidth_ = std::max(parent->childWidth_, window->DC.CursorMaxPos.x - rowX);
   window->DC.CursorMaxPos.x = std::max(maxX, window->DC.CursorMaxPos.x);
   if (isOpen and not isLeaf()) {
     if (children_ != nullptr && isInstanceNode()) {
@@ -759,13 +816,16 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
       // (Pins, Nets, Primitives) last: the Instances group has no row of
       // its own, so each level of the hierarchy is one indent deeper, not
       // two, and the module hierarchy reads straight down.
-      Children instances, groups;
+      // The instances are drawn from their group's own list, never
+      // copied: a gate-level module has hundreds of thousands.
+      NetlistTreeNode* instances = nullptr;
+      Children groups;
       bool loading = false;
       for (auto* child : *children_) {
         auto* g = dynamic_cast<NetlistTreeGroupNode*>(child);
         if (g && g->isInline()) {
           if (g->children_) {
-            instances.insert(instances.end(), g->children_->begin(), g->children_->end());
+            instances = g;
           } else {
             loading = true;
             if (!g->hasRequestedChildren_) {
@@ -777,14 +837,16 @@ void NetlistTreeNode::render(NetlistTree::RevealView& view) {
           groups.push_back(child);
         }
       }
-      NetlistTree::renderRows(instances, view);
+      if (instances)
+        NetlistTree::renderRows(*instances->children_, instances->childWidth_, view);
       if (loading) {
         ImGui::TreeNodeEx("Loading...", ImGuiTreeNodeFlags_Leaf);
         ImGui::TreePop();
       }
-      NetlistTree::renderRows(groups, view);
+      // At most three (Pins, Nets, Primitives), drawn wherever they are.
+      for (auto* group : groups) group->render(view);
     } else if (children_ != nullptr) {
-      NetlistTree::renderRows(*children_, view);
+      NetlistTree::renderRows(*children_, childWidth_, view);
     } else {
       auto flags = ImGuiTreeNodeFlags_Leaf;
       ImGui::TreeNodeEx("Loading...", flags);
@@ -966,7 +1028,7 @@ void NetlistTreeTermNode::expand() {
   if (children_ == nullptr) {
     children_ = new Children();
     for (int bit : busBits()) {
-      children_->push_back(new NetlistTreeBusTermBitNode(
+      addChild(new NetlistTreeBusTermBitNode(
         this,
         bit
       ));
@@ -1051,7 +1113,7 @@ void NetlistTreeNetNode::expand() {
   if (children_ == nullptr) {
     children_ = new Children();
     for (int bit : busBits()) {
-      children_->push_back(new NetlistTreeBusNetBitNode(
+      addChild(new NetlistTreeBusNetBitNode(
         this,
         bit
       ));
@@ -1083,22 +1145,27 @@ void NetlistTreeNode::createChildren() {
   children_ = new Children();
 }
 
+void NetlistTreeNode::addChild(NetlistTreeNode* child) {
+  child->levelIndex_ = children_->size();
+  children_->push_back(child);
+}
+
 void NetlistTreeInstanceNode::expand() {
   if (children_ != nullptr) {
     return;
   }
   children_ = new Children();
   if (hasTerms_) {
-    children_->push_back(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Terms));
+    addChild(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Terms));
   }
   if (hasNets_) {
-    children_->push_back(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Nets));
+    addChild(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Nets));
   }
   if (hasPrimitives_) {
-    children_->push_back(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Primitives));
+    addChild(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Primitives));
   }
   if (hasInstances_) {
-    children_->push_back(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Instances));
+    addChild(new NetlistTreeGroupNode(this, NetlistTreeGroupNode::Type::Instances));
   }
 }
 
@@ -1110,7 +1177,7 @@ void NetlistTreeNode::createTermNode(
   std::optional<int> lsb,
   bool hasSources) {
   //this should be a group node of type Terms
-  children_->push_back(new NetlistTreeTermNode(this, name, childID, direction, msb, lsb, hasSources));
+  addChild(new NetlistTreeTermNode(this, name, childID, direction, msb, lsb, hasSources));
 }
 
 void NetlistTreeNode::createNetNode(
@@ -1121,7 +1188,7 @@ void NetlistTreeNode::createNetNode(
   std::optional<unsigned> netID,
   bool isPort) {
   //this should be a group node of type Nets
-  children_->push_back(new NetlistTreeNetNode(this, name, msb, lsb, hasSources, netID, isPort));
+  addChild(new NetlistTreeNetNode(this, name, msb, lsb, hasSources, netID, isPort));
 }
 
 void NetlistTreeNode::createInstanceNode(
@@ -1141,7 +1208,7 @@ void NetlistTreeNode::createInstanceNode(
     design_ref,
     hasTerms, hasPrimitives, hasInstances, hasNets, hasSources);
   node->setBlackbox(blackbox);
-  children_->push_back(node);
+  addChild(node);
 }
 
 NetlistTreeNode::NetlistTreeNode(NetlistTree* tree): parent_(tree) {

@@ -1501,14 +1501,25 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   the instance loads them, so each hierarchy level is one indent deep
   (`TreeReveal.SubInstancesAreDrawnUnderTheirParent`).
   Sibling rows are drawn by `NetlistTree::renderRows()`, which steps over
-  a closed row outside the window's visible area at its height without
-  drawing it (unless a reveal opens or scrolls to it, or its menu is
-  open), so a level with thousands of instances costs per frame what its
-  visible rows do; the selection panel uses it too. A skipped row keeps
-  the width it had when last drawn (`NetlistTreeNode::rowWidth_`), so the
+  runs of closed rows outside the window's visible area at their height
+  at once, as a list clipper does, without looking at each, so a level
+  with hundreds of thousands of instances costs per frame what its
+  visible rows do; the selection panel uses it too. Only the exceptions
+  are drawn wherever they are: open rows, a row a reveal opens or scrolls
+  to, a row whose menu is open. They're found by id from what each view
+  (`RevealView`) records as it draws: `open` (a row opens or closes only
+  while drawn, so this is ImGui's open state without asking it per row)
+  and `menuRow`; a row's index is its `levelIndex_` in its parent's
+  children (`addChild()`), or, in the panel's filtered list,
+  `PanelRows::positions`. A skipped run is as wide as the widest of the
+  level's rows when last drawn (`NetlistTreeNode::childWidth_`), so the
   horizontal extent doesn't shrink as long names scroll away. Tests:
   `TreeReveal.OffScreenRowsAreSkippedAtTheirHeight`,
-  `TreeReveal.OffScreenRowsKeepTheirWidth`.
+  `TreeReveal.OffScreenRowsKeepTheirWidth`,
+  `TreeReveal.OffScreenRunsAreNotVisitedRowByRow` (through
+  `rowsVisitedForTesting()`), `TreeReveal.AnOpenRowKeepsItsContentsWhenScrolledAway`,
+  `TreeReveal.AContextMenuKeepsItsRowWhenScrolledAway`,
+  `SelectionPanelRows.OffScreenRunsAndAnOpenBus`.
   The panel's **Show** dropdown (`NetlistTree::renderFilterMenu()`, top
   right) hides each instance's Pins/Ports, Nets and Primitives groups
   from the tree (`showTermsInTree`/`showNetsInTree`, off by default,
