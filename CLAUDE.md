@@ -216,7 +216,10 @@ again unchanged (`BM_RedrawSheet`, what panning/zooming/hovering cost per
 frame; `BM_RedrawZoomedIn`, the same zoomed in on its center) and exported as SVG (`BM_ExportSvg`), through `HeadlessView` with
 no naja; and the netlist tree on a gate-level module's flat level
 (`bench/TreeBench.cpp`: a level of 10k cells received, frames of the tree
-and the selection panel over 100k rows, drawn by `HeadlessView::frame()`). `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
+and the selection panel over 100k rows, drawn by `HeadlessView::frame()`); and an RTL trace
+(`bench/TraceBench.cpp`: a synthetic `trace_driver_response` across three
+modules, a reduction OR tree of 18 or 64 bits, received, laid out and
+redrawn with its frames). `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
 to build nothing else); `.github/workflows/codspeed.yml` measures them in
 CodSpeed's CPU simulation on every pull request and push to `main`
 (`-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON`, the pinned library naja uses),
