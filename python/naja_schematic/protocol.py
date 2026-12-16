@@ -1532,6 +1532,38 @@ def _handle_get_sources(u, request):
     return [reply]
 
 
+# At most this many instances per get_source_ranges request; past it the rest
+# are answered "found": false. Same as LocalSNLProvider.cpp's
+# kMaxSourceRangeInstances.
+MAX_SOURCE_RANGE_INSTANCES = 5000
+
+
+def _handle_get_source_ranges(u, request):
+    """The origin ranges of many instances in one reply, for the viewer's
+    expression grouping: get_source_ranges {"instances": [id_path, ...]}
+    answers source_ranges_response {"instances": [{"id_path", "found",
+    "origins": [range, ...]}, ...]}, in request order. Origins only (where
+    each came from upstream; not the netlist declaration), as ranges
+    without their provider/language. An id_path that doesn't resolve, or
+    names the top, is "found": false. Mirrors LocalSNLProvider.cpp's
+    buildSourceRangesResponse()."""
+    top = u.getTopDesign()
+    entries = []
+    for index, id_path in enumerate(request.get("instances") or []):
+        entry = {"id_path": id_path, "found": False}
+        entries.append(entry)
+        if top is None or index >= MAX_SOURCE_RANGE_INSTANCES or not isinstance(id_path, list):
+            continue
+        _, chain = resolve_request_path(top, {"id_path": id_path})
+        if not chain:
+            continue
+        entry["found"] = True
+        entry["origins"] = [_source_range_json(loc)
+                            for loc, _provider, _language, _representation
+                            in chain[-1].getSourceOrigins()]
+    return [{"response": "source_ranges_response", "instances": entries}]
+
+
 # A source file is sent whole up to this size; past it (a large gate-level
 # netlist, typically) only the lines around the reference are, so a click
 # doesn't push hundreds of megabytes to the viewer. Same values as
@@ -1757,6 +1789,7 @@ _HANDLERS = {
     "trace_driver": _handle_trace_driver,
     "expand_instance_terms": _handle_expand_instance_terms,
     "get_sources": _handle_get_sources,
+    "get_source_ranges": _handle_get_source_ranges,
     "get_properties": _handle_get_properties,
     "resolve_instance": _handle_resolve_instance,
     "load_top_view": _handle_load_top_view,
@@ -1997,7 +2030,7 @@ FANOUT_GROUP_BY = ("model", "hierarchy", "role", "pin")
 # What a viewer draws with until told otherwise (ViewOptions in the C++).
 DEFAULT_VIEW_OPTIONS = {"instance_label": "name", "sink_rows": 8, "max_sinks": 32,
                         "group_by": "model", "convergence_outline": True,
-                        "hide_ui_glyphs": False, "title": "",
+                        "group_expressions": False, "hide_ui_glyphs": False, "title": "",
                         "caption": "", "legend": False}
 # The keys only exported drawings (SVG, PNG) show, never the canvas.
 EXPORT_DECORATIONS = ("hide_ui_glyphs", "title", "caption", "legend")
@@ -2025,7 +2058,12 @@ def view_options(options=None, **kwargs):
       receiving pin's name, clock pins together);
     - "convergence_outline": a box two or more visible traces go through
       is outlined in near-black (default True; never a box a style
-      names); False draws no such outline.
+      names); False draws no such outline;
+    - "group_expressions": True draws the operators one RTL statement was
+      lowered to as one box per expression, from the source ranges the
+      frontend recorded on them (the viewer asks for them in one
+      get_source_ranges request), each expanded in place on request
+      (default False).
 
     And the export decorations, shown only in exported drawings (SVG and
     PNG, never on the canvas):
@@ -2058,7 +2096,8 @@ def view_options(options=None, **kwargs):
         if key in ("sink_rows", "max_sinks") and (
                 isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 1000000):
             raise ValueError(f"{key}: expected a count (0 = no limit), got {value!r}")
-        if key in ("hide_ui_glyphs", "legend", "convergence_outline") and not isinstance(value, bool):
+        if key in ("hide_ui_glyphs", "legend", "convergence_outline", "group_expressions") and \
+                not isinstance(value, bool):
             raise ValueError(f"{key}: expected True or False, got {value!r}")
         if key in ("title", "caption") and not isinstance(value, str):
             raise ValueError(f"{key}: expected a string, got {value!r}")

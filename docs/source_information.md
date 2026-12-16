@@ -102,6 +102,27 @@ bit with no references of its own lists its bus's. An object that doesn't
 resolve, or has no source information, gives an empty `sources` list, not
 an error.
 
+### `get_source_ranges` → `source_ranges_response`
+
+The ranges of many instances' origins in one round trip, for grouping RTL
+expressions (*View > Group RTL Expressions*, `src/ExpressionGroups.h`): the
+viewer asks once for every operator of the nets in view it hasn't asked
+about, and only while the option is on.
+
+```json
+{ "request": "get_source_ranges", "instances": [[3, 7], [3, 8], [99]] }
+{ "response": "source_ranges_response", "instances": [
+  { "id_path": [3, 7], "found": true, "origins": [
+    { "file": "rtl/alu.v", "line": 2, "column": 14, "end_line": 2, "end_column": 24 } ] },
+  { "id_path": [3, 8], "found": true, "origins": [] },
+  { "id_path": [99], "found": false } ] }
+```
+
+Origins only (not the declaration), as ranges without their provider,
+language or representation, in request order; an `id_path` that doesn't
+resolve, or names the top, is `found: false`. At most 5,000 instances per
+request are answered; the rest are `found: false`.
+
 ### `load_source` → `source_response`
 
 The request names one entry of an object: the same address as

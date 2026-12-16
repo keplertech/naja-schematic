@@ -27,6 +27,7 @@
 #include "JsBridgeProvider.h"
 #include "WebSocketProvider.h"
 #include "Console.h"
+#include "ViewOptions.h"
 #ifdef NAJA_SCHEMATIC_WASM_NAJA
 #include <nlohmann/json.hpp>
 #include "LocalSNLProvider.h"
@@ -170,6 +171,25 @@ static void applyPageLayout(AppState& state) {
   }
 }
 
+// The page's view options, Module.najaViewOptions: a view_options object
+// ("group_expressions", "instance_label", ...; ViewOptions::apply()),
+// applied before the first frame. A malformed one changes nothing and is
+// logged.
+EM_JS(char*, naja_view_options, (), {
+  const options = Module['najaViewOptions'];
+  return options ? stringToNewUTF8(JSON.stringify(options)) : 0;
+});
+
+static void applyPageViewOptions() {
+  char* text = naja_view_options();
+  if (!text) return;
+  const nlohmann::json options = nlohmann::json::parse(text, nullptr, false);
+  free(text);
+  std::string error;
+  if (!options.is_object() || !ViewOptions::current().apply(options, error))
+    Console::Error("Module.najaViewOptions: " + (error.empty() ? std::string("expected an object") : error));
+}
+
 static std::string webSocketUrl() {
   std::string url = "ws://localhost:8081/ws";
   if (char* hostUrl = naja_ws_url()) {
@@ -241,6 +261,7 @@ int main() {
 
   g_state.guiData  = new GUIData();
   applyPageLayout(g_state);
+  applyPageViewOptions();
 #ifdef NAJA_SCHEMATIC_WASM_NAJA
   auto* local = new LocalSNLProvider();
   const nlohmann::json pageDesign = loadPageDesign(*local);

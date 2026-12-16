@@ -42,6 +42,10 @@ struct ViewOptions {
   // near-black convergence color (never one the host styles). false: no
   // such outline (shared wires still show the traces' stripes).
   bool convergenceOutline = true;
+  // RTL operators one source statement lowered to, drawn as one box per
+  // expression (ExpressionGroups.h), expanded in place on request. Off:
+  // every operator drawn, and no source ranges requested.
+  bool groupExpressions = false;
 
   // Export decorations: they change only exported drawings (SVG and PNG,
   // SchematicView::exportSvg()/exportPng()), never the canvas.
@@ -58,7 +62,7 @@ struct ViewOptions {
 
   // Applies the keys a view_options message (or a native flag) sets --
   // "instance_label", "sink_rows", "max_sinks", "group_by",
-  // "convergence_outline", "hide_ui_glyphs", "title", "caption", "legend"
+  // "convergence_outline", "group_expressions", "hide_ui_glyphs", "title", "caption", "legend"
   // -- leaving the others
   // as they are. False, changing nothing, if one is malformed.
   bool apply(const nlohmann::json& message, std::string& error);

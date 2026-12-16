@@ -950,6 +950,8 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
     msgCb_(buildInstanceViewResponse(req));
   } else if (request == "get_sources") {
     msgCb_(buildSourcesResponse(req));
+  } else if (request == "get_source_ranges") {
+    msgCb_(buildSourceRangesResponse(req));
   } else if (request == "load_source") {
     msgCb_(buildSourceResponse(req));
   } else if (request == "get_properties") {
@@ -2050,6 +2052,39 @@ static void requestSources(SNLDesign* top, const json& req,
   auto* modelInfos = design ? design->getRTLInfos() : nullptr;
   if (modelInfos && modelInfos->getSourceDeclaration())
     entries.push_back(sourceReferenceJson("model_declaration", *modelInfos->getSourceDeclaration()));
+}
+
+// At most this many instances per get_source_ranges request; past it the
+// rest are answered "found": false. Same as protocol.py's
+// MAX_SOURCE_RANGE_INSTANCES.
+static constexpr size_t kMaxSourceRangeInstances = 5000;
+
+// The origin ranges of many instances in one reply, for the viewer's
+// expression grouping: get_source_ranges {"instances": [id_path, ...]}
+// answers source_ranges_response {"instances": [{"id_path", "found",
+// "origins": [range, ...]}, ...]}, in request order. Origins only, as
+// ranges; an id_path that doesn't resolve, or names the top, is "found":
+// false. Mirrors protocol.py's _handle_get_source_ranges().
+std::string LocalSNLProvider::buildSourceRangesResponse(const json& req) const {
+  json entries = json::array();
+  SNLDesign* top = db_ ? db_->getTopDesign() : nullptr;
+  const json requested = req.contains("instances") && req["instances"].is_array() ? req["instances"]
+                                                                                  : json::array();
+  for (size_t i = 0; i < requested.size(); ++i) {
+    json entry = {{"id_path", requested[i]}, {"found", false}};
+    if (top && i < kMaxSourceRangeInstances && requested[i].is_array()) {
+      auto resolved = resolveRequestPath(top, json{{"id_path", requested[i]}});
+      if (auto* instance = resolved.ok ? resolved.instance() : nullptr) {
+        json origins = json::array();
+        if (auto* infos = instance->getRTLInfos())
+          for (const auto& origin : infos->getSourceOrigins()) origins.push_back(sourceRangeJson(origin.range));
+        entry["found"]   = true;
+        entry["origins"] = std::move(origins);
+      }
+    }
+    entries.push_back(std::move(entry));
+  }
+  return json{{"response", "source_ranges_response"}, {"instances", std::move(entries)}}.dump();
 }
 
 // Addressing keys of a get_sources/load_source request, echoed in replies so

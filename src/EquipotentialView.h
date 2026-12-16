@@ -142,6 +142,14 @@ class EquipotentialView {
     // frame. Closing it (its frame's "-") draws the box again, and closes
     // the instances opened inside it.
     static void openInstance(const InstancePath& path);
+    // A source_ranges_response: the operators' origins the expression
+    // groups are made from (ViewOptions::groupExpressions).
+    static void applySourceRanges(const nlohmann::json& reply);
+    // An RTL expression drawn as its operators (true) or as one box again,
+    // by its key (its root operator), keeping the other boxes in place; the
+    // keys of the expressions drawn last frame.
+    static void setExpressionExpanded(const InstancePath& key, bool expanded);
+    static std::vector<InstancePath> expressionKeysForTesting();
     static void closeInstance(const InstancePath& path);
     static bool isOpened(const InstancePath& path);
     // Called by AppLogic when an instance_view_response arrives: opens the

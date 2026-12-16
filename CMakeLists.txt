@@ -80,6 +80,7 @@ set(CORE_SOURCES
   src/NetlistTree.cpp
   src/EquipotentialView.cpp
   src/SchematicLayout.cpp
+  src/ExpressionGroups.cpp
   src/SchematicInteraction.cpp
   src/SchematicView.cpp
   src/SvgPainter.cpp
@@ -121,6 +122,7 @@ set(HEADLESS_SOURCES
   src/NetlistTree.cpp
   src/EquipotentialView.cpp
   src/SchematicLayout.cpp
+  src/ExpressionGroups.cpp
   src/SchematicInteraction.cpp
   src/SchematicView.cpp
   src/SvgPainter.cpp
@@ -430,6 +432,7 @@ if(NOT EMSCRIPTEN_BUILD)
       src/LogView.cpp
       src/GenerationProvider.cpp
       src/SchematicLayout.cpp
+      src/ExpressionGroups.cpp
       src/SchematicInteraction.cpp
       src/EquipotentialView.cpp
       src/SchematicView.cpp

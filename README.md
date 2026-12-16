@@ -351,6 +351,7 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Double-click a dashed box | Show all of its pins |
 | Click a box | Select the instance (also in the design tree; its pins and nets in the panel below the tree) |
 | Click a stacked (summary) box | Show the sinks it gathers (a net's sinks past *View > Fanout*'s limit) |
+| Double-click an expression box (*View > Group RTL Expressions*) | Show the operators it stands for, in place (also *Expand Expression* in its menu; *Collapse Expression* on one of them groups them again) |
 | Click a wire | Select (highlight) its net |
 | Click a box's `+` glyph | Open the instance: its contents, laid out like a trace, in its frame; wires reaching its pins go on inside, and its pins with nothing outside are hierarchical pins on the frame's edge (blue arrowheads, never the green flags of the top design's ports): click one to load its net outside. The `-` takes the `+`'s place on screen and the other boxes keep their columns; the view zooms out only if the contents need it. An instance of more than 250 instances isn't opened: the canvas says so and its `+` turns grey |
 | Click an opened instance's frame `-` glyph | Close it: its box again, its `+` where the `-` was |

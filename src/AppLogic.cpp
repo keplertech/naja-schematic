@@ -140,6 +140,7 @@ static void renderShortcutsWindow(bool& open) {
     {"Click a bus pin or port",      "Add the nets of all its bits (it stays one pin)"},
     {"Double-click a bus pin or port", "Show its bits; on a bit, merge them back"},
     {"Double-click a dashed box",    "Show all of its pins"},
+    {"Double-click an expression box", "Show its operators in place (View > Group RTL Expressions)"},
     {"Click a box",                  "Select the instance (also in the tree, its pins and nets below it)"},
     {"Click a stacked (summary) box","Show the sinks it gathers (View > Fanout)"},
     {"Click a wire",                 "Select (highlight) its net"},
@@ -428,6 +429,10 @@ bool appFrame(AppState& state) {
       }
       if (ImGui::MenuItem("Outline Trace Convergence", "", vo.convergenceOutline))
         vo.convergenceOutline = !vo.convergenceOutline;
+      // One box per RTL expression, from the operators' source ranges
+      // (ExpressionGroups.h).
+      if (ImGui::MenuItem("Group RTL Expressions", "", vo.groupExpressions))
+        vo.groupExpressions = !vo.groupExpressions;
       ImGui::Separator();
       if (ImGui::MenuItem("Clear nets", NAJA_SHORTCUT("K"))) {
         ShowNetStore::forget();
