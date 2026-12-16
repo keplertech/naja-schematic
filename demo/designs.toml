@@ -93,8 +93,8 @@ license = "SHL-0.51"
 "vendor/pulp_common_cells/rtl/stream_fork.sv" = "94aceb08b400958fe66285351ff0909b7bdd1a8555613c6aaa443c6f696afe85"
 "vendor/pulp_common_cells/rtl/stream_join_dynamic.sv" = "1c3cbfb64869114c36fbadb599379c2d639d8e7d501b983a8fad84e78dd5f128"
 
-# antonblanchard/microwatt at 0a93a05: the files the core_debug entity needs,
-# and the project LICENSE (the files carry no headers).
+# antonblanchard/microwatt at 0a93a05: the files the core entity needs, and the
+# project's LICENSE (the files carry no headers: it covers the whole core).
 [[designs]]
 name = "microwatt"
 repository = "https://github.com/antonblanchard/microwatt"
@@ -105,11 +105,41 @@ copyright = ["2019 IBM Corp."]
 license = "CC-BY-4.0"
 [designs.groups.files]
 "LICENSE" = "c6fd12ffdc9d11832f97c057b454837e1f92fe54adb6245f6e3e46d3f19fcc9a"
+"bitsort.vhdl" = "d1449a5dffcaa9ed46f137828a6910879a9c7def33597a6ffa2b0e21a174200a"
+"cache_ram.vhdl" = "4354d83f064124ab89a523e10b0409480f5f12301233dea33ac1640b2013b570"
 "common.vhdl" = "fd5aeb597a73dd14875a8d72fca706eeee5e74ec3537f07e33e3cac34600bd5b"
+"control.vhdl" = "44194484ebbf11bf4208be960e3444d35e3946c815fee296e9a4602b642fba0c"
+"core.vhdl" = "7b2a77eaca9a70536eac9e708d3b368080ecaa3e679d3d15f988d06393bf5186"
 "core_debug.vhdl" = "f0f8388dabf0cdaf8e1d0e5ce4c8d96a3fbf4f215952c29271528f4b4b058415"
+"countbits.vhdl" = "9538ac27f630b4b63500c48b38359a7311599160a8663348a10e359db9291942"
+"cr_file.vhdl" = "649e4e7b5847deb93fdf4b6049ee52b44c85758b0ffeca57063dc1261628198d"
+"crhelpers.vhdl" = "a16d3197cfc2a2dd827451f98e8f15a689937d48a778399cb97bdc96388f39f9"
+"dcache.vhdl" = "d3d3ac9b53febe8852ece409ecbfb6cba4ef2a17112308bff275f1f8ea1bcd46"
+"decode1.vhdl" = "b64f09111db261d6ad3db84edbddd1ccdcef2d897b82a4ae3d5429236cc7a652"
+"decode2.vhdl" = "ccc1bd873841fa61834c3b09bb77a68ff7a14944fd8c2b1531268dd863fcdb1d"
 "decode_types.vhdl" = "e9131ee14a6aa89871fee03d0db51ce100724b4ee28647ba70e2d96218705dd5"
+"divider.vhdl" = "182dccd0a7e157fd3f3ca4c8b551bea2bfcd01ee9a3a4d8ddc24c914dc3c53b1"
+"execute1.vhdl" = "4af1b94d2dc58f306417f6ae252ef1c2e93937b380424df484700021ea40e32a"
+"fetch1.vhdl" = "ceb3e6a6a554f2eadbce959c2ff457ac8743bb412a70995e379d57e990afdf6a"
+"fpu.vhdl" = "98f58831557f1dd3a7aa6cd6b481dae7c330dd7f2ccaab3718d7b0d7dfa211a0"
+"helpers.vhdl" = "993560bdfd8515d3585a34bc66cbe2a9fe7d38a4a2f7f873b4a7c2c7623ea8c4"
+"icache.vhdl" = "6438157ded49d89dffe095a660bee9d3d5ec5ae5dcd72f2309cb28eba911b3d9"
+"insn_helpers.vhdl" = "26c6139f51d52a59267c9d1f8d61f4f9ac961b730b77e25f51cfcbebe95f74d2"
+"loadstore1.vhdl" = "2d463ef913407a0c22ff0a0b98f5e95fc2c2a73aa8a09509d55703bdc4cc28c0"
+"logical.vhdl" = "acc675298920b2850166db8716a95060dcd862d1dbab44474f9cb92305584c81"
+"mmu.vhdl" = "64cf41e9f66e79b3280c2723a4831ea8e187ea69d847836cf556c6942f9b3874"
+"multiply-32s.vhdl" = "b35b91938c6dfd14ea59b862ba3b03a8013345cdc30201dfe1a35168510e9f3e"
+"multiply.vhdl" = "18b3ae844e39b20effc89a370e3a1e79784ed9c3ed19abe9606e23de8960fd95"
+"nonrandom.vhdl" = "8715fa8f4d3d0911b8cb6734e6722a2f0adb037b82b5446d01af5c446944c613"
+"plrufn.vhdl" = "695140bce99025d3222b10a1ea476b169f17cb7d3e47e93425a8c9a2a49a33e0"
+"pmu.vhdl" = "ce9a914ba37cf40a03ccc9c997e63b8c711973a59f8c073f52042f9b1cf2cdba"
+"ppc_fx_insns.vhdl" = "4126470df859995607cbe9dfa263401adb6a64f3606526d29953fd7b6a13f6bc"
+"predecode.vhdl" = "754e2c207426a6c970d47ec3fe8c1a84fc962bda89ffaee4795523cd1bf62a74"
+"register_file.vhdl" = "0489aa3cc9f063588ceb390ff8c7d3ae6ee84c48dfc9bb81e8a079044b64b588"
+"rotator.vhdl" = "0cbf936957a080abad93d537097ff8e31cecd3025b45f7f0cf9479d893ca5c98"
 "utils.vhdl" = "1443b58cb4b65b719888301eb898eeada53f9e0d31ca32218e9dc97e81b3df3a"
 "wishbone_types.vhdl" = "773e0f01c8963174cf3f31377d4b7d4831c83a3d7e7c52e789e6bf0f05d804a6"
+"writeback.vhdl" = "3e0dad17f2f72295daf47761f18ae808d17924460f8f5d916586c1780ccc5836"
 
 # License texts the designs above need that nothing kept in this
 # repository uses (so not in LICENSES/, which holds those that are), from
