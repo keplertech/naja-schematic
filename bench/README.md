@@ -37,6 +37,28 @@ and the panels drawn by `HeadlessView::frame()`:
 
 Each checks the rows are there before it measures.
 
+`TraceBench.cpp` measures an RTL trace, as a page's start trace shows
+one: a `trace_driver_response` handed to the viewer's own message
+handling, then laid out and drawn headless with its module frames. The
+reply is synthetic, in the host's format: the cone of a core's sleep
+output, an inverter and a 4-input OR at the top fed by a flop, two inputs
+and an interrupt-pending signal from two modules down, where it's the
+reduction OR of an N-bit word (N - 1 two-input ORs in a tree) reading a
+word-level AND of a top-level input bus (through two module ports) and a
+register in a module one level further down. Every net carries its
+`graph`, so it's drawn as frame pins. The OR tree is what elaborating one
+SystemVerilog statement makes, what grouping RTL expressions would
+collapse.
+
+- `BM_ReceiveTrace/N`: the reply parsed and its nets added to the view;
+- `BM_LayOutTrace/N`: the trace laid out from nothing (placement,
+  routing, frames, drawing), as when it's first shown;
+- `BM_RedrawTrace/N`: a frame of it already shown, nothing changed.
+
+N is 18 (76 nets, as the live demo's RTL start trace) and 64 (260 nets,
+under the host's 500-net trace cap). Each checks every leaf is drawn in
+its frames before it measures.
+
 ## Running them
 
 With an installed Google Benchmark (e.g. `brew install google-benchmark`):

@@ -27,6 +27,7 @@ path = [
   "bench/CMakeLists.txt",
   "bench/README.md",
   "bench/SchematicBench.cpp",
+  "bench/TraceBench.cpp",
   "bench/TreeBench.cpp",
   "codecov.yml",
   "demo/README.md",
