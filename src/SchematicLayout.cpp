@@ -6,6 +6,7 @@
 #include <cmath>
 #include <memory>
 #include <tuple>
+#include <unordered_map>
 
 namespace SchematicLayout {
 
@@ -1358,15 +1359,56 @@ struct Blocker {
     int       net = -1;
 };
 
-bool horizontalIsFree(const std::vector<Blocker>& blockers, int net, float y, float xa, float xb) {
-    constexpr float clearance = 4.f;
-    for (const auto& b : blockers) {
-        const auto& r = b.r;
-        if (b.net >= 0 && b.net == net) continue;
-        if (y > r.y0 - clearance && y < r.y1 + clearance && xb > r.x0 && xa < r.x1) return false;
+// The blockers a spine must avoid, bucketed by height: a spine's search
+// tries hundreds of rows per net, and a net bundle converging on one pin
+// makes it try many, so scanning every blocker at each row made routing
+// grow with the cube of the nets. A row is tested against its own bucket
+// only, which holds every blocker reaching that row's band (a blocker
+// taller than kMaxBuckets bands is tested at every row instead). Same
+// answer as testing them all.
+class Blockers {
+public:
+    static constexpr float kClearance = 4.f;
+
+    void add(const RouteRect& r, int net) {
+        const size_t i = all_.size();
+        all_.push_back({ r, net });
+        const float lo = r.y0 - kClearance, hi = r.y1 + kClearance;
+        if (!std::isfinite(lo) || !std::isfinite(hi) || (hi - lo) / kBand > float(kMaxBuckets)) {
+            tall_.push_back(i);
+            return;
+        }
+        for (long b = band(lo), e = band(hi); b <= e; ++b) buckets_[b].push_back(i);
     }
-    return true;
-}
+
+    // Whether a horizontal at y from xa to xb, of `net`, meets none of them.
+    bool horizontalIsFree(int net, float y, float xa, float xb) const {
+        auto meets = [&](size_t i) {
+            const auto& b = all_[i];
+            if (b.net >= 0 && b.net == net) return false;
+            const auto& r = b.r;
+            return y > r.y0 - kClearance && y < r.y1 + kClearance && xb > r.x0 && xa < r.x1;
+        };
+        for (size_t i : tall_) if (meets(i)) return false;
+        if (!std::isfinite(y)) {
+            for (size_t i = 0; i < all_.size(); ++i) if (meets(i)) return false;
+            return true;
+        }
+        auto it = buckets_.find(band(y));
+        if (it != buckets_.end())
+            for (size_t i : it->second) if (meets(i)) return false;
+        return true;
+    }
+
+private:
+    static constexpr float kBand       = 16.f;
+    static constexpr long  kMaxBuckets = 256;
+    static long band(float y) { return long(std::floor(y / kBand)); }
+
+    std::vector<Blocker>                         all_;
+    std::vector<size_t>                          tall_;
+    std::unordered_map<long, std::vector<size_t>> buckets_;
+};
 
 // A wire's vertical run in one channel. Its horizontals attach on the
 // channel's left side (from a pin or spine to the left, side -1) or right
@@ -1451,9 +1493,9 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
                                  const std::vector<RouteRegion>& regions) {
     // A spine avoids boxes, labels, every other net's pin stubs (across the
     // stub's whole channel), and the spines chosen before it.
-    std::vector<Blocker> spineBlockers;
+    Blockers spineBlockers;
     for (const auto* rects : { &obstacles, &keepOut })
-        for (const auto& r : *rects) spineBlockers.push_back({ r, -1 });
+        for (const auto& r : *rects) spineBlockers.add(r, -1);
     std::vector<RoutedNet> out(nets.size());
     if (nets.empty()) return out;
     // A walled frame's edges split the channels: a wire outside it keeps its
@@ -1489,7 +1531,7 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
     // A confined net's spine stays out of the frames it isn't inside; with
     // `atHome`, every net's spine also stays in its home region.
     auto spineFree = [&](size_t ni, float y, float xa, float xb, bool atHome) {
-        if (!horizontalIsFree(spineBlockers, int(ni), y, xa, xb)) return false;
+        if (!spineBlockers.horizontalIsFree(int(ni), y, xa, xb)) return false;
         constexpr float clearance = 4.f;
         if (atHome && home[ni] >= 0) {
             const auto& r = regions[size_t(home[ni])].r;
@@ -1557,7 +1599,7 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
     for (size_t ni = 0; ni < nets.size(); ++ni) {
         auto block = [&](const RoutePin& p, int ch) {
             const Channel& c = chans[size_t(ch)];
-            spineBlockers.push_back({ { c.x0, p.at.y - 1.f, c.x1, p.at.y + 1.f }, int(ni) });
+            spineBlockers.add({ c.x0, p.at.y - 1.f, c.x1, p.at.y + 1.f }, int(ni));
         };
         block(nets[ni].driver, driverChannel[ni]);
         for (size_t ri = 0; ri < nets[ni].receivers.size(); ++ri)
@@ -1601,7 +1643,7 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
                 return spineFree(ni, plan.spineY, xa, xb, atHome);
             };
             if (!search(true)) search(false);
-            spineBlockers.push_back({ { xa, plan.spineY - 1.f, xb, plan.spineY + 1.f }, int(ni) });
+            spineBlockers.add({ xa, plan.spineY - 1.f, xb, plan.spineY + 1.f }, int(ni));
         }
 
         // Trunk extents: the driver's channel spans the driver, the spine
