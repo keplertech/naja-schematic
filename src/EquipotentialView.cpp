@@ -17,6 +17,7 @@
 #include "INetlistProvider.h"
 #include "DiagnosisStore.h"
 #include "SchematicLayout.h"
+#include "ExpressionGroups.h"
 #include "ViewOptions.h"
 #include "SchematicInteraction.h"
 #include "ReviewStore.h"
@@ -101,6 +102,7 @@ static int                g_ctxInstanceId    = -1;
 static int                g_ctxPortId        = -1;
 // Shape id of the fanout summary right-clicked, or -1.
 static int                g_ctxSummaryId     = -1;
+static int                g_ctxExpressionId  = -1;
 // The wire right-clicked (its route in g_schematic.routes, copied: routes
 // are rebuilt every frame), for the net menu.
 static std::optional<SchematicView::NetRoute> g_ctxRoute;
@@ -462,6 +464,38 @@ static std::set<FanoutRef>       g_expandedFanouts;
 static std::map<int, FanoutRef>  g_summaryByShapeId;
 static constexpr unsigned        kSummaryIdBase = 0xF0000000u;
 
+// RTL expression groups (ViewOptions::groupExpressions, ExpressionGroups.h):
+// the operators' origins as the host answered them (get_source_ranges), the
+// operators asked about (so each is asked once), the groups the user
+// expanded (by their root operator), this frame's plan, and which drawn
+// shape is which group's box.
+static SourceRanges                 g_sourceRanges;
+static std::set<InstancePath>       g_rangesRequested;
+static std::set<InstancePath>       g_expandedExpressions;
+static ExpressionPlan               g_expressionPlan;
+static std::map<int, size_t>        g_expressionByShapeId;
+
+// A group's made-up path segment id: one per root operator, the same every
+// frame.
+static unsigned expressionId(const InstancePath& key) {
+    static std::map<InstancePath, unsigned> ids;
+    auto it = ids.find(key);
+    if (it == ids.end()) it = ids.emplace(key, kExpressionIdBase + unsigned(ids.size())).first;
+    return it->second;
+}
+
+// Asks, in one request, for the origins of the operators not asked about yet.
+static void requestSourceRanges(const std::vector<InstancePath>& candidates) {
+    if (!g_provider) return;
+    json ids = json::array();
+    for (const auto& path : candidates) {
+        if (!g_rangesRequested.insert(path).second) continue;
+        ids.push_back(pathIds(path));
+    }
+    if (ids.empty()) return;
+    g_provider->send(json{ { "request", "get_source_ranges" }, { "instances", std::move(ids) } }.dump());
+}
+
 static FanoutNetKey fanoutNetKey(const FanoutNet& net) {
     const auto& items = net.drivers.empty() ? net.receivers : net.drivers;
     if (items.empty()) return {};
@@ -795,7 +829,27 @@ void EquipotentialView::resetLayout() {
     g_focusPin.reset();
     g_addOnResolve.clear();
     g_expandedFanouts.clear();
+    g_sourceRanges.clear();
+    g_rangesRequested.clear();
+    g_expandedExpressions.clear();
+    g_expressionPlan = {};
     g_pendingFit   = true;
+}
+
+void EquipotentialView::applySourceRanges(const json& reply) {
+    readSourceRanges(reply, g_sourceRanges);
+}
+
+void EquipotentialView::setExpressionExpanded(const InstancePath& key, bool expanded) {
+    if (expanded) g_expandedExpressions.insert(key);
+    else          g_expandedExpressions.erase(key);
+    g_hintNextLayout = true;
+}
+
+std::vector<InstancePath> EquipotentialView::expressionKeysForTesting() {
+    std::vector<InstancePath> keys;
+    for (const auto& g : g_expressionPlan.groups) keys.push_back(g.key);
+    return keys;
 }
 
 bool EquipotentialView::takePendingClear() {
@@ -1143,6 +1197,32 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         for (auto& net : s_openedView.nets) equipotentials.push_back(&net);
         g_boundaryPins = s_openedView.boundary;
     }
+    // RTL expressions: the operators' origins asked for once (one request
+    // for every operator not asked about yet), and each collapsed group's
+    // operators replaced by its box (ExpressionGroups.h).
+    g_expressionPlan = {};
+    if (ViewOptions::current().groupExpressions) {
+        const std::vector<const Equipotential*> nets(equipotentials.begin(), equipotentials.end());
+        requestSourceRanges(expressionCandidates(nets));
+        g_expressionPlan = planExpressionGroups(nets, g_sourceRanges, g_expandedExpressions, expressionId);
+        if (!g_expressionPlan.byPath.empty()) {
+            static std::vector<Equipotential> s_groupedNets;
+            s_groupedNets.clear();
+            s_groupedNets.reserve(equipotentials.size());  // pointers into it are kept
+            std::vector<std::pair<size_t, size_t>> replaced;  // (index in equipotentials, in s_groupedNets)
+            for (size_t i = 0; i < equipotentials.size(); ++i)
+                if (auto grouped = groupExpressionNet(*equipotentials[i], g_expressionPlan)) {
+                    replaced.push_back({ i, s_groupedNets.size() });
+                    s_groupedNets.push_back(std::move(*grouped));
+                }
+            countExpressionPins(s_groupedNets, g_expressionPlan);
+            for (const auto& [i, gi] : replaced) equipotentials[i] = &s_groupedNets[gi];
+            // A net entirely inside a group isn't drawn.
+            std::erase_if(equipotentials, [](const Equipotential* eq) {
+                return eq->occurrences.empty() && eq->terms.empty();
+            });
+        }
+    }
     // No scrollbars while a recording drives the camera.
     const float scrollSz = g_cameraRect ? 0.0f : ImGui::GetFrameHeight();
     ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1180,6 +1260,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         g_ctxInstanceId = -1;
         g_ctxPortId     = -1;
         g_ctxSummaryId  = -1;
+        g_ctxExpressionId = -1;
         g_ctxRoute.reset();
         const auto pinHit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale);
         if (pinHit && (g_portEquiByPortId.count(pinHit->portId) || g_busGroupByPortId.count(pinHit->portId)))
@@ -1198,6 +1279,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (wp.y < rit->y || wp.y > rit->y + rit->h) continue;
             if (g_occInfoByShapeId.count(rit->id)) g_ctxInstanceId = rit->id;
             if (g_summaryByShapeId.count(rit->id)) g_ctxSummaryId = rit->id;
+            if (g_expressionByShapeId.count(rit->id)) g_ctxExpressionId = rit->id;
             break;
         }
         if (g_ctxPortId >= 0) g_ctxInstanceId = -1;
@@ -1207,6 +1289,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         if (ImGui::MenuItem("Clear all nets")) g_pendingClear = true;
         if (ImGui::MenuItem("Fit view"))       g_schematic.requestFit(true);
         if (!g_expandedFanouts.empty() && ImGui::MenuItem("Collapse Fanout Groups")) g_expandedFanouts.clear();
+        if (!g_expandedExpressions.empty() && ImGui::MenuItem("Collapse Expressions")) {
+            g_expandedExpressions.clear();
+            g_hintNextLayout = true;
+        }
         if (!g_opened.empty() && ImGui::MenuItem("Close Opened Instances")) {
             g_opened.clear();
             g_pendingFit = true;
@@ -1278,6 +1364,22 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (ImGui::MenuItem("Show Properties", nullptr, false, net.has_value()) && g_provider) netRequest("get_properties");
             ImGui::Separator();
             canvasMenuItems();
+        } else if (auto exIt = g_expressionByShapeId.find(g_ctxExpressionId);
+                   exIt != g_expressionByShapeId.end() && exIt->second < g_expressionPlan.groups.size()) {
+            // An RTL expression's box: expand it into its operators, or show
+            // its root operator's sources (the statement's range).
+            const ExpressionGroup& g = g_expressionPlan.groups[exIt->second];
+            ImGui::TextDisabled("%s (%zu operators)", g.label.c_str(), g.members.size());
+            if (ImGui::MenuItem("Expand Expression")) EquipotentialView::setExpressionExpanded(g.key, true);
+            if (ImGui::MenuItem("Show Sources") && g_provider) {
+                json req;
+                req["request"] = "get_sources";
+                req["kind"]    = "instance";
+                writePath(req, g.key);
+                g_provider->send(req.dump());
+            }
+            ImGui::Separator();
+            canvasMenuItems();
         } else if (auto sumIt = g_summaryByShapeId.find(g_ctxSummaryId); sumIt != g_summaryByShapeId.end()) {
             const auto* shape = g_schematic.findInstanceById(g_ctxSummaryId);
             const std::string item = "Expand " + std::to_string(shape ? shape->summaryCount : 0) + " Sinks";
@@ -1301,6 +1403,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             }
             ReviewView::commentMenuItem(ReviewStore::instanceAnchor(occIt->second.path),
                                         displayPath(occIt->second.path));
+            // An operator of an expanded RTL expression: collapse it again.
+            if (auto gIt = g_expressionPlan.groupOf.find(occIt->second.path);
+                gIt != g_expressionPlan.groupOf.end() && g_expressionPlan.groups[gIt->second].expanded &&
+                ImGui::MenuItem("Collapse Expression"))
+                EquipotentialView::setExpressionExpanded(g_expressionPlan.groups[gIt->second].key, false);
             auto* shape = g_schematic.findInstanceById(g_ctxInstanceId);
             if (shape && !shape->hierExpanded && shape->hasChildren &&
                 ImGui::MenuItem("Open Instance"))
@@ -1400,7 +1507,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 target = &(*rit);
                 break;
             }
-            if (target && target->partialInterface) {
+            if (target && g_expressionByShapeId.count(target->id)) {
+                // An RTL expression's box: expanded into its operators.
+                const size_t gi = g_expressionByShapeId[target->id];
+                if (gi < g_expressionPlan.groups.size()) EquipotentialView::setExpressionExpanded(g_expressionPlan.groups[gi].key, true);
+            } else if (target && target->partialInterface) {
                 auto it = g_occInfoByShapeId.find(target->id);
                 if (it != g_occInfoByShapeId.end())
                     requestExpansion(it->second.path, it->second.designRef);
@@ -1652,6 +1763,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // Pass 2: build InstanceShapes from merged data
     std::map<InstancePath, int> pathToInstId;
     g_summaryByShapeId.clear();
+    g_expressionByShapeId.clear();
     // Per-bit port id (as assigned in pass 1, or freshly allocated below for
     // an expanded-instance port not backed by a loaded equipotential) ->
     // the port id actually drawn, i.e. itself, or the id of the merged bus
@@ -1745,7 +1857,15 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         inst.selected    = SelectionStore::isSelected(key);
         setReviewBadge(inst);
         pathToInstId[key] = inst.id;
-        if (auto sit = summaryOfPath.find(key); sit != summaryOfPath.end()) {
+        if (auto git = g_expressionPlan.byPath.find(key); git != g_expressionPlan.byPath.end()) {
+            // An RTL expression's box: named after its source line, its
+            // model "expression"; no host instance behind it.
+            const ExpressionGroup& g = g_expressionPlan.groups[git->second];
+            inst.name      = g.label;
+            inst.model     = "expression";
+            inst.showModel = viewOptions.instanceLabel != InstanceLabel::Name;
+            g_expressionByShapeId[inst.id] = git->second;
+        } else if (auto sit = summaryOfPath.find(key); sit != summaryOfPath.end()) {
             const FanoutGroup& g = fanPlan.groups[sit->second];
             inst.isSummary    = true;
             inst.summaryCount = int(g.count);

@@ -55,7 +55,8 @@ bool ViewOptions::apply(const json& message, std::string& error) {
   }
   for (auto [key, field] : { std::pair{ "hide_ui_glyphs", &next.hideUiGlyphs },
                              std::pair{ "legend", &next.legend },
-                             std::pair{ "convergence_outline", &next.convergenceOutline } }) {
+                             std::pair{ "convergence_outline", &next.convergenceOutline },
+                             std::pair{ "group_expressions", &next.groupExpressions } }) {
     if (!message.contains(key)) continue;
     const json& v = message[key];
     if (!v.is_boolean()) { error = std::string(key) + ": expected true or false, got " + v.dump(); return false; }
@@ -77,6 +78,7 @@ json ViewOptions::toJson() const {
            { "max_sinks", maxSinks },
            { "group_by", name(groupBy) },
            { "convergence_outline", convergenceOutline },
+           { "group_expressions", groupExpressions },
            { "hide_ui_glyphs", hideUiGlyphs },
            { "title", title },
            { "caption", caption },

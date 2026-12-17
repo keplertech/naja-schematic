@@ -47,17 +47,25 @@ reduction OR of an N-bit word (N - 1 two-input ORs in a tree) reading a
 word-level AND of a top-level input bus (through two module ports) and a
 register in a module one level further down. Every net carries its
 `graph`, so it's drawn as frame pins. The OR tree is what elaborating one
-SystemVerilog statement makes, what grouping RTL expressions would
-collapse.
+SystemVerilog statement makes, what grouping RTL expressions collapses
+(`src/ExpressionGroups.h`): its gates share the reduction's source range,
+the root's also the whole assignment's.
 
 - `BM_ReceiveTrace/N`: the reply parsed and its nets added to the view;
 - `BM_LayOutTrace/N`: the trace laid out from nothing (placement,
   routing, frames, drawing), as when it's first shown;
-- `BM_RedrawTrace/N`: a frame of it already shown, nothing changed.
+- `BM_RedrawTrace/N`: a frame of it already shown, nothing changed;
+- `BM_LayOutTraceGrouped/N`, `BM_RedrawTraceGrouped/N`: the same two with
+  View > Group RTL Expressions on, the leaves flagged `has_sources` and
+  `get_source_ranges` answered at once (as a host in the page does), so
+  the OR tree is one expression box from the first frame;
+- `BM_ExpandExpression/N`: that box expanded into its gates in place,
+  then collapsed back: two frames, each laid out again.
 
 N is 18 (76 nets, as the live demo's RTL start trace) and 64 (260 nets,
-under the host's 500-net trace cap). Each checks every leaf is drawn in
-its frames before it measures.
+under the host's 500-net trace cap). Each checks every leaf (or, grouped,
+the box and every leaf outside it) is drawn in its frames before it
+measures.
 
 ## Running them
 

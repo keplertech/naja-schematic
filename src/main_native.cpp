@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
   //                                     [--yosys-src] [--allow-unknown-designs] [--top <name>]
   //                                     [--instance-label name|model|both]
   //                                     [--sink-rows N] [--max-sinks N]
-  //                                     [--group-by model|hierarchy|role|pin] [--no-convergence-outline]
+  //                                     [--group-by model|hierarchy|role|pin] [--no-convergence-outline] [--group-expressions]
   //                                     [--title TEXT] [--caption TEXT] [--legend] [--hide-ui-glyphs]
   //                                     [--export <out.svg>] [--png <out.png> [--scale S]]
   //                                     [--focus <json>] [--trace PIN]... [--equipotential PIN]... [--trace-per-bit]
@@ -64,9 +64,9 @@ int main(int argc, char* argv[]) {
   // Sources) are looked up in (repeatable, tried in order, then the current
   // directory);
   // --instance-label, --sink-rows, --max-sinks (default 32, applied when
-  // not given; 0 turns summaries off), --group-by and
-  // --no-convergence-outline set how the schematic is drawn (ViewOptions.h;
-  // also in the View menu);
+  // not given; 0 turns summaries off), --group-by,
+  // --no-convergence-outline and --group-expressions set how the schematic
+  // is drawn (ViewOptions.h; also in the View menu);
   // --title, --caption, --legend and --hide-ui-glyphs decorate exports only
   // (File > Export too): a text band above / below the drawing, a swatch
   // per labeled trace or styled net, no open-pin stubs or "more pins" dots;
@@ -139,6 +139,8 @@ int main(int argc, char* argv[]) {
       ViewOptions::current().legend = true;
     } else if (arg == "--no-convergence-outline") {
       ViewOptions::current().convergenceOutline = false;
+    } else if (arg == "--group-expressions") {
+      ViewOptions::current().groupExpressions = true;
     } else if (arg == "--hide-ui-glyphs") {
       ViewOptions::current().hideUiGlyphs = true;
     } else if (arg == "--focus" && i + 1 < argc) {

@@ -14,6 +14,7 @@
 // what grouping RTL expressions would collapse.
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -25,22 +26,31 @@
 #include <nlohmann/json.hpp>
 
 #include "EquipotentialView.h"
+#include "ExpressionGroups.h"
 #include "GUIData.h"
 #include "HeadlessView.h"
 #include "INetlistProvider.h"
 #include "SchematicView.h"
 #include "TraceStore.h"
 #include "Types.h"
+#include "ViewOptions.h"
 
 namespace {
 
 using nlohmann::json;
 
-// Keeps the viewer's message handler, to hand it the reply; answers
-// nothing else (what the view asks for changes nothing measured).
+json sourceRangesReply(const json& request);
+
+// Keeps the viewer's message handler, to hand it the reply; answers only
+// get_source_ranges (grouping RTL expressions), at once, as a host in the
+// page does; nothing else asked changes anything measured.
 class TraceProvider : public INetlistProvider {
   public:
-    void send(const std::string&) override {}
+    void send(const std::string& msg) override {
+        if (!deliver || msg.find("get_source_ranges") == std::string::npos) return;
+        const json req = json::parse(msg);
+        if (req.value("request", "") == "get_source_ranges") deliver(sourceRangesReply(req).dump());
+    }
     void on_open(std::function<void()>) override {}
     void on_message(std::function<void(const std::string&)> cb) override { deliver = std::move(cb); }
     void on_close(std::function<void()>) override {}
@@ -66,13 +76,45 @@ json in(json path, json leaf) {
 
 enum Dir { kIn = 0, kOut = 1 };
 
+// Whether the reply's leaves say they have source references (for the
+// grouped benchmarks; the others' reply is left as it was measured).
+bool g_withSources = false;
+
 // A leaf pin: an occurrence of an equipotential body.
 json occ(json path, const char* name, unsigned childId, Dir dir, const char* type, size_t bitTerms,
          const std::string& net, unsigned netId, std::optional<int> bit = std::nullopt) {
     json o = { { "path", std::move(path) }, { "name", name }, { "child_id", childId }, { "direction", dir },
                { "primitive_type", type }, { "bit_term_count", bitTerms }, { "net", net }, { "net_id", netId } };
     if (bit) o["bit"] = *bit;
+    if (g_withSources) o["has_sources"] = true;
     return o;
+}
+
+// The origins of the cone's operators, as the host answers them: the
+// reduction's OR gates in u_regs (core 1 / regs 2, ids 100 up) at the
+// reduction's range, the root (the highest id asked) also at the whole
+// assignment's; the AND (50) a statement of its own; anything else none.
+json sourceRangesReply(const json& request) {
+    auto range = [](int line, int col, int endCol) {
+        return json{ { "file", "/rtl/regs.sv" }, { "line", line }, { "column", col },
+                     { "end_line", line }, { "end_column", endCol } };
+    };
+    unsigned root = 0;
+    for (const auto& ids : request["instances"])
+        if (ids.size() == 3 && ids[2].get<unsigned>() >= 100) root = std::max(root, ids[2].get<unsigned>());
+    json entries = json::array();
+    for (const auto& ids : request["instances"]) {
+        json origins = json::array();
+        const unsigned leaf = ids.empty() ? 0 : ids.back().get<unsigned>();
+        if (ids.size() == 3 && leaf >= 100) {
+            origins.push_back(range(40, 26, 32));
+            if (leaf == root) origins.push_back(range(40, 10, 32));
+        } else if (ids.size() == 3 && leaf == 50) {
+            origins.push_back(range(39, 10, 30));
+        }
+        entries.push_back({ { "id_path", ids }, { "found", true }, { "origins", std::move(origins) } });
+    }
+    return { { "response", "source_ranges_response" }, { "instances", std::move(entries) } };
 }
 
 // A top-level port pin: a term of an equipotential body.
@@ -225,11 +267,20 @@ unsigned leafCount(unsigned bits) { return 3 + (bits - 1) + 2; }
 struct TraceFixture {
     TraceProvider provider;
     HeadlessView view{ &provider };
+    bool grouped = false;
 
-    TraceFixture() { reset(); }
+    // grouped: View > Group RTL Expressions on, the reply's leaves with
+    // source references.
+    explicit TraceFixture(bool grouped = false) : grouped(grouped) {
+        ViewOptions::current().groupExpressions = grouped;
+        g_withSources = grouped;
+        reset();
+    }
     ~TraceFixture() {
         reset();
         EquipotentialView::setCameraRect(std::nullopt);
+        ViewOptions::current().groupExpressions = false;
+        g_withSources = false;
     }
 
     void reset() {
@@ -246,14 +297,17 @@ struct TraceFixture {
         return view.state().guiData->equipotentials_.size();
     }
 
-    // Every leaf drawn, in its module frames.
+    // Every leaf drawn, in its module frames; grouped, the reduction's OR
+    // gates as one expression box.
     bool complete(unsigned bits) const {
-        size_t leaves = 0, frames = 0;
+        size_t leaves = 0, frames = 0, boxes = 0;
         for (const auto& s : EquipotentialView::schematicForTesting().instances) {
             if (s.isHierGroup) ++frames;
+            else if (isExpressionPath(s.path)) ++boxes;
             else if (s.modelName != "port") ++leaves;
         }
-        return leaves == leafCount(bits) && frames >= 3;
+        if (grouped) return boxes == 1 && leaves == leafCount(bits) - (bits - 1) && frames >= 3;
+        return boxes == 0 && leaves == leafCount(bits) && frames >= 3;
     }
 };
 
@@ -304,6 +358,54 @@ void BM_RedrawTrace(benchmark::State& state) {
     state.SetItemsProcessed(int64_t(state.iterations()) * leafCount(bits));
 }
 
+// The same with View > Group RTL Expressions on: the operators' ranges
+// asked for (one get_source_ranges, answered at once, as a host in the page
+// does, so the first frame is grouped), the reduction grouped, laid out
+// from nothing.
+void BM_LayOutTraceGrouped(benchmark::State& state) {
+    const unsigned bits = unsigned(state.range(0));
+    TraceFixture f(true);
+    f.receive(bits);
+    f.view.settle(1);  // the ranges asked and answered within the frame, then grouped
+    if (!f.complete(bits)) { state.SkipWithError("the trace isn't drawn grouped"); return; }
+    for (auto _ : state) {
+        EquipotentialView::resetLayout();
+        f.view.settle(1);
+    }
+    state.SetItemsProcessed(int64_t(state.iterations()) * leafCount(bits));
+}
+
+// A frame of the grouped trace, nothing changed: the grouping is redone
+// with the layout every frame.
+void BM_RedrawTraceGrouped(benchmark::State& state) {
+    const unsigned bits = unsigned(state.range(0));
+    TraceFixture f(true);
+    f.receive(bits);
+    f.view.settle(4);
+    if (!f.complete(bits)) { state.SkipWithError("the trace isn't drawn grouped"); return; }
+    for (auto _ : state) f.view.settle(1);
+    state.SetItemsProcessed(int64_t(state.iterations()) * leafCount(bits));
+}
+
+// The reduction's box expanded into its operators in place, then
+// collapsed back: two frames, each laid out again.
+void BM_ExpandExpression(benchmark::State& state) {
+    const unsigned bits = unsigned(state.range(0));
+    TraceFixture f(true);
+    f.receive(bits);
+    f.view.settle(4);
+    if (!f.complete(bits)) { state.SkipWithError("the trace isn't drawn grouped"); return; }
+    const auto keys = EquipotentialView::expressionKeysForTesting();
+    if (keys.size() != 1) { state.SkipWithError("not one expression"); return; }
+    for (auto _ : state) {
+        EquipotentialView::setExpressionExpanded(keys.front(), true);
+        f.view.settle(1);
+        EquipotentialView::setExpressionExpanded(keys.front(), false);
+        f.view.settle(1);
+    }
+    state.SetItemsProcessed(int64_t(state.iterations()) * leafCount(bits));
+}
+
 }  // namespace
 
 // 18 bits: an RTL core's interrupt-pending reduction (76 nets, as the live
@@ -312,3 +414,6 @@ void BM_RedrawTrace(benchmark::State& state) {
 BENCHMARK(BM_ReceiveTrace)->Arg(18)->Arg(64)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_LayOutTrace)->Arg(18)->Arg(64)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RedrawTrace)->Arg(18)->Arg(64)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_LayOutTraceGrouped)->Arg(18)->Arg(64)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_RedrawTraceGrouped)->Arg(18)->Arg(64)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_ExpandExpression)->Arg(18)->Arg(64)->Unit(benchmark::kMillisecond);

@@ -156,8 +156,8 @@ accepted, but tints nothing while `kDiagnosisUIHidden` is set. `--png
 <out.png>` (with or instead of `--export`) writes the same drawing as PNG,
 `--scale S` pixels per SVG pixel (`SchematicView::exportPng()`, see
 `RasterPainter` below). The view-option flags (`--instance-label`,
-`--sink-rows`, `--max-sinks`, `--group-by`; see `view_options` under Wire
-protocol) apply to the GUI and the export.
+`--sink-rows`, `--max-sinks`, `--group-by`, `--group-expressions`; see
+`view_options` under Wire protocol) apply to the GUI and the export.
 
 ```bash
 naja-schematic-standalone design.v --liberty cells.lib --export cone.svg \
@@ -219,7 +219,9 @@ no naja; and the netlist tree on a gate-level module's flat level
 and the selection panel over 100k rows, drawn by `HeadlessView::frame()`); and an RTL trace
 (`bench/TraceBench.cpp`: a synthetic `trace_driver_response` across three
 modules, a reduction OR tree of 18 or 64 bits, received, laid out and
-redrawn with its frames). `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
+redrawn with its frames; the same with RTL expressions grouped, its
+`get_source_ranges` answered at once; and the reduction's box expanded and
+collapsed). `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
 to build nothing else); `.github/workflows/codspeed.yml` measures them in
 CodSpeed's CPU simulation on every pull request and push to `main`
 (`-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON`, the pinned library naja uses),
@@ -267,7 +269,9 @@ the top sheet (`showPageStart()`): lists of pins as the native
 `LocalSNLProvider::termRequest()`, each a colored trace; one that doesn't
 resolve logs an error. Any WASM page may also set `Module.najaLayout`
 (`{"schematic_share", "left_width"}`, the panel split, as a demo
-recording's keys; `applyPageLayout()`), and `Module.najaOnMessage(json)`,
+recording's keys; `applyPageLayout()`), `Module.najaViewOptions` (a
+`view_options` object, e.g. `{"group_expressions": true}`, applied before
+the first frame; `applyPageViewOptions()`), and `Module.najaOnMessage(json)`,
 called with every message the viewer gets, whole (`naja_on_message()` in
 `AppMessages.cpp`): the log keeps only each message's first bytes
 (`Console::abbreviate()`).
@@ -1215,7 +1219,7 @@ intercepts it (`Renderer.render_outputs()`); the session doesn't.
 `view_options` is a server push setting how the viewer draws, not what:
 `{"response":"view_options","instance_label":"name|model|both",
 "sink_rows":8,"max_sinks":32,"group_by":"model|hierarchy|role|pin",
-"convergence_outline":true}`, keys
+"convergence_outline":true,"group_expressions":false}`, keys
 absent kept (`ViewOptions::apply()`; `protocol.view_options()` validates,
 `DEFAULT_VIEW_OPTIONS` mirrors the C++ defaults). Not cleared by a root
 load; the session re-sends it after each `root_response` anyway, first.
@@ -1517,6 +1521,16 @@ shows a warning. naja keeps no file hashes, so modification time is the
 check. A found `source_response` also carries `path`, the absolute
 path the host read, used by the native "Open in Editor".
 
+`get_source_ranges` (`{"instances": [id_path, ...]}`) answers
+`source_ranges_response` with each instance's origins as ranges
+(`{"id_path", "found", "origins": [{"file", "line", "column", "end_line",
+"end_column"}]}`, request order; not found or the top: `found: false`; at
+most `kMaxSourceRangeInstances`/`MAX_SOURCE_RANGE_INSTANCES`, 5000): the
+bulk fetch behind grouping RTL expressions (`ExpressionGroups` under Core
+modules), sent only while `group_expressions` is on.
+`buildSourceRangesResponse()`, `_handle_get_source_ranges()`; shared case
+in `source_protocol_cases.json`.
+
 ### Core modules (`src/`)
 
 The main window (`appFrame()`) is two columns, each with its own
@@ -1805,6 +1819,30 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   so it never overlaps a box, another name or a wire. The view measures it
   with its font (`instanceNameWidth()`); past `kNameMaxW` it's shortened in
   the middle (`shortenMiddle()`), and layout and drawing use the same text.
+- **`ExpressionGroups`** — grouping RTL expressions (View > Group RTL
+  Expressions, `ViewOptions::groupExpressions`, `--group-expressions`,
+  `group_expressions`; off by default). An RTL statement lowered to many
+  operators is drawn as one box, from today's metadata only: the
+  operators' origins (fetched in bulk by `get_source_ranges`, cached in
+  `g_sourceRanges` until `resetLayout()`) and the nets in view. Two
+  combinational operators (`isExpressionOperator()`: never a flop, whose
+  origin is its whole always block, nor an unknown cell) of one
+  hierarchical instance are grouped when one drives the other and one of
+  the reader's origins contains one of the driver's (same file, known
+  ends; equal counts, a shared line alone never does;
+  `planExpressionGroups()`). A collapsed group is a box at a made-up path
+  (`kExpressionIdBase`, never sent to the host) named after its root's
+  widest origin (`file.sv:12-14`), with one pin per net crossing it, named
+  after the net (bus bits merge into one pin), whose `pathIds`/`term` stay
+  the operator pin's, so pin actions reach the real pin; nets inside it
+  aren't drawn (`groupExpressionNet()`, applied in `renderSchematic()`
+  after `openInstances()`). A double-click or Expand Expression draws it
+  as its operators in place (`setExpressionExpanded()`, layout hints);
+  Show Sources asks for the root operator's. Known gap: nothing says what
+  kind of statement a range is, so the muxes of a whole `always_comb`
+  case block group into one box spanning it. `tests/ExpressionGroupsTest.cpp`,
+  `RtlExpressionsGroupIntoOneBoxAndExpandInPlace` in
+  `tests/EquipotentialViewTest.cpp`.
 - **`UiScale`** — `setUiScale()`: the size of the app's own text and
   spacing (`style.FontScaleMain` + `ScaleAllSizes()` from the default
   style, never compounded; fonts are dynamic, so text stays crisp). View >

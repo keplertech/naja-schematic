@@ -3,6 +3,7 @@
 // EquipotentialView::renderSchematic() -- asserting on the requests it sends
 // through a FakeNetlistProvider and on the geometry it builds.
 #include "EquipotentialView.h"
+#include "ExpressionGroups.h"
 #include "AppLogic.h"
 #include "DiagnosisStore.h"
 #include "GUIData.h"
@@ -3314,4 +3315,78 @@ TEST_F(TopDownBottomUp, BothWaysDrawTheSame) {
   ASSERT_NE(top, "");
   EXPECT_EQ(shapeOf(top), shapeOf(inside));
   EXPECT_NE(top.find("class=\"module\""), std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// RTL expression groups (View > Group RTL Expressions, ExpressionGroups.h)
+// ---------------------------------------------------------------------------
+namespace {
+InstTermOccurrence opPin(const std::string& inst, unsigned instId, PrimitiveType type, const std::string& term,
+                         unsigned termId, Direction dir, const std::string& net, unsigned netId) {
+  InstTermOccurrence o = occ(inst, instId, term, termId, dir, 2);
+  o.primitiveType = type;
+  o.has_sources   = true;
+  o.term.net      = net;
+  o.term.netId    = netId;
+  return o;
+}
+}  // namespace
+
+// x (another statement) -> a -> r (one statement: r's range contains a's)
+// -> the flop q. Off by default: no ranges asked for, every operator drawn.
+TEST_F(SchematicClicks, RtlExpressionsGroupIntoOneBoxAndExpandInPlace) {
+  const auto Or = PrimitiveType::Or;
+  Equipotential w{true, {}, {}}, t{true, {}, {}}, p{true, {}, {}};
+  w.occurrences = { opPin("x", 1, PrimitiveType::And, "Y", 0, Direction::Output, "w", 7),
+                    opPin("a", 2, Or, "A", 1, Direction::Input, "w", 7) };
+  t.occurrences = { opPin("a", 2, Or, "Y", 0, Direction::Output, "t", 8),
+                    opPin("r", 3, Or, "A", 1, Direction::Input, "t", 8) };
+  p.occurrences = { opPin("r", 3, Or, "Y", 0, Direction::Output, "p", 9),
+                    opPin("q", 4, PrimitiveType::Dff, "D", 1, Direction::Input, "p", 9) };
+  add(w); add(t); add(p);
+  frame(3);
+  EXPECT_TRUE(sent("get_source_ranges").empty());
+  ASSERT_NE(shape({{2, "a"}}), nullptr);
+
+  ViewOptions::current().groupExpressions = true;
+  frame(3);
+  // One request for every operator with sources, never the flop; asked once.
+  auto asked = sent("get_source_ranges");
+  ASSERT_EQ(asked.size(), 1u);
+  EXPECT_EQ(asked[0]["instances"], nlohmann::json::parse("[[1], [2], [3]]"));
+  EXPECT_NE(shape({{2, "a"}}), nullptr);  // no ranges yet: drawn as they are
+
+  EquipotentialView::applySourceRanges(nlohmann::json::parse(R"({"instances": [
+      {"id_path": [1], "found": true, "origins": [{"file": "/s/f.sv", "line": 4, "column": 1, "end_line": 4, "end_column": 9}]},
+      {"id_path": [2], "found": true, "origins": [{"file": "/s/f.sv", "line": 5, "column": 20, "end_line": 5, "end_column": 30}]},
+      {"id_path": [3], "found": true, "origins": [{"file": "/s/f.sv", "line": 5, "column": 10, "end_line": 5, "end_column": 30}]}]})"));
+  frame(3);
+  EXPECT_EQ(shape({{2, "a"}}), nullptr);
+  EXPECT_EQ(shape({{3, "r"}}), nullptr);
+  EXPECT_NE(shape({{1, "x"}}), nullptr);
+  EXPECT_NE(shape({{4, "q"}}), nullptr);
+  const InstanceShape* box = nullptr;
+  for (const auto& s : sv().instances)
+    if (isExpressionPath(s.path)) box = &s;
+  ASSERT_NE(box, nullptr);
+  EXPECT_EQ(box->name, "f.sv:5");
+  EXPECT_FALSE(box->partialInterface);
+  std::set<std::string> pins;
+  for (const auto& port : box->ports) pins.insert(port.name);
+  EXPECT_EQ(pins, (std::set<std::string>{ "w", "p" }));
+  EXPECT_EQ(sent("get_source_ranges").size(), 1u);
+
+  // A double-click on the box draws its operators again.
+  const InstancePath boxPath = box->path;
+  moveTo(boxCenterScreen(boxPath));
+  doubleClick();
+  frame(2);
+  EXPECT_NE(shape({{2, "a"}}), nullptr);
+  EXPECT_NE(shape({{3, "r"}}), nullptr);
+  EXPECT_EQ(shape(boxPath), nullptr);
+  // Nothing asked of the host for the box (the gates' own interfaces are).
+  for (const auto& req : sent("expand_instance_terms"))
+    EXPECT_LT(req["instance_id_path"].back().get<unsigned>(), kExpressionIdBase) << req.dump();
+
+  ViewOptions::current().groupExpressions = false;
 }

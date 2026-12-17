@@ -155,6 +155,7 @@ class LocalSNLProvider : public INetlistProvider {
     std::string buildExpandInstanceTermsResponse(const nlohmann::json& req) const;
     std::string buildInstanceViewResponse(const nlohmann::json& req) const;
     std::string buildSourcesResponse(const nlohmann::json& req) const;
+    std::string buildSourceRangesResponse(const nlohmann::json& req) const;
     std::string buildSourceResponse(const nlohmann::json& req) const;
     std::string resolveSourceFile(const std::string& file) const;
     std::string buildPropertiesResponse(const nlohmann::json& req) const;
