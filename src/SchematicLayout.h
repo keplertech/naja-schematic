@@ -225,6 +225,10 @@ struct PlaceNode {
 struct PlacePin {
     int   node = 0;
     float dy   = 0.f;   // pin offset from the node's top edge
+    // Order among the bits of one merged bus pin (they share `dy`): its
+    // bit's place in the bus, so the loads of a bus pin follow its bits
+    // where the crossing reduction can't tell them apart. 0 otherwise.
+    float sub  = 0.f;
 };
 struct PlaceNet {
     std::vector<PlacePin> drivers;

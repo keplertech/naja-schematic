@@ -1807,7 +1807,9 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
     driver, `kBandGap` under the band above, so no net's wire crosses
     another net's sinks (`MultiDriverFanout` tests in
     `tests/FanoutTest.cpp`). Sinks a crossing-reduction sweep can't tell
-    apart (the loads of one pin) keep `PlaceNode::rank` order: the
+    apart (the loads of one pin) follow the bits of a merged bus pin
+    (`PlacePin::sub`; a frame pin tied with others on such a pin goes in
+    the order of what its outer face leads to), then keep `PlaceNode::rank` order: the
     natural order of their names (`naturalLess()`/`naturalPathLess()`,
     `lut_111` before `lut_1037`), summaries last; the receivers
     `planFanout()` sees are sorted the same way, so the first max_sinks

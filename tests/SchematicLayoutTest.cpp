@@ -461,6 +461,26 @@ TEST(LayeredPlacement, AFanInsDriversStackWithoutOverlapInPinOrder) {
   expectNoOverlap(nodes, p);
 }
 
+TEST(LayeredPlacement, TheLoadsOfAMergedBusPinFollowItsBits) {
+  // One merged bus pin of node 0 drives a sink per bit: its bits 0..3 go
+  // to nodes 1, 3, 2, 4. Every sink ties on the pin's height; ranks (their
+  // names) would put them 1, 2, 3, 4 and cross bits 1 and 2.
+  std::vector<PlaceNode> nodes(5, {kBoxW, kBoxH});
+  for (int i = 1; i <= 4; ++i) nodes[size_t(i)].rank = i;
+  const int sinkOfBit[] = {1, 3, 2, 4};
+  std::vector<PlaceNet> nets;
+  for (int bit = 0; bit < 4; ++bit) {
+    PlaceNet n;
+    n.drivers.push_back({0, 20.f, float(bit)});
+    n.receivers.push_back({sinkOfBit[bit], 20.f});
+    nets.push_back(n);
+  }
+  auto p = layeredPlacement(nodes, nets);
+  for (int bit = 0; bit + 1 < 4; ++bit)
+    EXPECT_LT(p.pos[size_t(sinkOfBit[bit])].y, p.pos[size_t(sinkOfBit[bit + 1])].y) << bit;
+  expectNoOverlap(nodes, p);
+}
+
 TEST(LayeredPlacement, ASourceSitsNextToTheNodeItFeeds) {
   // 0 -> 1 -> 2 -> 3, and a side input 4 -> 3.
   std::vector<PlaceNode> nodes(5, {kBoxW, kBoxH});
