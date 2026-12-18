@@ -438,7 +438,8 @@ TEST_F(SchematicClicks, ExpandingAMixedBusDrawsSymbolsOnlyOnItsTiedBits) {
   frame(3);
   const Port* merged = pin(bus, "D[2:0]");
   ASSERT_NE(merged, nullptr);
-  EXPECT_EQ(merged->inlineConstantLabel, "2 tied");
+  EXPECT_EQ(merged->inlineConstantLabel, "[2:1]=xz");  // D[0] is wired
+  EXPECT_FALSE(merged->inlineConstantAll);  // its tag stays above the wire
   ASSERT_EQ(sv().nets.size(), 1u);
 
   moveTo(pinScreen(bus, "D[2:0]"));
@@ -450,6 +451,76 @@ TEST_F(SchematicClicks, ExpandingAMixedBusDrawsSymbolsOnlyOnItsTiedBits) {
   EXPECT_EQ(pin(bus, "D[2]")->inlineConstant, 'x');
   ASSERT_EQ(sv().nets.size(), 1u);
   EXPECT_EQ(sv().nets.front().dstPortId, pin(bus, "D[0]")->id);
+}
+
+// A bus with every bit tied has nothing routed to it: its tag sits level
+// with the pin and touches its tick's end, rather than floating above.
+TEST_F(SchematicClicks, AFullyTiedBusTagTouchesItsPin) {
+  const InstancePath u2{{2, "u2"}};
+  Equipotential e;
+  e.found = true;
+  e.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  e.occurrences.push_back(occ("u2", 2, "S", 21, Direction::Input, 1));
+  add(e);
+  for (const auto& [bit, value] : {std::pair{0, '0'}, std::pair{1, '1'}}) {
+    Equipotential tie;
+    tie.found = true;
+    auto sink = occ("u2", 2, "A", 20, Direction::Input, 2, bit);
+    sink.term.inlineConstant = value;
+    tie.occurrences.push_back(sink);
+    ConstantSource source;
+    source.value = value;
+    source.netId = unsigned(bit);
+    tie.constantSources.push_back(source);
+    add(tie);
+  }
+  frame(3);
+  const Port* a = pin(u2, "A[1:0]");
+  ASSERT_NE(a, nullptr);
+  EXPECT_EQ(a->inlineConstantLabel, "10");
+  EXPECT_TRUE(a->inlineConstantAll);
+  const auto tag = inlineConstantRect(*shape(u2), *a);
+  ASSERT_TRUE(tag.has_value());
+  const ImVec2 at = portAnchor(*shape(u2), *a);
+  EXPECT_FLOAT_EQ(tag->x1, at.x - SchematicLayout::kPinTick);
+  EXPECT_FLOAT_EQ((tag->y0 + tag->y1) * 0.5f, at.y);
+}
+
+// A bus wire is named by every bit it carries ("q[3:0]"), not by the
+// first bit's net it was merged from; bits of different nets are listed.
+TEST_F(SchematicClicks, ABusWireIsNamedByAllItsBits) {
+  auto bitOn = [](InstTermOccurrence o, const std::string& net, unsigned netId, int bit) {
+    o.term.net = net + "[" + std::to_string(bit) + "]";
+    o.term.netId = netId;
+    o.term.netBit = bit;
+    return o;
+  };
+  for (int b = 0; b < 4; ++b) {
+    Equipotential e{true, {}, {}};
+    e.occurrences.push_back(bitOn(occ("u1", 1, "Q", 10, Direction::Output, 4, b), "q", 5, b));
+    e.occurrences.push_back(bitOn(occ("u2", 2, "D", 20, Direction::Input, 4, b), "q", 5, b));
+    add(e);
+  }
+  // Two scalar nets into one bus pin.
+  for (int b = 0; b < 2; ++b) {
+    Equipotential e{true, {}, {}};
+    auto drv = occ(b ? "u4" : "u3", 3u + unsigned(b), "Y", 30, Direction::Output, 1);
+    drv.term.net = b ? "b" : "a";
+    drv.term.netId = 7u + unsigned(b);
+    auto rcv = occ("u5", 5, "A", 40, Direction::Input, 2, b);
+    rcv.term.net = drv.term.net;
+    rcv.term.netId = drv.term.netId;
+    e.occurrences.push_back(drv);
+    e.occurrences.push_back(rcv);
+    add(e);
+  }
+  frame(3);
+  std::set<std::string> names;
+  for (const auto& r : sv().routes) names.insert(r.netName);
+  EXPECT_TRUE(names.count("q[3:0]")) << "routes: " << names.size();
+  EXPECT_FALSE(names.count("q[0]"));
+  EXPECT_FALSE(names.count("q[3]"));
+  EXPECT_TRUE(names.count("a") && names.count("b"));  // one tree each
 }
 
 // Issue #74: a bus stays one pin (and one wire) until double-clicked, and a

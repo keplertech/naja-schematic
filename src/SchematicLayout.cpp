@@ -1146,7 +1146,8 @@ Placement layeredPlacement(const std::vector<PlaceNode>& nodes, const std::vecto
     }
 
     // 4. Columns: each as wide as its widest node, then a channel sized for
-    //    the nets crossing it.
+    //    the nets crossing it, plus the room the next column's nodes need
+    //    left of them (PlaceNode::left).
     std::vector<int> crossing(maxLevel + 1, 0);
     for (const auto& net : nets) {
         int lo = INT_MAX, hi = INT_MIN;
@@ -1158,11 +1159,16 @@ Placement layeredPlacement(const std::vector<PlaceNode>& nodes, const std::vecto
             }
         for (int l = std::max(lo, 0); l < hi; ++l) ++crossing[l];
     }
-    std::vector<float> colX(maxLevel + 1, kLeftMargin);
+    auto leftRoom = [&](int l) {
+        float r = 0.f;
+        for (int v : layers[l]) r = std::max(r, nodes[v].left);
+        return r;
+    };
+    std::vector<float> colX(maxLevel + 1, kLeftMargin + leftRoom(0));
     for (int l = 0; l < maxLevel; ++l) {
         float colW = 0.f;
         for (int v : layers[l]) colW = std::max(colW, nodes[v].w);
-        colX[l + 1] = colX[l] + colW + kChannelMin + kTrackPitch * float(crossing[l]);
+        colX[l + 1] = colX[l] + colW + kChannelMin + kTrackPitch * float(crossing[l]) + leftRoom(l + 1);
     }
 
     // 5. Heights: start stacked, then alternate sweeps pulling each column
@@ -1370,20 +1376,33 @@ class Blockers {
 public:
     static constexpr float kClearance = 4.f;
 
-    void add(const RouteRect& r, int net) {
+    size_t add(const RouteRect& r, int net) {
         const size_t i = all_.size();
         all_.push_back({ r, net });
-        const float lo = r.y0 - kClearance, hi = r.y1 + kClearance;
-        if (!std::isfinite(lo) || !std::isfinite(hi) || (hi - lo) / kBand > float(kMaxBuckets)) {
-            tall_.push_back(i);
-            return;
-        }
-        for (long b = band(lo), e = band(hi); b <= e; ++b) buckets_[b].push_back(i);
+        place(i);
+        return i;
     }
 
-    // Whether a horizontal at y from xa to xb, of `net`, meets none of them.
-    bool horizontalIsFree(int net, float y, float xa, float xb) const {
+    // Moves blocker i (a spine) to rows y0..y1.
+    void moveY(size_t i, float y0, float y1) {
+        auto drop = [i](std::vector<size_t>& v) { v.erase(std::remove(v.begin(), v.end(), i), v.end()); };
+        const auto& r = all_[i].r;
+        const float lo = r.y0 - kClearance, hi = r.y1 + kClearance;
+        if (!std::isfinite(lo) || !std::isfinite(hi) || (hi - lo) / kBand > float(kMaxBuckets)) {
+            drop(tall_);
+        } else {
+            for (long b = band(lo), e = band(hi); b <= e; ++b) drop(buckets_[b]);
+        }
+        all_[i].r.y0 = y0;
+        all_[i].r.y1 = y1;
+        place(i);
+    }
+
+    // Whether a horizontal at y from xa to xb, of `net`, meets none of them
+    // (but blocker `skip`).
+    bool horizontalIsFree(int net, float y, float xa, float xb, size_t skip = size_t(-1)) const {
         auto meets = [&](size_t i) {
+            if (i == skip) return false;
             const auto& b = all_[i];
             if (b.net >= 0 && b.net == net) return false;
             const auto& r = b.r;
@@ -1401,6 +1420,16 @@ public:
     }
 
 private:
+    void place(size_t i) {
+        const auto& r = all_[i].r;
+        const float lo = r.y0 - kClearance, hi = r.y1 + kClearance;
+        if (!std::isfinite(lo) || !std::isfinite(hi) || (hi - lo) / kBand > float(kMaxBuckets)) {
+            tall_.push_back(i);
+            return;
+        }
+        for (long b = band(lo), e = band(hi); b <= e; ++b) buckets_[b].push_back(i);
+    }
+
     static constexpr float kBand       = 16.f;
     static constexpr long  kMaxBuckets = 256;
     static long band(float y) { return long(std::floor(y / kBand)); }
@@ -1439,18 +1468,18 @@ bool mustBeLeftOf(const Trunk& a, const Trunk& b) {
 // Returns the number of tracks.
 int assignTracks(std::vector<Trunk*>& ts) {
     const size_t n = ts.size();
-    std::vector<std::vector<size_t>> before(n);   // before[j]: trunks that must be left of j
+    std::vector<std::vector<size_t>> before_(n);  // before_[j]: trunks that must be left of j
     std::vector<std::vector<size_t>> after(n);
     for (size_t i = 0; i < n; ++i)
         for (size_t j = 0; j < n; ++j)
             if (i != j && ts[i]->net != ts[j]->net && mustBeLeftOf(*ts[i], *ts[j])) {
                 after[i].push_back(j);
-                before[j].push_back(i);
+                before_[j].push_back(i);
             }
     // Rank = longest constraint chain ending here (Kahn; leftover cycle
     // members keep the rank they reached).
     std::vector<int> rank(n, 0), indeg(n, 0);
-    for (size_t j = 0; j < n; ++j) indeg[j] = int(before[j].size());
+    for (size_t j = 0; j < n; ++j) indeg[j] = int(before_[j].size());
     std::vector<size_t> queue;
     for (size_t i = 0; i < n; ++i) if (!indeg[i]) queue.push_back(i);
     std::vector<char> done(n, 0);
@@ -1470,7 +1499,7 @@ int assignTracks(std::vector<Trunk*>& ts) {
     std::vector<std::vector<size_t>> tracks;
     for (size_t i : orderIdx) {
         size_t minTrack = 0;
-        for (size_t p : before[i])
+        for (size_t p : before_[i])
             if (done[p] || rank[p] < rank[i]) minTrack = std::max(minTrack, size_t(ts[p]->track) + 1);
         size_t k = minTrack;
         for (; k < tracks.size(); ++k) {
@@ -1482,6 +1511,71 @@ int assignTracks(std::vector<Trunk*>& ts) {
         if (k >= tracks.size()) tracks.resize(k + 1);
         tracks[k].push_back(i);
         ts[i]->track = int(k);
+    }
+    // Then fewer crossings, as a bubble sort would: two overlapping trunks
+    // on neighboring tracks swap them when they cross fewer wires the other
+    // way round, breaking no vertical constraint and each fitting in the
+    // other's track. Nothing lies between neighboring tracks, so only
+    // their own crossings change.
+    if (tracks.size() < 2) return int(tracks.size());
+    // Each trunk's attachment heights by side, sorted, flat: a crossing
+    // count is two binary searches, however many wires a trunk takes.
+    // Side s of trunk i is ys[at[2i + s]..at[2i + s + 1]) (s = 0 left, 1 right).
+    std::vector<size_t> at(2 * n + 1, 0);
+    for (size_t i = 0; i < n; ++i)
+        for (const auto& [y, side] : ts[i]->attach) ++at[2 * i + (side < 0 ? 0 : 1) + 1];
+    for (size_t k = 0; k < 2 * n; ++k) at[k + 1] += at[k];
+    std::vector<float> ys(at.back());
+    {
+        std::vector<size_t> fill(at.begin(), at.end() - 1);
+        for (size_t i = 0; i < n; ++i)
+            for (const auto& [y, side] : ts[i]->attach) ys[fill[2 * i + (side < 0 ? 0 : 1)]++] = y;
+        for (size_t k = 0; k < 2 * n; ++k) std::sort(ys.begin() + long(at[k]), ys.begin() + long(at[k + 1]));
+    }
+    auto inside = [&](size_t i, int s, float lo, float hi) {  // strictly
+        const auto b = ys.begin() + long(at[2 * i + size_t(s)]), e = ys.begin() + long(at[2 * i + size_t(s) + 1]);
+        return int(std::lower_bound(b, e, hi) - std::upper_bound(b, e, lo));
+    };
+    // Wires crossing when ts[a] is left of ts[b]: a's going right through
+    // b's trunk, b's going left through a's.
+    auto crossings = [&](size_t a, size_t b) {
+        return inside(a, 1, ts[b]->y0 + 0.5f, ts[b]->y1 - 0.5f) + inside(b, 0, ts[a]->y0 + 0.5f, ts[a]->y1 - 0.5f);
+    };
+    auto overlap = [&](size_t a, size_t b) {
+        return ts[a]->y0 < ts[b]->y1 + kGrid && ts[b]->y0 < ts[a]->y1 + kGrid;
+    };
+    // Whether trunk i fits in track t, but for trunk `skip`.
+    auto fitsIn = [&](size_t i, size_t skip, size_t t) {
+        for (size_t o : tracks[t])
+            if (o != i && o != skip && overlap(i, o)) return false;
+        return true;
+    };
+    for (int pass = 0; pass < 4; ++pass) {
+        bool changed = false;
+        for (size_t t = 0; t + 1 < tracks.size(); ++t) {
+            for (size_t ai = 0; ai < tracks[t].size(); ++ai) {
+                const size_t l = tracks[t][ai];
+                for (size_t bi = 0; bi < tracks[t + 1].size(); ++bi) {
+                    const size_t r = tracks[t + 1][bi];
+                    if (ts[l]->net == ts[r]->net || !overlap(l, r)) continue;
+                    if (crossings(r, l) >= crossings(l, r)) continue;
+                    if (std::find(after[l].begin(), after[l].end(), r) != after[l].end()) continue;
+                    if (!fitsIn(l, r, t + 1) || !fitsIn(r, l, t)) continue;
+                    // Every other vertical constraint on either still holds.
+                    bool ok = true;
+                    for (size_t o : after[r]) ok = ok && ts[o]->track > int(t);
+                    for (size_t o : before_[l]) ok = ok && ts[o]->track < int(t + 1);
+                    if (!ok) continue;
+                    tracks[t][ai] = r;
+                    tracks[t + 1][bi] = l;
+                    ts[l]->track = int(t + 1);
+                    ts[r]->track = int(t);
+                    changed = true;
+                    break;  // l moved on: the next trunk of track t
+                }
+            }
+        }
+        if (!changed) break;
     }
     return int(tracks.size());
 }
@@ -1530,8 +1624,8 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
     }
     // A confined net's spine stays out of the frames it isn't inside; with
     // `atHome`, every net's spine also stays in its home region.
-    auto spineFree = [&](size_t ni, float y, float xa, float xb, bool atHome) {
-        if (!spineBlockers.horizontalIsFree(int(ni), y, xa, xb)) return false;
+    auto spineFree = [&](size_t ni, float y, float xa, float xb, bool atHome, size_t skip = size_t(-1)) {
+        if (!spineBlockers.horizontalIsFree(int(ni), y, xa, xb, skip)) return false;
         constexpr float clearance = 4.f;
         if (atHome && home[ni] >= 0) {
             const auto& r = regions[size_t(home[ni])].r;
@@ -1612,6 +1706,8 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
         std::map<int, std::vector<size_t>> byChannel;   // channel -> receiver indices
         bool                         hasSpine = false;
         float                        spineY   = 0.f;
+        float                        spineX0 = 0.f, spineX1 = 0.f;  // its channels' extent
+        size_t                       spineBlocker = 0;
         std::map<int, int>           trunkOf;           // channel -> index in trunks
     };
     std::vector<Plan>  plans(nets.size());
@@ -1643,8 +1739,73 @@ std::vector<RoutedNet> routeNets(const std::vector<RouteNet>& nets,
                 return spineFree(ni, plan.spineY, xa, xb, atHome);
             };
             if (!search(true)) search(false);
-            spineBlockers.add({ xa, plan.spineY - 1.f, xb, plan.spineY + 1.f }, int(ni));
+            plan.spineX0 = xa;
+            plan.spineX1 = xb;
+            plan.spineBlocker = spineBlockers.add({ xa, plan.spineY - 1.f, xb, plan.spineY + 1.f }, int(ni));
         }
+    }
+
+    // Nested spines: of two nets going round the same way (both spines
+    // above, or both below, every pin of either), the outer spine goes to
+    // the net whose pins are outer too, or their wires cross where each
+    // reaches its pins. Spines are placed one net at a time, each at the
+    // free row nearest its driver, which nests them the other way round as
+    // often as not: swap two when both rows are free for the other net.
+    {
+        std::vector<float> pinLo(nets.size()), pinHi(nets.size()), pinMean(nets.size());
+        // Only a spine past every pin of its own net can nest: over them
+        // (sides[0]) or under them (sides[1]). Most run between their pins.
+        std::vector<size_t> sides[2];
+        for (size_t ni = 0; ni < nets.size(); ++ni) {
+            if (!plans[ni].hasSpine) continue;
+            float lo = nets[ni].driver.at.y, hi = lo, sum = lo;
+            for (const auto& r : nets[ni].receivers) {
+                lo = std::min(lo, r.at.y);
+                hi = std::max(hi, r.at.y);
+                sum += r.at.y;
+            }
+            pinLo[ni] = lo;
+            pinHi[ni] = hi;
+            pinMean[ni] = sum / float(1 + nets[ni].receivers.size());
+            if (plans[ni].spineY < lo) sides[0].push_back(ni);
+            else if (plans[ni].spineY > hi) sides[1].push_back(ni);
+        }
+        // By left end: a spine only meets those starting before its right end.
+        for (auto& side : sides)
+            std::sort(side.begin(), side.end(), [&](size_t a, size_t b) { return plans[a].spineX0 < plans[b].spineX0; });
+        for (int pass = 0; pass < 4; ++pass) {
+            bool changed = false;
+            for (const auto& spined : sides)
+            for (size_t a = 0; a < spined.size(); ++a)
+                for (size_t b = a + 1; b < spined.size() && plans[spined[b]].spineX0 < plans[spined[a]].spineX1; ++b) {
+                    const size_t i = spined[a], j = spined[b];
+                    Plan& pi = plans[i];
+                    Plan& pj = plans[j];
+                    const float lo = std::min(pinLo[i], pinLo[j]), hi = std::max(pinHi[i], pinHi[j]);
+                    const bool overTop = pi.spineY < lo && pj.spineY < lo;
+                    const bool underBottom = pi.spineY > hi && pj.spineY > hi;
+                    if (!overTop && !underBottom) continue;
+                    // Outer: farther from the pins.
+                    const bool iOuter = overTop ? pi.spineY < pj.spineY : pi.spineY > pj.spineY;
+                    const size_t outer = iOuter ? i : j, inner = iOuter ? j : i;
+                    const bool wrong = overTop ? pinMean[outer] > pinMean[inner] : pinMean[outer] < pinMean[inner];
+                    if (!wrong) continue;
+                    if (!spineFree(i, pj.spineY, pi.spineX0, pi.spineX1, true, pj.spineBlocker) ||
+                        !spineFree(j, pi.spineY, pj.spineX0, pj.spineX1, true, pi.spineBlocker))
+                        continue;
+                    std::swap(pi.spineY, pj.spineY);
+                    spineBlockers.moveY(pi.spineBlocker, pi.spineY - 1.f, pi.spineY + 1.f);
+                    spineBlockers.moveY(pj.spineBlocker, pj.spineY - 1.f, pj.spineY + 1.f);
+                    changed = true;
+                }
+            if (!changed) break;
+        }
+    }
+
+    for (size_t ni = 0; ni < nets.size(); ++ni) {
+        const auto& net = nets[ni];
+        Plan& plan = plans[ni];
+        const float dy = net.driver.at.y;
 
         // Trunk extents: the driver's channel spans the driver, the spine
         // and its own receivers; every other channel the spine and its

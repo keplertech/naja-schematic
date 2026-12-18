@@ -209,6 +209,9 @@ inline constexpr float kOperatorGlyphW = 2.f * kPinPitch;
 // ---------------------------------------------------------------------------
 struct PlaceNode {
     float w = 0.f, h = 0.f;
+    // Room it needs left of its column, in the channel before it: tags of
+    // constants tied to its input pins (see layeredPlacement step 4).
+    float left = 0.f;
     bool  drivesOutput = false;  // drives a net that reaches a top-level output
     // Order among sinks the crossing reduction can't tell apart (same
     // barycenter: e.g. the loads of one driver pin): lower first. The

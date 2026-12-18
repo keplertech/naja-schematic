@@ -263,7 +263,7 @@ def test_mixed_constant_keeps_the_named_route_only(inline_designs):
 def test_inline_bus_annotations_describe_the_bits(inline_designs):
     svg = export_svg(instances=[["mixed_bus"], ["tied_bus"]])
     markers = {g.get("data-bits"): "".join(g.itertext()).strip() for g in _groups(svg, "inline-constant")}
-    assert markers == {"3=x,2=z,1=0": "3 tied", "3=1,2=0,1=x,0=z": "10xz"}
+    assert markers == {"3=x,2=z,1=0": "[3:1]=xz0", "3=1,2=0,1=x,0=z": "10xz"}
 
 
 @needs_renderer

@@ -48,6 +48,13 @@ constexpr float kMaxLabelFontSize      = 30.0f;
 // filled dot -- direction is read from position/wire, not from a red/green
 // fill, matching the "color is reserved for highlighting" convention below.
 constexpr float kPortTickBaseLen  = SchematicLayout::kPinTick; // world-space "1x zoom" tick length
+// How near a run's wire a constant tag keeps its slash and name off.
+constexpr float kInlineTagClear = 20.0f;
+
+// How far a partly tied bus's tag stands left of its pin's tick end: room
+// for the lead that joins them.
+constexpr float kInlineTagLead = 8.0f;
+
 constexpr float kMinPortTickLen   = 2.5f;
 constexpr float kWireBaseThickness = 2.0f; // world-space "1x zoom" wire thickness
 // Below a pixel, a wire is drawn this wide (see above).
@@ -1693,29 +1700,121 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
     // place by its driver pin.
     const bool labelOnRun = !route.label.empty() && !route.hasLabel;
     if (!route.isBus && !labelOnRun) return;
-    const SchematicLayout::RouteSegment* best = nullptr;
-    for (const auto& seg : route.segments)
-        if (std::abs(seg.a.y - seg.b.y) < 0.5f &&
-            (!best || std::abs(seg.b.x - seg.a.x) > std::abs(best->b.x - best->a.x)))
-            best = &seg;
-    if (!best) return;
-    ImVec2 mid = worldToScreen(ImVec2((best->a.x + best->b.x) * 0.5f, best->a.y), canvasPos, canvasSize);
+    // The slash goes at the middle of the longest horizontal stretch clear
+    // of constant tags (inlineTags, gathered by render()), so a tag never
+    // covers it; with no tag near, the longest run's middle.
+    bool found = false;
+    float runY = 0.0f, freeLo = 0.0f, freeHi = 0.0f;
+    for (const auto& seg : route.segments) {
+        if (std::abs(seg.a.y - seg.b.y) >= 0.5f) continue;
+        const float y = seg.a.y, lo = std::min(seg.a.x, seg.b.x), hi = std::max(seg.a.x, seg.b.x);
+        std::vector<std::pair<float, float>> blocked;
+        for (const auto& tag : inlineTags)
+            if (tag.x1 > lo && tag.x0 < hi && tag.y0 < y + kInlineTagClear && tag.y1 > y - kInlineTagClear)
+                blocked.emplace_back(tag.x0 - 2.0f, tag.x1 + 2.0f);
+        std::sort(blocked.begin(), blocked.end());
+        auto consider = [&](float l, float h) {
+            if (!found || h - l > freeHi - freeLo) { found = true; runY = y; freeLo = l; freeHi = h; }
+        };
+        float from = lo;
+        for (const auto& [b0, b1] : blocked) {
+            if (b0 > from) consider(from, b0);
+            from = std::max(from, b1);
+        }
+        if (hi > from || blocked.empty()) consider(from, std::max(from, hi));
+    }
+    if (!found) return;
+    ImVec2 mid = worldToScreen(ImVec2((freeLo + freeHi) * 0.5f, runY), canvasPos, canvasSize);
+    // The label's gap from the slash: past the slash's own reach.
+    const float slashLen = std::max(6.0f, 9.0f * transform.scale);
+    const float labelGap = std::max(6.0f, slashLen * 0.35f + 2.0f);
+    const std::string& text = labelOnRun ? route.label : route.isBus && route.label.empty() ? route.netName
+                                                                                            : std::string();
+    const float fontSize = labelFontSize(kPortLabelBaseSize, transform.scale);
+    const bool styled = labelOnRun;
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 ts = !text.empty() && fontSize > 0.0f ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str())
+                                                       : ImVec2(0.0f, 0.0f);
+    ImVec2 at = styled ? ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y - thickness * 0.5f - 2.0f)
+                       : ImVec2(mid.x + labelGap, mid.y - ts.y - 3.0f);
+    // A net name goes where it covers no constant tag, box or other net's
+    // wire: right then left of the slash, above then under the wire, the
+    // slash sliding along its stretch until one is clear.
+    if (!styled && ts.x > 0.0f) {
+        const ImVec2 runLo = worldToScreen(ImVec2(freeLo, runY), canvasPos, canvasSize);
+        const ImVec2 runHi = worldToScreen(ImVec2(freeHi, runY), canvasPos, canvasSize);
+        // What's near the stretch, as screen rects, gathered once.
+        const float reachX = labelGap + ts.x + 2.0f, reachY = slashLen * 0.5f + ts.y + 4.0f;
+        std::vector<std::pair<ImVec2, ImVec2>> near;
+        auto gather = [&](float x0, float y0, float x1, float y1) {
+            ImVec2 lo = worldToScreen({x0, y0}, canvasPos, canvasSize);
+            ImVec2 hi = worldToScreen({x1, y1}, canvasPos, canvasSize);
+            lo = ImVec2(lo.x - 1.0f, lo.y - 1.0f);
+            hi = ImVec2(hi.x + 1.0f, hi.y + 1.0f);
+            if (hi.x > runLo.x - reachX && lo.x < runHi.x + reachX && hi.y > mid.y - reachY && lo.y < mid.y + reachY)
+                near.emplace_back(lo, hi);
+        };
+        for (const auto& tag : inlineTags) gather(tag.x0, tag.y0, tag.x1, tag.y1);
+        for (const auto& inst : instances) {
+            if (inst.isHierGroup) continue;
+            if (inst.modelName == "port" && !inst.ports.empty()) {
+                // A flag (and its name) on its side of the anchor only.
+                const Port& p = inst.ports[0];
+                const float flag = boundaryFlagWidth(p.label.empty() ? p.name : p.label, inst.hierPin);
+                gather(p.isInput ? inst.x - flag : inst.x, inst.y - kBoundaryPortHalfHBase,
+                       p.isInput ? inst.x : inst.x + flag, inst.y + kBoundaryPortHalfHBase);
+                continue;
+            }
+            ImVec2 lo, hi;
+            shapeWorldExtent(inst, lo, hi);  // the name above included
+            gather(lo.x - kPortTickBaseLen, lo.y, hi.x + kPortTickBaseLen, hi.y);  // and the pin ticks
+        }
+        // Every wire, this net's own too, but the runs the slash goes on.
+        for (const auto& other : routes)
+            for (const auto& seg : other.segments)
+                if (&other != &route || std::abs(seg.a.y - runY) >= 0.5f || std::abs(seg.b.y - runY) >= 0.5f)
+                    gather(std::min(seg.a.x, seg.b.x), std::min(seg.a.y, seg.b.y),
+                           std::max(seg.a.x, seg.b.x), std::max(seg.a.y, seg.b.y));
+        auto hits = [&](float x0, float y0, float x1, float y1) {
+            int n = 0;
+            for (const auto& [lo, hi] : near)
+                if (lo.x < x1 && hi.x > x0 && lo.y < y1 && hi.y > y0) ++n;
+            return n;
+        };
+        // Each place scored by what it covers, the slash's own counting
+        // most; the first of the least covered wins: the middle first,
+        // then outward along the stretch, right then left of the slash,
+        // above then under the wire, then centered on it.
+        int bestScore = -1;
+        float bestX = mid.x;
+        const float reach = slashLen * 0.35f + 1.0f;
+        const float above = mid.y - ts.y - 3.0f, below = mid.y + 3.0f;
+        constexpr int kSteps = 16;
+        const float step = (runHi.x - runLo.x) / float(2 * kSteps);
+        for (int k = 0; k <= 2 * kSteps && bestScore != 0; ++k) {
+            const float x = mid.x + float((k + 1) / 2) * step * (k % 2 ? -1.0f : 1.0f);
+            if (x < runLo.x - 0.5f || x > runHi.x + 0.5f) continue;
+            const int slash = 100 * hits(x - reach, mid.y - slashLen * 0.5f, x + reach, mid.y + slashLen * 0.5f);
+            const float right = x + labelGap, left = x - labelGap - ts.x, center = x - ts.x * 0.5f;
+            // Centered over or under the slash, clear of its ends: for a gap
+            // too narrow to hold both side by side.
+            const float over = mid.y - slashLen * 0.5f - ts.y - 1.0f, under = mid.y + slashLen * 0.5f + 1.0f;
+            for (const ImVec2& p : {ImVec2(right, above), ImVec2(left, above), ImVec2(right, below), ImVec2(left, below),
+                                    ImVec2(center, over), ImVec2(center, under)}) {
+                const int score = slash + hits(p.x, p.y, p.x + ts.x, p.y + ts.y);
+                if (bestScore < 0 || score < bestScore) { bestScore = score; at = p; bestX = x; }
+                if (bestScore == 0) break;
+            }
+            if (step <= 0.0f) break;
+        }
+        mid.x = bestX;
+    }
     if (route.isBus) {
-        float slashLen = std::max(6.0f, 9.0f * transform.scale);
         dl->AddLine(ImVec2(mid.x - slashLen * 0.35f, mid.y + slashLen * 0.5f),
                     ImVec2(mid.x + slashLen * 0.35f, mid.y - slashLen * 0.5f),
                     pal().ink(route.color), thickness * 0.5f);
     }
-    const std::string& text = labelOnRun ? route.label : route.isBus && route.label.empty() ? route.netName
-                                                                                            : std::string();
-    float fontSize = labelFontSize(kPortLabelBaseSize, transform.scale);
-    if (!text.empty() && fontSize > 0.0f) {
-        ImFont* font = ImGui::GetFont();
-        ImVec2 ts = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str());
-        // A style label in the net's color, centered on the run.
-        const bool styled = labelOnRun;
-        ImVec2 at = styled ? ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y - thickness * 0.5f - 2.0f)
-                           : ImVec2(mid.x + 6.0f, mid.y - ts.y - 3.0f);
+    if (ts.x > 0.0f) {
         dl->AddText(font, fontSize, at, styled ? pal().ink(route.color) : pal().pinLabel, text.c_str());
     }
 }
@@ -1728,11 +1827,14 @@ std::optional<SchematicLayout::RouteRect> inlineConstantRect(const InstanceShape
     else if (inst.modelName == "port")
         right = at.x - kBoundaryPortHalfHBase * (kBoundaryPortBodyHalfHs + 1.0f);
     if (p.inlineConstant) return SchematicLayout::RouteRect{ right - 18.0f, at.y - 9.0f, right, at.y + 9.0f };
-    // A bus annotation sits above and outside the wire so tied bits and
-    // ordinary routed bits can share its collapsed pin.
     const float width = 8.0f + ImGui::GetFont()->CalcTextSizeA(kPortLabelBaseSize, FLT_MAX, 0.0f,
                                                              p.inlineConstantLabel.c_str()).x;
-    return SchematicLayout::RouteRect{ right - width - 3.0f, at.y - 16.0f, right - 3.0f, at.y - 2.0f };
+    // A fully tied bus: its tag on the tick's end, level with the pin.
+    if (p.inlineConstantAll) return SchematicLayout::RouteRect{ right - width, at.y - 7.0f, right, at.y + 7.0f };
+    // A partly tied one sits above and outside the wire so tied bits and
+    // ordinary routed bits can share its collapsed pin; a lead joins it
+    // to the wire (drawInlineConstants()).
+    return SchematicLayout::RouteRect{ right - width - kInlineTagLead, at.y - 16.0f, right - kInlineTagLead, at.y - 2.0f };
 }
 
 static void drawInlineConstants(SchematicPainter* dl, const InstanceShape& inst, const SchematicView& sv,
@@ -1775,6 +1877,10 @@ static void drawInlineConstants(SchematicPainter* dl, const InstanceShape& inst,
                 dl->AddConvexPolyFilled(tag, 5, pal().canvas);
                 dl->AddPolyline(tag, 5, ink, stroke, ImDrawFlags_Closed);
             } else {
+                if (!p.inlineConstantAll) {
+                    const float wireY = sv.worldToScreen({0.0f, portAnchor(inst, p).y}, canvasPos, canvasSize).y;
+                    dl->AddLine({hi.x, cy}, {hi.x + kInlineTagLead * sv.transform.scale, wireY}, ink, stroke);
+                }
                 dl->AddRectFilled(lo, hi, pal().canvas, 2.0f * sv.transform.scale);
                 dl->AddRect(lo, hi, ink, 2.0f * sv.transform.scale, 0, stroke);
             }
@@ -2132,6 +2238,10 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
     // before. A net nested inside an expanded instance (containerShapeId set)
     // is drawn later instead -- see drawSubtree below -- so that instance's
     // opaque box fill doesn't get painted over it afterward.
+    inlineTags.clear();
+    for (const auto& inst : instances)
+        for (const Port& p : inst.ports)
+            if (const auto tag = inlineConstantRect(inst, p)) inlineTags.push_back(*tag);
     for (const auto& route : routes) {
         if (!routeSeen(route)) continue;
         dl->BeginGroup(netGroup(route.netName, route.ref, route.label, route.partial));

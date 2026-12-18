@@ -529,14 +529,66 @@ static std::string busLabel(const std::string& base, std::vector<int> bits) {
     return base + " (*" + std::to_string(bits.size()) + ")";
 }
 
+// The name of a wire carrying several bits, from each bit's net name and
+// address (never from the name's text alone): bits of one bus net as
+// busLabel() names a bus pin ("z[3:0]", "z (*3)"), else the nets' names in
+// order ("d[1], d[0]"; past three, the first and "...").
+static std::string busWireName(const std::vector<std::pair<std::string, std::optional<NetAddress>>>& carried) {
+    std::vector<std::string> names;
+    for (const auto& [name, net] : carried)
+        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    if (names.size() <= 1) return names.empty() ? std::string() : names[0];
+    // One bus net: every bit has the same net and a bit, named "base[bit]".
+    std::string base;
+    std::vector<int> bits;
+    bool oneBus = true;
+    const auto& first = carried[0].second;
+    for (const auto& [name, net] : carried) {
+        if (!net || !first || !net->bit || net->path != first->path || net->netId != first->netId) {
+            oneBus = false;
+            break;
+        }
+        const std::string suffix = "[" + std::to_string(*net->bit) + "]";
+        if (name.size() < suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) {
+            oneBus = false;
+            break;
+        }
+        const std::string b = name.substr(0, name.size() - suffix.size());
+        if (bits.empty()) base = b;
+        else if (b != base) { oneBus = false; break; }
+        if (std::find(bits.begin(), bits.end(), *net->bit) == bits.end()) bits.push_back(*net->bit);
+    }
+    if (oneBus) return busLabel(base, bits);
+    if (names.size() > 3) return names[0] + ", ...";
+    std::string out;
+    for (const auto& n : names) out += (out.empty() ? "" : ", ") + n;
+    return out;
+}
+
 static void labelInlineConstants(Port& p, size_t displayedBits) {
     if (p.inlineConstantBits.empty()) return;
     std::sort(p.inlineConstantBits.rbegin(), p.inlineConstantBits.rend());
-    if (p.inlineConstantBits.size() == displayedBits && displayedBits <= 8) {
+    p.inlineConstantAll = p.inlineConstantBits.size() == displayedBits;
+    if (p.inlineConstantBits.size() > 8) {
+        p.inlineConstantLabel = std::to_string(p.inlineConstantBits.size()) + " tied";
+    } else if (p.inlineConstantAll) {
+        // Every bit: the value alone, msb first.
         for (const auto& bit : p.inlineConstantBits)
             p.inlineConstantLabel += bit.second;
     } else {
-        p.inlineConstantLabel = std::to_string(p.inlineConstantBits.size()) + " tied";
+        // Some bits: which ones and their value, one "[hi:lo]=v" per run of
+        // consecutive bits, msb first ("[1:0]=01", "[5]=1 [1:0]=01").
+        const auto& bits = p.inlineConstantBits;
+        for (size_t i = 0; i < bits.size();) {
+            size_t j = i + 1;
+            while (j < bits.size() && bits[j].first == bits[j - 1].first - 1) ++j;
+            if (!p.inlineConstantLabel.empty()) p.inlineConstantLabel += ' ';
+            p.inlineConstantLabel += '[' + std::to_string(bits[i].first);
+            if (j - i > 1) p.inlineConstantLabel += ':' + std::to_string(bits[j - 1].first);
+            p.inlineConstantLabel += "]=";
+            for (size_t k = i; k < j; ++k) p.inlineConstantLabel += bits[k].second;
+            i = j;
+        }
     }
 }
 
@@ -2116,6 +2168,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         nodeOfShape[inst.id] = int(placeNodes.size());
         placeNodes.push_back({ footprintWidth(inst, instanceNameWidth),
                                footprintHeight(inst, instanceNameWidth) });
+        // Constant tags on its input pins stand left of the box.
+        for (const Port& p : inst.ports)
+            if (const auto tag = inlineConstantRect(inst, p))
+                placeNodes.back().left = std::max(placeNodes.back().left, inst.x - tag->x0);
     }
     // Loads of one pin go in natural name order, summaries after them.
     {
@@ -2508,6 +2564,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     for (const auto& inst : g_schematic.instances) {
         if (inst.parentShapeId >= 0 || inst.w <= 0.f) continue;
         sheetX0 = std::min(sheetX0, inst.x);
+        // Constant tags left of a box are on the sheet too: the input
+        // ports go left of them.
+        for (const Port& p : inst.ports)
+            if (const auto tag = inlineConstantRect(inst, p)) sheetX0 = std::min(sheetX0, tag->x0);
         sheetX1 = std::max(sheetX1, inst.x + footprintWidth(inst, instanceNameWidth));
     }
     if (sheetX0 > sheetX1) { sheetX0 = kLeftMargin; sheetX1 = kLeftMargin; }
@@ -2877,6 +2937,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             n.dstPortId   = pair.dst.portId;
             n.netName     = pair.netName;
             n.net         = pair.net;
+            n.bitNets     = { { pair.netName, pair.net } };
             n.traceIds    = traceIdsByEi[ei];
             n.faint       = faintByEi[ei];
             n.styleColor  = netStyle.color;
@@ -2916,6 +2977,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 continue;
             }
             NetWire& m = merged[it->second];
+            m.bitNets.insert(m.bitNets.end(), n.bitNets.begin(), n.bitNets.end());
             // The same wire from two nets (e.g. a trace's partial net and the
             // full one): it's on every trace either is on.
             mergeTraceIds(m.traceIds, n.traceIds);
@@ -2931,6 +2993,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             // else: the same net drawn twice (e.g. overlapping trace nets) --
             // just one wire, not a bus.
         }
+        // A bus wire is named by every bit it carries, not its first one.
+        for (auto& m : merged)
+            if (m.isBus) m.netName = busWireName(m.bitNets);
         g_schematic.nets = std::move(merged);
     }
 
@@ -2998,6 +3063,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (auto model = modelRect(inst, instanceNameWidth)) obstacles.push_back(*model);
         }
         std::map<std::pair<int, int>, size_t> routeOfSource;
+        std::vector<std::vector<std::pair<std::string, std::optional<NetAddress>>>> routeBitNets;
         std::vector<RouteNet> routeNetsIn;
         struct RouteTraces { std::vector<int> ids; bool faint = true; ImU32 styleColor = 0; };
         std::vector<RouteTraces> routeTraces;
@@ -3051,6 +3117,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                         r.labelText = srcPort->netLabel;
                     }
                 g_schematic.routes.push_back(std::move(r));
+                routeBitNets.emplace_back();
                 routeTraces.emplace_back();
                 portLeads.emplace_back();
                 if (leftPortRoom > 0.f && isLeftPort(*srcInst, *srcPort))
@@ -3071,6 +3138,16 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             r.isBus = r.isBus || n.isBus;
             r.partial = r.partial || dstInst->isSummary;
             n.routed = true;
+            routeBitNets[it->second].insert(routeBitNets[it->second].end(), n.bitNets.begin(), n.bitNets.end());
+        }
+        // A tree of several bits' wires (a bus pin's bits going to separate
+        // pins) is named by all of them, as a merged bus wire is.
+        for (size_t i = 0; i < g_schematic.routes.size(); ++i) {
+            auto& r = g_schematic.routes[i];
+            const std::string name = busWireName(routeBitNets[i]);
+            if (name == r.netName || routeBitNets[i].size() < 2) continue;
+            r.netName = name;
+            if (r.net) r.net->bit.reset();  // the bus, not one of its bits
         }
         for (size_t i = 0; i < g_schematic.routes.size(); ++i) {
             auto& r = g_schematic.routes[i];
