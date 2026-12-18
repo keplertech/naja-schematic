@@ -801,6 +801,7 @@ namespace {
 struct PlaceEdge {
     int   u, v;      // driver node -> receiver node
     float du, dv;    // pin offsets on each
+    float su = 0.f, sv = 0.f;  // PlacePin::sub on each
 };
 
 // Weighted isotonic regression with spacing, by pool-adjacent-violators:
@@ -935,7 +936,7 @@ Placement layeredPlacement(const std::vector<PlaceNode>& nodes, const std::vecto
         for (const auto& d : net.drivers)
             for (const auto& r : net.receivers)
                 if (d.node != r.node && d.node >= 0 && r.node >= 0 && d.node < n && r.node < n)
-                    edges.push_back({ d.node, r.node, d.dy, r.dy });
+                    edges.push_back({ d.node, r.node, d.dy, r.dy, d.sub, r.sub });
 
     std::vector<std::vector<int>> outEdges(n), inEdges(n);
     for (int e = 0; e < int(edges.size()); ++e) {
@@ -1044,23 +1045,26 @@ Placement layeredPlacement(const std::vector<PlaceNode>& nodes, const std::vecto
         for (int li = 0; li <= maxLevel; ++li) {
             int l = down ? li : maxLevel - li;
             auto& layer = layers[l];
-            std::vector<std::pair<float, int>> keyed;
+            struct Keyed { float bary, sub; int v; };
+            std::vector<Keyed> keyed;
             for (int v : layer) {
-                float sum = 0.f; int cnt = 0;
-                auto visit = [&](int other, float dOther) {
+                float sum = 0.f, subSum = 0.f; int cnt = 0;
+                auto visit = [&](int other, float dOther, float sOther) {
                     int lo = out.level[other];
-                    if (down ? lo < l : lo > l) { sum += order[other] + frac(other, dOther); ++cnt; }
+                    if (down ? lo < l : lo > l) { sum += order[other] + frac(other, dOther); subSum += sOther; ++cnt; }
                 };
-                for (int e : inEdges[v])  visit(edges[e].u, edges[e].du);
-                for (int e : outEdges[v]) visit(edges[e].v, edges[e].dv);
-                keyed.push_back({ cnt ? sum / float(cnt) : order[v] + 0.5f, v });
+                for (int e : inEdges[v])  visit(edges[e].u, edges[e].du, edges[e].su);
+                for (int e : outEdges[v]) visit(edges[e].v, edges[e].dv, edges[e].sv);
+                keyed.push_back({ cnt ? sum / float(cnt) : order[v] + 0.5f, cnt ? subSum / float(cnt) : 0.f, v });
             }
-            // Ties between sinks (the loads of one pin): by rank.
-            std::stable_sort(keyed.begin(), keyed.end(), [&](const auto& a, const auto& b) {
-                if (a.first != b.first) return a.first < b.first;
-                return isSink[a.second] && isSink[b.second] && nodes[a.second].rank < nodes[b.second].rank;
+            // Ties (the loads of one pin): by the bits of a merged bus pin,
+            // then, between sinks, by rank.
+            std::stable_sort(keyed.begin(), keyed.end(), [&](const Keyed& a, const Keyed& b) {
+                if (a.bary != b.bary) return a.bary < b.bary;
+                if (a.sub != b.sub) return a.sub < b.sub;
+                return isSink[a.v] && isSink[b.v] && nodes[a.v].rank < nodes[b.v].rank;
             });
-            for (size_t i = 0; i < keyed.size(); ++i) layer[i] = keyed[i].second;
+            for (size_t i = 0; i < keyed.size(); ++i) layer[i] = keyed[i].v;
             keepHintOrder(layer);
             renumber();
         }

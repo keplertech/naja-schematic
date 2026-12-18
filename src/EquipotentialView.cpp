@@ -1821,6 +1821,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // the port id actually drawn, i.e. itself, or the id of the merged bus
     // pin it collapsed into. Used by pass 4 to redirect wire endpoints.
     std::map<int, int> logicalToRenderedPortId;
+    // A bit merged into a bus pin -> its place among the pin's bits, in the
+    // order they'd take expanded: orders the bus pin's loads (PlacePin::sub).
+    std::map<int, int> bitIndexInMergedPin;
 
     // An opened instance's pins with nothing outside in view, with Show
     // Hierarchy: kept out of the placement, then put on the instance's frame
@@ -2002,7 +2005,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     for (auto* m : row.members) if (m->ep->bit.has_value()) bits.push_back(*m->ep->bit);
                     p.name  = busLabel(row.busBase, bits);
                     p.isBus = true;
-                    for (auto* m : row.members) logicalToRenderedPortId[m->pid] = p.id;
+                    for (size_t i = 0; i < row.members.size(); ++i) {
+                        logicalToRenderedPortId[row.members[i]->pid] = p.id;
+                        bitIndexInMergedPin[row.members[i]->pid]      = int(i);
+                    }
                     g_busGroupByPortId[p.id] = row.groupKey;
                     p.color = DiagnosisStore::netColor(key, row.busBase);
                     // Open while a bit's net can still be loaded; not
@@ -2093,7 +2099,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     for (auto* m : row.members) if (m->termBit.has_value()) bits.push_back(*m->termBit);
                     p.name  = busLabel(row.busBase, bits);
                     p.isBus = true;
-                    for (auto* m : row.members) logicalToRenderedPortId[m->portId] = p.id;
+                    for (size_t i = 0; i < row.members.size(); ++i) {
+                        logicalToRenderedPortId[row.members[i]->portId] = p.id;
+                        bitIndexInMergedPin[row.members[i]->portId]      = int(i);
+                    }
                     g_busGroupByPortId[p.id] = row.groupKey;
                     p.color = DiagnosisStore::netColor(key, row.busBase);
                     for (auto* m : row.members)
@@ -2197,6 +2206,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             const Port* p = s ? g_schematic.findPortById(*s, renderedPort(we.portId)) : nullptr;
             if (!p) continue;
             PlacePin pin{ nodeOfShape[s->id], (p->ly + 0.5f) * s->h };
+            if (auto bi = bitIndexInMergedPin.find(we.portId); bi != bitIndexInMergedPin.end())
+                pin.sub = float(bi->second);
             (we.drives ? pn.drivers : pn.receivers).push_back(pin);
             if (we.drives && toOutput) placeNodes[pin.node].drivesOutput = true;
         }
@@ -2251,6 +2262,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     std::vector<std::optional<NetSegments>> segmentsByEi(equipotentials.size());
     std::vector<std::vector<size_t>>        slotOfPinByEi(equipotentials.size());  // a net's pin -> slot
     std::map<size_t, std::vector<std::pair<size_t, size_t>>> innerSegmentsOf;    // slot -> (net, segment)
+    std::map<size_t, std::vector<std::pair<size_t, size_t>>> outerSegmentsOf;    // likewise, its outer face
     std::map<InstancePath, int> frameIdOf;  // the frames drawn, by module
     if (g_showHierarchy) {
         std::map<InstancePath, LeafHier> leafHier;
@@ -2350,7 +2362,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             for (size_t si = 0; si < segmentsByEi[ei]->segments.size(); ++si) {
                 const NetSegment& seg = segmentsByEi[ei]->segments[si];
                 auto note = [&](const SegmentEnd& se) {
-                    if (se.pin >= 0 && se.inner) innerSegmentsOf[slotOfPinByEi[ei][size_t(se.pin)]].push_back({ ei, si });
+                    if (se.pin < 0) return;
+                    (se.inner ? innerSegmentsOf : outerSegmentsOf)[slotOfPinByEi[ei][size_t(se.pin)]].push_back({ ei, si });
                 };
                 note(seg.source);
                 for (const auto& r : seg.receivers) note(r);
@@ -2421,14 +2434,16 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (auto at = pinWorld(we)) return at->y;
             return std::nullopt;
         };
-        // What a pin's inner face is wired to: the rest of its inner segment.
-        auto innerWant = [&](size_t slotIndex) -> std::optional<float> {
-            auto it = innerSegmentsOf.find(slotIndex);
-            if (it == innerSegmentsOf.end()) return std::nullopt;
+        // What a pin's inner (or outer) face is wired to: the rest of that
+        // face's segment.
+        auto faceWant = [&](size_t slotIndex, bool inner) -> std::optional<float> {
+            const auto& segmentsOf = inner ? innerSegmentsOf : outerSegmentsOf;
+            auto it = segmentsOf.find(slotIndex);
+            if (it == segmentsOf.end()) return std::nullopt;
             for (const auto& [ei, si] : it->second) {
                 const NetSegment& seg = segmentsByEi[ei]->segments[si];
                 auto isThis = [&](const SegmentEnd& se) {
-                    return se.pin >= 0 && se.inner && slotOfPinByEi[ei][size_t(se.pin)] == slotIndex;
+                    return se.pin >= 0 && se.inner == inner && slotOfPinByEi[ei][size_t(se.pin)] == slotIndex;
                 };
                 // A source pin lines up with what it drives, a receiving one
                 // with what drives it.
@@ -2461,18 +2476,24 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (fit == frameOf.end()) { at = next; continue; }
             InstanceShape& shape = *fit->second;
             for (int side = 0; side < 2; ++side) {
-                std::vector<std::pair<float, size_t>> want;
+                // Level with what it leads to inside; pins that want one
+                // height (the bits of a merged bus pin) in the order of what
+                // they lead to outside, so their wires don't cross there.
+                struct Want { float inner, outer; size_t slot; };
+                std::vector<Want> want;
                 for (size_t j = at; j < next; ++j)
                     if (framePins[order[j]].pin.entering == (side == 0))
-                        want.push_back({ innerWant(order[j]).value_or(shape.y + kGroupHeader), order[j] });
-                std::stable_sort(want.begin(), want.end(),
-                                 [](const auto& a, const auto& b) { return a.first < b.first; });
+                        want.push_back({ faceWant(order[j], true).value_or(shape.y + kGroupHeader),
+                                         faceWant(order[j], false).value_or(0.f), order[j] });
+                std::stable_sort(want.begin(), want.end(), [](const Want& a, const Want& b) {
+                    return a.inner != b.inner ? a.inner < b.inner : a.outer < b.outer;
+                });
                 std::vector<float> wantY;
-                for (const auto& w : want) wantY.push_back(w.first);
+                for (const auto& w : want) wantY.push_back(w.inner);
                 const std::vector<float> ys = stackEdgePins(wantY, shape.y + kGroupHeader,
                                                             shape.y + shape.h - kGroupPad);
                 for (size_t k = 0; k < want.size(); ++k) {
-                    FramePinSlot& slot = framePins[want[k].second];
+                    FramePinSlot& slot = framePins[want[k].slot];
                     slot.y      = ys[k];
                     slot.placed = true;
                     for (int face = 0; face < 2; ++face) {
