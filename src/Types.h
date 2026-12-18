@@ -588,6 +588,9 @@ struct Port {
     char inlineConstant = 0;
     std::vector<std::pair<int, char>> inlineConstantBits;  // collapsed bus
     std::string inlineConstantLabel;
+    // Every bit of the collapsed bus is tied: nothing else is routed to
+    // the pin, so its tag sits level with it, on the tick's end.
+    bool inlineConstantAll = false;
     // Open review threads on this pin's term (ReviewStore::pinThreads):
     // a numbered disc by the pin, in `reviewColor`, like a box's badge.
     int   reviewOpen = 0;
@@ -797,6 +800,10 @@ struct NetWire {
     // a right-click on it asks Show Sources/Show Properties about. A bus
     // wire's has no bit.
     std::optional<NetAddress> net;
+    // Every bit's net this wire carries, as each bit's wire named it (one
+    // unless merged): a bus wire's, or a bus tree's, name is made from
+    // them (EquipotentialView's busWireName()).
+    std::vector<std::pair<std::string, std::optional<NetAddress>>> bitNets;
 };
 
 // World-space point where a pin meets its box (and where its wire attaches):

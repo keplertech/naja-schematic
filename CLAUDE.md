@@ -836,7 +836,10 @@ on a bus-net bit, `"net_bit"`, all absent when unconnected: `setNet()` in
 `LocalSNLProvider.cpp`, `net_fields()` in `protocol.py`
 (`BitTerm::net`/`netId`/`netBit`). A wire tree is
 named by its driver's net (`Item::netName`, `displayNetLabel()` for an
-unnamed one): the SVG's `data-net`, and the bus label. Older hosts send
+unnamed one): the SVG's `data-net`, and the bus label. A tree carrying
+several bits is named by all of them (`busWireName()`, from each bit's
+net id and bit, `NetWire::bitNets`): `z[3:0]` for one bus net's bits,
+else the nets' names listed. Older hosts send
 no net: the driver pin's label is used. Each drawn wire tree also keeps
 its net as `get_sources`/`get_properties` address one (`NetAddress`:
 the design's instance path, `net_id`, `bit`; `NetRoute::net`) -- read
@@ -960,7 +963,11 @@ interface and hierarchy-crossing pin entries. In an opened view's
 draws a symbol on each such input and omits that branch from routing. A
 named net driven by an assign still routes from its constant source,
 even when Naja shares that source with inline inputs. A collapsed bus
-shows a compact annotation with the tied bits listed in its tooltip.
+shows a compact annotation with the tied bits listed in its tooltip:
+on the pin's tick when every bit is tied (`Port::inlineConstantAll`),
+reading the value (`0101`), else above the shared wire with a lead down
+to it, reading the tied bits and their values (`[1:0]=01`); past 8 tied
+bits, their count (`12 tied`).
 
 Occurrence `path` entries (in `equipotential_response` and each
 `trace_driver_response` net) are `[name, child_id, model_name]`; the third
@@ -1770,7 +1777,10 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
     as the boxes level with them allow, a box far above or below never
     squeezing it; clear of the pin ticks), on distinct tracks that respect
     channel routing's vertical constraints, plus a spine that detours around
-    boxes, labels and other spines. Junction dots mark real branch points.
+    boxes, labels and other spines. Spines going round the same way nest
+    (the net with outer pins gets the outer row, swapped after placement
+    when both rows are free), and trunks on neighboring tracks swap when
+    that crosses fewer wires. Junction dots mark real branch points.
     Channels are strips free of boxes over the whole sheet, so a box
     outside a frame (a sibling below it, in its column) can close every
     strip between a pin in the frame and the next thing in it: a net whose

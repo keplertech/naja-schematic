@@ -842,6 +842,61 @@ TEST(RouteNets, NetsSharingAChannelGetTheirOwnTrack) {
   EXPECT_NE(xa, xb);
 }
 
+namespace {
+// Where a horizontal segment of one net crosses a vertical one of another,
+// strictly inside both (a corner or a touching end isn't a crossing).
+int crossingsBetween(const RoutedNet& a, const RoutedNet& b) {
+  auto count = [](const RoutedNet& hs, const RoutedNet& vs) {
+    int n = 0;
+    for (const auto& h : hs.segments) {
+      if (std::abs(h.a.y - h.b.y) > 1e-3f) continue;
+      for (const auto& v : vs.segments) {
+        if (std::abs(v.a.x - v.b.x) > 1e-3f) continue;
+        const float hx0 = std::min(h.a.x, h.b.x), hx1 = std::max(h.a.x, h.b.x);
+        const float vy0 = std::min(v.a.y, v.b.y), vy1 = std::max(v.a.y, v.b.y);
+        if (v.a.x > hx0 + 0.5f && v.a.x < hx1 - 0.5f && h.a.y > vy0 + 0.5f && h.a.y < vy1 - 0.5f) ++n;
+      }
+    }
+    return n;
+  };
+  return count(a, b) + count(b, a);
+}
+} // namespace
+
+TEST(RouteNets, TrunksSharingAChannelTakeTheOrderThatDoesNotCross) {
+  // a spans 20..60 and b 40..80: a left of b crosses twice (a's branch at
+  // 60 through b's trunk, b's stub at 40 through a's), b left of a never.
+  RouteNet a{{{40.f, 20.f}, true}, {{{100.f, 60.f}, false}}};
+  RouteNet b{{{40.f, 40.f}, true}, {{{100.f, 80.f}, false}}};
+  for (bool swapped : {false, true}) {
+    auto r = swapped ? routeNets({b, a}, kTwoColumns) : routeNets({a, b}, kTwoColumns);
+    EXPECT_EQ(crossingsBetween(r[0], r[1]), 0) << "swapped=" << swapped;
+  }
+}
+
+TEST(RouteNets, SpinesGoingRoundABoxNest) {
+  // Two nets from the left column to the right one, round the full-height
+  // box between: both go over its top. The net whose pins are higher must
+  // take the outer spine (and the outer trunks), or they cross where each
+  // reaches its pins -- whichever net is routed first.
+  const std::vector<RouteRect> boxes = {{0.f, 0.f, 40.f, 200.f}, {100.f, 0.f, 140.f, 200.f},
+                                        {200.f, 0.f, 240.f, 200.f}};
+  RouteNet high{{{40.f, 60.f}, true}, {{{200.f, 100.f}, false}}};
+  RouteNet low{{{40.f, 80.f}, true}, {{{200.f, 120.f}, false}}};
+  for (bool swapped : {false, true}) {
+    auto r = swapped ? routeNets({low, high}, boxes) : routeNets({high, low}, boxes);
+    const RoutedNet& h = r[swapped ? 1 : 0];
+    const RoutedNet& l = r[swapped ? 0 : 1];
+    float hy = INFINITY, ly = INFINITY;
+    for (const auto& s : h.segments) hy = std::min(hy, s.a.y);
+    for (const auto& s : l.segments) ly = std::min(ly, s.a.y);
+    EXPECT_LT(hy, 0.f) << "swapped=" << swapped;
+    EXPECT_LT(ly, 0.f) << "swapped=" << swapped;
+    EXPECT_LT(hy, ly) << "swapped=" << swapped;
+    EXPECT_EQ(crossingsBetween(h, l), 0) << "swapped=" << swapped;
+  }
+}
+
 TEST(RouteNets, AStubNeverOverlapsAnotherNetsBranchAtTheSameHeight) {
   // Net a leaves its driver at y=50; net b enters a receiver at y=50 too. a's
   // stub runs from the left edge to a's trunk, b's branch from b's trunk to

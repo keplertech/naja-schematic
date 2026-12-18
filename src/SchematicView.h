@@ -136,6 +136,9 @@ public:
                  const ImVec2& canvasPos, const ImVec2& canvasSize) const;
     void drawRoute(SchematicPainter* dl, const NetRoute& route,
                    const ImVec2& canvasPos, const ImVec2& canvasSize) const;
+    // Constant tags' world rects this frame (inlineConstantRect()): a
+    // bus's slash and name keep off them (drawRoute()).
+    std::vector<SchematicLayout::RouteRect> inlineTags;
 
     // Main render entry (parameters by const reference)
     void render(ImDrawList* dl, const ImVec2& canvasPos, const ImVec2& canvasSize);
