@@ -4,6 +4,7 @@
 [![Native Linux Build](https://github.com/keplertech/naja-schematic/actions/workflows/native-linux.yml/badge.svg?branch=main)](https://github.com/keplertech/naja-schematic/actions/workflows/native-linux.yml)
 [![Emscripten Build](https://github.com/keplertech/naja-schematic/actions/workflows/emscripten.yml/badge.svg?branch=main)](https://github.com/keplertech/naja-schematic/actions/workflows/emscripten.yml)
 [![codecov](https://codecov.io/gh/keplertech/naja-schematic/graph/badge.svg?branch=main)](https://codecov.io/gh/keplertech/naja-schematic)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/keplertech/naja-schematic)
 [![Live demo](https://img.shields.io/badge/live_demo-in_your_browser-2f6fde)](https://keplertech.github.io/naja-schematic/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb)
 
