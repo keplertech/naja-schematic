@@ -52,7 +52,9 @@ from `main`.
   are), and `ibex/ibex.f`, the file list slang reads for Ibex
   (`+define+SYNTHESIS`, include directories, the sources), naming its
   fetched files where `demo.js` puts them in the viewer's file system
-  (`/demo/ibex/...`). Microwatt's VHDL needs no file list: `demo.js`
+  (`/demo/ibex/...`), and `cvfpu/cvfpu.f`, FPnew's, naming the files of
+  two fetched designs (`/demo/cvfpu/...`, `/demo/common_cells/...`).
+  Microwatt's VHDL needs no file list: `demo.js`
   names its sources one by one (naja finds the units across them, in any
   order).
 
@@ -70,7 +72,8 @@ python3 -m http.server -d ../naja-schematic-build/site 8080
 
 ## The designs
 
-Three open-source cores: two RISC-V, one POWER.
+Three open-source cores, two RISC-V and one POWER, and a floating-point
+datapath.
 
 **tinyRocket** (`tinyrocket.v.gz`, top `RocketTile`, ~20,300 cells;
 BSD-3-Clause (Berkeley) and Apache-2.0 (SiFive)): a gate-level netlist,
@@ -97,6 +100,21 @@ generics' defaults (FPU and branch target cache on, not the simulation
 build), with no SoC or FPGA wrapper around it. naja elaborates it in the
 page, in about fifteen seconds; its registers are word-level flip-flops,
 as wide as the VHDL signal or record they hold.
+
+**FPnew FMA** (`cvfpu/` and `common_cells/`, top `fpnew_fma`):
+SystemVerilog RTL from
+[pulp-platform/cvfpu](https://github.com/pulp-platform/cvfpu) at
+`841b19b`, unchanged: the fused multiply-add unit with the files it
+needs, and the package, leading-zero counter and headers it uses from
+[pulp-platform/common_cells](https://github.com/pulp-platform/common_cells)
+at `1281545` (v1.40.0), with each project's license. SHL-0.51 (ETH Zurich
+and University of Bologna), one header Apache-2.0 (lowRISC contributors).
+The unit is loaded with its parameters' defaults: single precision and no
+pipeline registers, so it is one combinational cone, whose operators
+(comparators, multiplexers, a 48-bit multiplier, adders, shifters) are
+anonymous: its start trace names its pin by instance id, and
+`check_site.py` checks that cone still holds the multiplier and the
+adder. naja elaborates it in the page in well under a second.
 
 To update a fetched design, change its commit in `designs.toml` and each
 file's SHA-256 (and the list, if the design needs other files: then

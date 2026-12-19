@@ -31,6 +31,7 @@ EXPECTED_TOPS = {
     "tinyrocket": "RocketTile",
     "ibex": "ibex_top",
     "microwatt": "core",
+    "cvfpu": "fpnew_fma",
 }
 LOAD_TIMEOUT_S = 240
 # How the viewer logs a design loaded, whatever its kind.
@@ -103,6 +104,19 @@ def check_ibex_word_gates(messages: list[str]) -> bool:
     if not saw_word_and:
         print("ibex: start trace has no word-level AND")
     return saw_word_and
+
+
+def check_cvfpu_datapath(messages: list[str]) -> bool:
+    """The start pin is named by instance id (its operators are anonymous):
+    its cone must still be the product's path into the adder, with the
+    multiplier and the adder classified as such."""
+    kinds = {occurrence.get("primitive_type")
+             for net in start_trace(messages).get("equipotentials", [])
+             for occurrence in net.get("occurrences", [])}
+    missing = sorted({"mul", "add"} - kinds)
+    if missing:
+        print(f"cvfpu: start trace has no {', '.join(missing)}: did its start pin's id change?")
+    return not missing
 
 
 def walk_tour(page, design: str) -> bool:
@@ -196,6 +210,8 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
             ok = not errors and walk_tour(page, design)
             if design == "ibex":
                 ok = check_ibex_word_gates(messages) and ok
+            if design == "cvfpu":
+                ok = check_cvfpu_datapath(messages) and ok
             break
         page.wait_for_timeout(250)
     elapsed = time.monotonic() - start

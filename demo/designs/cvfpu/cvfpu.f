@@ -1,0 +1,10 @@
++define+SYNTHESIS
++define+COMMON_CELLS_ASSERTS_OFF
++incdir+/demo/common_cells/include
+/demo/common_cells/src/cf_math_pkg.sv
+/demo/common_cells/src/lzc.sv
+/demo/cvfpu/src/fpnew_pkg.sv
+/demo/cvfpu/src/fpnew_classifier.sv
+/demo/cvfpu/src/lfsr_sr.sv
+/demo/cvfpu/src/fpnew_rounding.sv
+/demo/cvfpu/src/fpnew_fma.sv

@@ -33,6 +33,7 @@ path = [
   "demo/README.md",
   "demo/assemble_site.py",
   "demo/designs.toml",
+  "demo/designs/cvfpu/cvfpu.f",
   "demo/designs/ibex/ibex.f",
   "demo/check_site.py",
   "demo/demo.js",
