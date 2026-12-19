@@ -144,6 +144,49 @@ license = "CC-BY-4.0"
 # License texts the designs above need that nothing kept in this
 # repository uses (so not in LICENSES/, which holds those that are), from
 # SPDX's license list at v3.29.0.
+
+# pulp-platform/cvfpu (FPnew) at 841b19b: the files its FMA unit, fpnew_fma, needs
+# in its default configuration (single precision, no pipeline registers), and the
+# license of the project's own files.
+[[designs]]
+name = "cvfpu"
+repository = "https://github.com/pulp-platform/cvfpu"
+commit = "841b19b9fc0148ee7cbf91c295e801c6bf21a421"
+
+[[designs.groups]]
+copyright = ["2019 ETH Zurich and University of Bologna"]
+license = "SHL-0.51"
+[designs.groups.files]
+"LICENSE.solderpad" = "93b73d82e2a9049adbee0a6c4c3327fdcaa5acdb2217e669e196bb3c60c2b0e1"
+"src/fpnew_classifier.sv" = "f60c930f3d306b3b22507e24cf3c78ffbc40ab02623b1226c92a136dc365734b"
+"src/fpnew_fma.sv" = "f46700037a6f9efe9b74855d3d21ebaeaf42f5dd522b9e812bbc56ad7193ec71"
+"src/fpnew_pkg.sv" = "a3e8b15beb8d4b841fad7499ed403fbebf93fe2518d529fe190033cdcb21ed3c"
+"src/fpnew_rounding.sv" = "b7ca1dcbe08ccd4eb0da15c4d514f1c23cc35be98d0363e832d518ebf4b3c543"
+"src/lfsr_sr.sv" = "1c5838704de774cbaae271cc12d1036c246e4cd2d7a3ac60a6de2fd7da3c1287"
+
+# pulp-platform/common_cells at v1.40.0 (1281545), the version FPnew's FMA was
+# benchmarked with: the package, leading-zero counter and headers it uses, and
+# the project's LICENSE.
+[[designs]]
+name = "common_cells"
+repository = "https://github.com/pulp-platform/common_cells"
+commit = "1281545696eb3fcba50ec5b4275993476a3c710e"
+
+[[designs.groups]]
+copyright = ["2016-2021 ETH Zurich and University of Bologna"]
+license = "SHL-0.51"
+[designs.groups.files]
+"LICENSE" = "6527a46225891b976fa94f634f6ee0cd22e1c7129d6f11c5c98c997627625fc7"
+"include/common_cells/registers.svh" = "532dfd1723d2936421b921235abdafcc8ca407990224992ca13575fdb620053a"
+"src/cf_math_pkg.sv" = "bbf0614771ceb9526356bb8e5234787324ef215884bc11b4aa27e91fc3cc8910"
+"src/lzc.sv" = "f31989be4369ea7c4809c0c3d61df28581e9ac7666005fde6e476a975d1acd07"
+
+[[designs.groups]]
+copyright = ["lowRISC contributors"]
+license = "Apache-2.0"
+[designs.groups.files]
+"include/common_cells/assertions.svh" = "d39c7afa893656e235b0019233c1bcf12491cd421639791c827cc53236bd4841"
+
 [licenses]
 repository = "https://github.com/spdx/license-list-data"
 commit = "31ba1a50e5397e00a304dbadc76531740e89ee48"

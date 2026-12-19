@@ -22,10 +22,11 @@ desktop app (macOS, Linux), or inside a Jupyter/Colab/VSCode notebook.
 ## Quick start
 
 **In your browser**: nothing to install, [open the live
-demo](https://keplertech.github.io/naja-schematic/) and explore three
-open-source processors, read and drawn entirely in the page: a gate-level
+demo](https://keplertech.github.io/naja-schematic/) and explore four
+open-source designs, read and drawn entirely in the page: a gate-level
 RISC-V core (tinyRocket, SkyWater 130 nm cells), a RISC-V core as
-SystemVerilog RTL (Ibex), and a POWER core as VHDL RTL (Microwatt).
+SystemVerilog RTL (Ibex), a POWER core as VHDL RTL (Microwatt), and a
+floating-point fused multiply-add unit as SystemVerilog RTL (FPnew).
 
 **In a notebook**: no install needed, [open the getting-started notebook
 in Colab](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb),

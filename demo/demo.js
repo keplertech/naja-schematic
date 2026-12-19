@@ -111,6 +111,37 @@ var NAJA_DEMO_DESIGNS = {
            'decode of the debug module to the acknowledges of the ' +
            'register file, the execute and the load/store units',
     hint: 'Right-click a box and choose Show Sources to read its VHDL.'
+  },
+  cvfpu: {
+    title: 'FPnew FMA',
+    kind: 'rtl',
+    source: {url: 'https://github.com/pulp-platform/cvfpu/tree/841b19b9fc0148ee7cbf91c295e801c6bf21a421',
+             label: 'pulp-platform/cvfpu @ 841b19b', what: 'Source'},
+    summary: 'The fused multiply-add unit of an open floating-point unit, ' +
+             'single precision, as SystemVerilog RTL: a datapath of ' +
+             'comparators, multiplexers, a multiplier, adders and shifters.',
+    // Its RTL and the common cells it uses, at their place under designs/
+    // (common_cells: https://github.com/pulp-platform/common_cells/tree/1281545696eb3fcba50ec5b4275993476a3c710e),
+    // and the file list naming them.
+    dir: 'designs/',
+    files: {
+      'cvfpu/src/': ['fpnew_pkg.sv', 'fpnew_classifier.sv', 'lfsr_sr.sv',
+        'fpnew_rounding.sv', 'fpnew_fma.sv'],
+      'common_cells/src/': ['cf_math_pkg.sv', 'lzc.sv'],
+      'common_cells/include/common_cells/': ['registers.svh', 'assertions.svh']
+    },
+    systemverilog: ['cvfpu/cvfpu.f'],
+    // The FMA unit alone, with its parameters' defaults: single precision,
+    // no pipeline registers, so the whole unit is combinational.
+    top: 'fpnew_fma',
+    // Its operators are anonymous: the start pin is the 77-bit adder's
+    // input A (term 0), by ids, bit 5.
+    trace: [{id_path: [591], term_id: 0, bit: 5}],
+    shown: 'how the product reaches the adder: one bit of the adder\'s ' +
+           'input traced back through the 48-bit multiplier and the ' +
+           'operand selection to the operand inputs, by way of the ' +
+           'classifier that recognizes special values',
+    hint: 'Right-click a box and choose Show Sources to read its RTL.'
   }
 };
 
