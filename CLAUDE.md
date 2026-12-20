@@ -966,8 +966,10 @@ even when Naja shares that source with inline inputs. A collapsed bus
 shows a compact annotation with the tied bits listed in its tooltip:
 on the pin's tick when every bit is tied (`Port::inlineConstantAll`),
 reading the value (`0101`), else above the shared wire with a lead down
-to it, reading the tied bits and their values (`[1:0]=01`); past 8 tied
-bits, their count (`12 tied`).
+to it, reading the tied bits and their values (`[1:0]=01`). Past 8 tied
+bits, a bus tied whole reads as a sized hex literal (`32'h0000_00ff`, up
+to `kMaxHexConstantBits`, 64), else the count (`12 tied`): a partly tied
+bus, a wider one, or a hex digit mixing x/z with 0/1.
 
 Occurrence `path` entries (in `equipotential_response` and each
 `trace_driver_response` net) are `[name, child_id, model_name]`; the third

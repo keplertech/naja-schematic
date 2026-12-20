@@ -565,12 +565,49 @@ static std::string busWireName(const std::vector<std::pair<std::string, std::opt
     return out;
 }
 
+// The widest bus tied whole whose tag reads its value; wider ones read
+// their count of tied bits.
+static constexpr size_t kMaxHexConstantBits = 64;
+
+// A whole tied bus's value as a sized hex literal, msb first, digits
+// grouped by four from the right ("12'h0ff", "32'h0000_00ff"): bits are
+// msb first. "" when a digit mixes x or z with other values, which a hex
+// digit can't say.
+static std::string hexLiteral(const std::vector<std::pair<int, char>>& bits) {
+    const size_t n = bits.size();
+    std::string digits;  // lsb digit first
+    for (size_t lo = 0; lo < n; lo += 4) {
+        const size_t hi = std::min(n, lo + 4);
+        int value = 0;
+        char uniform = bits[n - 1 - lo].second;
+        for (size_t k = lo; k < hi; ++k) {
+            const char v = bits[n - 1 - k].second;
+            if (v != uniform) uniform = 0;
+            if (v == '1') value |= 1 << int(k - lo);
+            else if (v != '0') value = -1;
+        }
+        if (value >= 0) digits += "0123456789abcdef"[value];
+        else if (uniform == 'x' || uniform == 'z') digits += uniform;
+        else return {};
+    }
+    std::string out = std::to_string(n) + "'h";
+    for (size_t i = digits.size(); i-- > 0;) {
+        out += digits[i];
+        if (i > 0 && i % 4 == 0) out += '_';
+    }
+    return out;
+}
+
 static void labelInlineConstants(Port& p, size_t displayedBits) {
     if (p.inlineConstantBits.empty()) return;
     std::sort(p.inlineConstantBits.rbegin(), p.inlineConstantBits.rend());
     p.inlineConstantAll = p.inlineConstantBits.size() == displayedBits;
     if (p.inlineConstantBits.size() > 8) {
-        p.inlineConstantLabel = std::to_string(p.inlineConstantBits.size()) + " tied";
+        // A wide bus tied whole is usually one literal: shown as one.
+        if (p.inlineConstantAll && p.inlineConstantBits.size() <= kMaxHexConstantBits)
+            p.inlineConstantLabel = hexLiteral(p.inlineConstantBits);
+        if (p.inlineConstantLabel.empty())
+            p.inlineConstantLabel = std::to_string(p.inlineConstantBits.size()) + " tied";
     } else if (p.inlineConstantAll) {
         // Every bit: the value alone, msb first.
         for (const auto& bit : p.inlineConstantBits)
@@ -3410,8 +3447,12 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             else                           ImGui::Text("%s / %s", inst->name.c_str(), port->name.c_str());
             if (port->inlineConstant)
                 ImGui::Text("Constant %s", constantLiteral(port->inlineConstant).c_str());
-            for (const auto& [bit, value] : port->inlineConstantBits)
-                ImGui::Text("[%d] = %s", bit, constantLiteral(value).c_str());
+            if (port->inlineConstantAll && port->inlineConstantBits.size() > 8 &&
+                port->inlineConstantLabel.find('\'') != std::string::npos)
+                ImGui::Text("Constant %s", port->inlineConstantLabel.c_str());
+            else
+                for (const auto& [bit, value] : port->inlineConstantBits)
+                    ImGui::Text("[%d] = %s", bit, constantLiteral(value).c_str());
             switch (action) {
                 case PinAction::LoadBus:   ImGui::TextDisabled("Click: add the bus's nets to the view"); break;
                 case PinAction::LoadNet:   ImGui::TextDisabled("Click: add this net to the view"); break;
