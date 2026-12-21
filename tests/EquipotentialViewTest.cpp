@@ -486,6 +486,49 @@ TEST_F(SchematicClicks, AFullyTiedBusTagTouchesItsPin) {
   EXPECT_FLOAT_EQ((tag->y0 + tag->y1) * 0.5f, at.y);
 }
 
+// A wide bus tied whole reads its value as one sized hex literal (msb
+// first, digits grouped by four), not a count of its tied bits; a digit
+// mixing x or z with 0/1 can't be written in hex, so that bus reads its count.
+TEST_F(SchematicClicks, AWideTiedBusReadsItsHexValue) {
+  const auto tieBus = [&](unsigned id, const char* inst, const std::string& value) {
+    const InstancePath path{{id, inst}};
+    Equipotential e;
+    e.found = true;
+    e.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+    e.occurrences.push_back(occ(inst, id, "S", 21, Direction::Input, 1));
+    add(e);
+    const int width = int(value.size());
+    for (int bit = 0; bit < width; ++bit) {
+      const char v = value[size_t(width - 1 - bit)];  // msb first
+      Equipotential tie;
+      tie.found = true;
+      auto sink = occ(inst, id, "A", 20, Direction::Input, width, bit);
+      sink.term.inlineConstant = v;
+      tie.occurrences.push_back(sink);
+      ConstantSource source;
+      source.value = v;
+      source.netId = unsigned(100 + bit);
+      tie.constantSources.push_back(source);
+      add(tie);
+    }
+    return path;
+  };
+  const auto u2 = tieBus(2, "u2", "000011111111");
+  const auto u3 = tieBus(3, "u3", "xxxx0000000011111111");
+  const auto u4 = tieBus(4, "u4", "0x0000000000");
+  frame(3);
+  const Port* a2 = pin(u2, "A[11:0]");
+  ASSERT_NE(a2, nullptr);
+  EXPECT_EQ(a2->inlineConstantLabel, "12'h0ff");
+  EXPECT_TRUE(a2->inlineConstantAll);
+  const Port* a3 = pin(u3, "A[19:0]");
+  ASSERT_NE(a3, nullptr);
+  EXPECT_EQ(a3->inlineConstantLabel, "20'hx_00ff");
+  const Port* a4 = pin(u4, "A[11:0]");
+  ASSERT_NE(a4, nullptr);
+  EXPECT_EQ(a4->inlineConstantLabel, "12 tied");
+}
+
 // A bus wire is named by every bit it carries ("q[3:0]"), not by the
 // first bit's net it was merged from; bits of different nets are listed.
 TEST_F(SchematicClicks, ABusWireIsNamedByAllItsBits) {
