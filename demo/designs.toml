@@ -187,9 +187,58 @@ license = "Apache-2.0"
 [designs.groups.files]
 "include/common_cells/assertions.svh" = "d39c7afa893656e235b0019233c1bcf12491cd421639791c827cc53236bd4841"
 
+# olofk/serv at f200eb2: the files serv_rf_top (the core with its register file)
+# needs, and the project's LICENSE. Its trace: demo/designs/serv/hello_tb.v.
+[[designs]]
+name = "serv"
+repository = "https://github.com/olofk/serv"
+commit = "f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8"
+
+[[designs.groups]]
+copyright = ["2018-2022 Olof Kindgren"]
+license = "ISC"
+[designs.groups.files]
+"LICENSE" = "d9a1bd691f04280a8369a4aa69b6be20c0e2ee6d164a17ad8a8ef49da8ea0ea9"
+"rtl/serv_aligner.v" = "adeff8f442db6c93f48e551721146b40c398ab14dcb5b22339746329e7a24f3b"
+"rtl/serv_alu.v" = "2e0c31b5b992618e514083aacf10cb38c2229b68b3b1e93d6663104f32143332"
+"rtl/serv_bufreg.v" = "76404174ec92c6cf68e0042798dede84d77c5e454c7f428afc7b9f612a3c52d4"
+"rtl/serv_bufreg2.v" = "6586c95a64a064ff6f4d001996d33f15e0f6d452e01ebb4da6120db06ddd0a51"
+"rtl/serv_csr.v" = "2dd7167ed44817d921318a5d463281b43820c25e476039a604e95948be567e62"
+"rtl/serv_ctrl.v" = "eb198ba7594f918da2784f9b6f8c82de1b95e3ffdd3383f2f533872999e9dab5"
+"rtl/serv_decode.v" = "eac5b2097ebd1f4587d2aa27aba130897d057dd8a28ba678edce0f2a3c9f640a"
+"rtl/serv_immdec.v" = "80ec5a265194eb40f3413742fc9da0a23ed78f8bdf5add3e58b45fa1850b2bd5"
+"rtl/serv_mem_if.v" = "a4fbd74579447710ed43e81dd80b4ea9415da0a3425a447f29446f9bd7a9aa6f"
+"rtl/serv_rf_if.v" = "63fd0d2ec2f89201b20690c467ebbcae964a85b4570254a95154f832cf0dcb2e"
+"rtl/serv_rf_ram.v" = "779ad3243dfa648f276240d260ff4ac1a1e83cc1364afb93d40c586905ce4338"
+"rtl/serv_rf_ram_if.v" = "abb39b6bdf4d335bd2f90f75ddb1a410500a1a51a3e9f170453cb491d98d8697"
+"rtl/serv_rf_top.v" = "89faedf7530c34305bfbffd261732d95016bf5627f10b7bbafaa8e1fd6cd49c9"
+"rtl/serv_state.v" = "f7f981a28ed92243d812b3e6d723a77ec9278c7690eb4a530edc136aed5319b3"
+"rtl/serv_top.v" = "c35b88bed5732309069203b2d04421622eaae108d5bf5daef3de273daf43388e"
+
+[[designs.groups]]
+copyright = ["lowRISC contributors", "2018 ETH Zurich and University of Bologna"]
+license = "Apache-2.0"
+[designs.groups.files]
+"rtl/serv_compdec.v" = "b1799ad9c5f10756fc336788d4bf871c5a6d4181c2f62568fad1b3bbe86504ae"
+
+# The waveform viewer beside SERV's schematic (demo/waves/): Surfer's web build,
+# as its project serves it at https://app.surfer-project.org/ (downloaded
+# 2026-12-07), kept in the repository below since Surfer's releases have none. `source`:
+# the commit it's built from (its About window), for the site's notice.
+[surfer]
+version = "0.7.0"
+source = "https://gitlab.com/surfer-project/surfer/-/tree/57febdd7ce6d2e529960d725e9c6dc80debf2658"
+repository = "https://github.com/keplertech/demo-assets"
+commit = "2704508d747e7b2a895500ac798b06029ed6b483"
+[surfer.files]
+"surfer/0.7.0-57febdd7/surfer.js" = "356f62b8a1ccd5788aa4edba769127d9110579ea619094787304ccc28a5ae61b"
+"surfer/0.7.0-57febdd7/surfer_bg.wasm" = "f3cce9b9ec3537d0cf8592b91411edd298667443f5ab4c4dd48f4e5cfd3aea67"
+
 [licenses]
 repository = "https://github.com/spdx/license-list-data"
 commit = "31ba1a50e5397e00a304dbadc76531740e89ee48"
 [licenses.files]
 "text/CC-BY-4.0.txt" = "d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744"
 "text/SHL-0.51.txt" = "3a8703a66bc3ac9a0c001549499b2528b01bc0e5a12c6fd968f7551e5b320448"
+"text/EUPL-1.2.txt" = "57fb42fbcd0b037ce528ed8f72f1ec095d67bc6825ecf1448ff39be1fe68a4b4"
+"text/ISC.txt" = "521c6f0ed8e64736684f89843d16a4df6b4b7449acbcfc6ca6630a3037ca8c53"

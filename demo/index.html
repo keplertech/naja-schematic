@@ -76,14 +76,17 @@
         </p>
         <h3>The designs</h3>
         <p>
-          Three open-source cores. tinyRocket is a gate-level netlist,
+          Four open-source cores. tinyRocket is a gate-level netlist,
           synthesized to the open SkyWater 130 nm high-density standard
           cells, whose Liberty file defines the gates (memories are left as
           empty modules). Ibex is SystemVerilog RTL as its authors wrote it:
           naja elaborates it in your browser into word-level operators,
           multiplexers and flip-flops, each pointing back to its source line.
           Microwatt, a POWER core, is VHDL RTL, elaborated the same way: at
-          about 100,000 cells it takes a few more seconds to load.
+          about 100,000 cells it takes a few more seconds to load. SERV, a
+          bit-serial RISC-V core small enough to see whole, opens beside the
+          waveforms of a simulation: move the cursor to see each wire's value,
+          click a wire to find its waveform.
         </p>
         <p>
           A gate-level netlist is shown as it is. RTL first goes through
@@ -115,7 +118,7 @@
         card.className = 'design';
         var title = document.createElement('h2');
         var open = document.createElement('a');
-        open.href = 'viewer.html?design=' + encodeURIComponent(id);
+        open.href = (design.waves ? 'waves/?design=' : 'viewer.html?design=') + encodeURIComponent(id);
         open.textContent = design.title;
         title.appendChild(open);
         card.appendChild(title);

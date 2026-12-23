@@ -47,6 +47,15 @@ from `main`.
   need that nothing kept here uses (from SPDX's license list).
   `assemble_site.py` fetches them into the site's `designs/<name>/`.
   `.github/workflows/pages.yml` caches them, keyed on this file.
+  Its `[surfer]` table pins the waveform viewer's web build the same way:
+  it's in the published site (`waves/surfer/`, with its notice and
+  license), never in this repository.
+- `waves/`: the page a design with `waves` (SERV) opens instead of
+  `viewer.html`: the schematic over the waveforms of a simulation,
+  [Surfer](https://surfer-project.org/) in its own frame. `waves.js` links
+  the two (the cursor's time puts each net's value on the schematic, a
+  clicked wire shows its waveform), `vcd.js` reads the trace, and
+  `surfer.html` and `bridge.js` drive Surfer.
 - `designs/`: what the site serves that is kept here: the gate-level
   netlist and its cell library, gzip-compressed (naja reads them as they
   are), and `ibex/ibex.f`, the file list slang reads for Ibex
@@ -56,7 +65,8 @@ from `main`.
   two fetched designs (`/demo/cvfpu/...`, `/demo/common_cells/...`).
   Microwatt's VHDL needs no file list: `demo.js`
   names its sources one by one (naja finds the units across them, in any
-  order).
+  order). `serv/` holds SERV's file list, its simulation trace
+  (`hello.vcd.gz`) and the testbench that made it (`hello_tb.v`).
 
 To try it locally:
 
@@ -72,7 +82,7 @@ python3 -m http.server -d ../naja-schematic-build/site 8080
 
 ## The designs
 
-Three open-source cores, two RISC-V and one POWER, and a floating-point
+Four open-source cores, three RISC-V and one POWER, and a floating-point
 datapath.
 
 **tinyRocket** (`tinyrocket.v.gz`, top `RocketTile`, ~20,300 cells;
@@ -115,6 +125,13 @@ pipeline registers, so it is one combinational cone, whose operators
 anonymous: its start trace names its pin by instance id, and
 `check_site.py` checks that cone still holds the multiplier and the
 adder. naja elaborates it in the page in well under a second.
+
+**SERV** (`serv/`, top `serv_rf_top`): Verilog RTL from
+[olofk/serv](https://github.com/olofk/serv) at `f200eb2`, unchanged: the
+bit-serial RISC-V core with its register file, and the project's
+`LICENSE`. ISC (Olof Kindgren), one file Apache-2.0 (lowRISC contributors,
+ETH Zurich and University of Bologna). It opens on its top sheet beside
+its waveforms.
 
 To update a fetched design, change its commit in `designs.toml` and each
 file's SHA-256 (and the list, if the design needs other files: then

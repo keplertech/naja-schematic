@@ -1,0 +1,16 @@
+/demo/serv/rtl/serv_alu.v
+/demo/serv/rtl/serv_aligner.v
+/demo/serv/rtl/serv_bufreg.v
+/demo/serv/rtl/serv_bufreg2.v
+/demo/serv/rtl/serv_compdec.v
+/demo/serv/rtl/serv_csr.v
+/demo/serv/rtl/serv_ctrl.v
+/demo/serv/rtl/serv_decode.v
+/demo/serv/rtl/serv_immdec.v
+/demo/serv/rtl/serv_mem_if.v
+/demo/serv/rtl/serv_rf_if.v
+/demo/serv/rtl/serv_rf_ram.v
+/demo/serv/rtl/serv_rf_ram_if.v
+/demo/serv/rtl/serv_state.v
+/demo/serv/rtl/serv_top.v
+/demo/serv/rtl/serv_rf_top.v
