@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 #include <imgui.h>
+#include "SignalValueStore.h"
 #include "Types.h"   // ensures InstanceShape, Port, NetWire are known
 #include "SchematicLayout.h"
 #include "SchematicPainter.h"
@@ -84,6 +85,9 @@ public:
         // Its net, as the host addresses it (NetWire::net): what the wire's
         // context menu asks Show Sources/Show Properties about.
         std::optional<NetAddress> net;
+        // The captured signal whose value is shown on it, if any
+        // (SignalValueStore's "net" items).
+        std::optional<SignalValueStore::Signal> signal;
     };
     std::vector<NetRoute> routes;
     // An expanded top-level bus: its bit flags, stacked together on one

@@ -1483,6 +1483,13 @@ def _handle_load_top_view(u, request):
     return [reply]
 
 
+def _handle_net_selected(u, request):
+    # A notification too: the net the user selected in the schematic (its
+    # design's path, "net_id" and "bit", and its "label").
+    log.info("Viewer selected net: %s", request.get("label", ""))
+    return []
+
+
 def _handle_instance_selected(u, request):
     # A notification, not a request: the viewer reports the instance the
     # user selected, by "path" (names) and "id_path". The notebook widget
@@ -1884,6 +1891,7 @@ _HANDLERS = {
     "load_top_view": _handle_load_top_view,
     "load_instance_view": _handle_load_instance_view,
     "instance_selected": _handle_instance_selected,
+    "net_selected": _handle_net_selected,
 }
 
 

@@ -2804,6 +2804,68 @@ TEST_F(SchematicClicks, ANetEntersAModuleFrameThroughAPinOnItsEdge) {
   EXPECT_EQ(inside, 1);
 }
 
+namespace {
+// d[bit] at the top drives <reader>.A[bit] in m, through m's pin i[bit].
+Equipotential busBitIntoModule(int bit, const std::string& reader, unsigned readerId) {
+  const InstancePath m{{5, "m"}};
+  const std::string sel = "[" + std::to_string(bit) + "]";
+  Equipotential e{true, {}, {}};
+  e.terms.push_back(BitTerm{"d", 0, Direction::Input, bit});
+  InstTermOccurrence g = occ(reader, readerId, "A", 0, Direction::Input, 8, bit);
+  g.path       = {{5, "m"}, {readerId, reader}};
+  g.pathIds    = {5, readerId};
+  g.pathModels = {"mid", "RCV"};
+  e.occurrences.push_back(g);
+  NetGraph graph;
+  graph.nodes = { {{}, "d" + sel, {}, {0}}, {m, "i" + sel, {0}, {}} };
+  graph.edges = { framePort(0, 1, m, "mid", "i", 0, Direction::Input) };
+  graph.edges[0].pin.bit = bit;
+  e.graph = graph;
+  return e;
+}
+
+std::set<std::string> outerFramePins(const InstanceShape& f) {
+  std::set<std::string> names;
+  for (const auto& p : f.ports)
+    if (p.framePin && !p.innerFace) names.insert(p.name);
+  return names;
+}
+
+std::set<std::string> flagNames(const SchematicView& sv) {
+  std::set<std::string> names;
+  for (const auto& s : sv.instances)
+    if (s.modelName == "port") names.insert(s.ports[0].name);
+  return names;
+}
+} // namespace
+
+TEST_F(SchematicClicks, ABusCrossesAModulesFrameThroughOnePin) {
+  for (int bit = 0; bit < 4; ++bit) add(busBitIntoModule(bit, "g", 0));
+  frame(3);
+  const InstanceShape* f = frameShape(sv(), {{5, "m"}});
+  ASSERT_NE(f, nullptr);
+  EXPECT_EQ(outerFramePins(*f), std::set<std::string>{"i[3:0]"});
+  EXPECT_EQ(flagNames(sv()), std::set<std::string>{"d[3:0]"});
+  // One bus wire each side of the edge.
+  ASSERT_EQ(sv().routes.size(), 2u);
+  for (const auto& r : sv().routes) EXPECT_TRUE(r.isBus);
+}
+
+TEST_F(SchematicClicks, ABusWhoseBitsGoApartInsideAModuleIsAPinPerGroup) {
+  // d[3:2] to g and d[1:0] to h: two nets' wires are never one tree, on
+  // the frame's edge or, outside it, on the sheet's.
+  for (int bit = 0; bit < 4; ++bit) add(bit < 2 ? busBitIntoModule(bit, "h", 1) : busBitIntoModule(bit, "g", 0));
+  frame(3);
+  const InstanceShape* f = frameShape(sv(), {{5, "m"}});
+  ASSERT_NE(f, nullptr);
+  EXPECT_EQ(outerFramePins(*f), (std::set<std::string>{"i[1:0]", "i[3:2]"}));
+  EXPECT_EQ(flagNames(sv()), (std::set<std::string>{"d[1:0]", "d[3:2]"}));
+  EXPECT_EQ(sv().routes.size(), 4u);
+  // The two flags are still one bus: under its bracket.
+  ASSERT_EQ(sv().portBrackets.size(), 1u);
+  EXPECT_EQ(sv().portBrackets[0].label, "d[3:0]");
+}
+
 TEST_F(SchematicClicks, AFeedThroughModuleIsAnEmptyFrameTheWireCrosses) {
   // u1.Y -> t.i, assigned to t.o -> u2.A: nothing of t is drawn but its frame.
   const InstancePath t{{7, "t"}};
@@ -3272,6 +3334,46 @@ TEST_F(SchematicClicks, ASampledZeroIsNoConstant) {
   for (const auto& r : sv().routes) labeled = labeled || r.label == "q = 0";
   EXPECT_TRUE(labeled) << "the overlay still labels the sampled net";
   EXPECT_TRUE(constantShapes(sv()).empty());
+  SignalValueStore::clear();
+}
+
+TEST_F(SchematicClicks, ACapturedBusReadsAsOneValueAndNewValuesMoveNothing) {
+  // Values given by net name: a merged bus wire reads all its bits, and a
+  // click on it tells the host which captured signal it is.
+  for (int bit = 0; bit < 8; ++bit) {
+    Equipotential e{true, {}, {}};
+    const std::string at = "[" + std::to_string(bit) + "]";
+    e.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 8, bit));
+    e.occurrences.push_back(occ("u2", 2, "D", 20, Direction::Input, 8, bit));
+    for (auto& o : e.occurrences) {
+      o.term.net    = "data" + at;
+      o.term.netId  = 7;
+      o.term.netBit = bit;
+    }
+    add(std::move(e));
+  }
+  auto sample = [&](const std::string& value) {
+    std::string error;
+    ASSERT_TRUE(SignalValueStore::setResponse({{"time", "5"}, {"unit", "ns"},
+        {"items", {{{"path", nlohmann::json::array()}, {"net", "data"}, {"msb", 7}, {"lsb", 0}, {"value", value}}}}},
+        &error)) << error;
+    frame(3);
+  };
+  sample("10100101");
+  ASSERT_EQ(sv().routes.size(), 1u);
+  EXPECT_EQ(sv().routes[0].labelText, "0xa5");
+  const float x = shape({{2, "u2"}})->x;
+  sample("00010001");
+  EXPECT_EQ(sv().routes[0].labelText, "0x11");
+  EXPECT_EQ(shape({{2, "u2"}})->x, x);
+
+  moveTo(wireScreen(sv(), sv().routes[0]));
+  click();
+  const auto notes = sent("net_selected");
+  ASSERT_EQ(notes.size(), 1u);
+  EXPECT_EQ(notes[0]["net_id"], 7);
+  EXPECT_FALSE(notes[0].contains("bit"));
+  EXPECT_EQ(notes[0]["signal"], (nlohmann::json{{"path", nlohmann::json::array()}, {"net", "data"}}));
   SignalValueStore::clear();
 }
 

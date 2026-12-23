@@ -18,6 +18,11 @@ class JsBridgeProvider : public INetlistProvider {
     // True when the host page provided Module.najaSend.
     static bool available();
 
+    // Sends the page's Module.deliverMessage(json) calls to `target` instead:
+    // the in-browser naja viewer, which has no bridge provider but still
+    // takes the page's pushes (signal_values_response, show_net, ...).
+    static void setPushTarget(std::function<void(const std::string&)> target);
+
     void send(const std::string& msg) override;
     void on_open(std::function<void()> callback) override;
     void on_message(std::function<void(const std::string&)> callback) override;

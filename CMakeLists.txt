@@ -217,6 +217,7 @@ if(EMSCRIPTEN_BUILD)
     set(BUILD_NAJA_NETLIST_ONLY ON CACHE BOOL "" FORCE)
     add_subdirectory(thirdparty/naja EXCLUDE_FROM_ALL)
     set(NAJA_SCHEMATIC_WASM_PROVIDER_SOURCES
+      src/JsBridgeProvider.cpp  # the page's Module.deliverMessage()
       src/LocalSNLProvider.cpp
       src/DirectionInference.cpp
       src/DesignLoader.cpp

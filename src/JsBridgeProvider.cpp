@@ -19,8 +19,18 @@ EM_JS(void, naja_bridge_send, (const char* msg), {
 // view), so a single current provider is enough.
 static JsBridgeProvider* g_bridge = nullptr;
 
+// Where deliverMessage() goes in a viewer that answers itself (naja linked
+// in): the page's pushes, with no bridge provider.
+static std::function<void(const std::string&)> g_pushTarget;
+
+void JsBridgeProvider::setPushTarget(std::function<void(const std::string&)> target) {
+  g_pushTarget = std::move(target);
+}
+
 static void deliverMessage(const std::string& msg) {
-  if (g_bridge) {
+  if (g_pushTarget) {
+    g_pushTarget(msg);
+  } else if (g_bridge) {
     g_bridge->deliver(msg);
   } else {
     Console::Error("deliverMessage called before the bridge provider exists");

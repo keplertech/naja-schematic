@@ -275,6 +275,11 @@ the first frame; `applyPageViewOptions()`), and `Module.najaOnMessage(json)`,
 called with every message the viewer gets, whole (`naja_on_message()` in
 `AppMessages.cpp`): the log keeps only each message's first bytes
 (`Console::abbreviate()`).
+The page around an in-browser naja viewer can also push messages into it,
+`Module.deliverMessage(json)` (`JsBridgeProvider::setPushTarget()`: the same
+messages a host pushes, e.g. `signal_values_response`), and hears its
+notifications (`instance_selected`, `net_selected`) through
+`Module.najaOnNotification(json)`.
 `LocalSNLProvider::loadSNL()` refuses there. File > Open Verilog/
 SystemVerilog/VHDL... are the native dialogs (`NAJA_SCHEMATIC_HAS_NAJA` in
 `AppLogic.h` marks a build that links naja); their Browse buttons open the
@@ -824,8 +829,13 @@ merges them back. A top-level bus is one flag the same way, wired bits
 included (`PortStub::members`, their wires reach the flag through
 `logicalToRenderedPortId`) -- but only while its wired bits all lead to
 the same pins: bits going apart would be one wire tree from the flag,
-drawn as if their nets were joined, so such a bus gets a flag per bit,
-bracketed (`splitBuses`; a double-click can't merge it). An expanded bus's bits stay tied together by
+drawn as if their nets were joined, so such a bus gets a flag per group of
+bits that stay together (`d[31:2]`, `d[1:0]`), bracketed (a double-click
+splits a group into bits, it can't merge the groups). A bus crossing a
+module's frame follows the same rule: one frame pin per group of bits that
+come from one pin and lead to the same ones on both sides of the edge.
+`groupBusBits()` finds the groups of both at once, splitting whole buses
+until nothing changes. An expanded bus's bits stay tied together by
 a bracket: on a box, inside it before their names (`Port::busBracket`,
 `drawBusBrackets()`; the box is a grid step wider); on the sheet's edge,
 its bit flags are stacked as one block (`stackPorts()`' `blocks`, ordered
@@ -1241,6 +1251,15 @@ the same `id_path`/`path` pair as diagnosis items:
   and `on_select()` gives a callback (it
   observes the ids, so moving between anonymous siblings fires it). The other hosts only log it (`protocol.py`) or ignore it
   (`LocalSNLProvider`).
+
+Selecting a net in the schematic (a click or right-click on its wires) sends
+a notification with no reply too, `{"request":"net_selected","label":
+"wreg0[5:0]","path":[...],"id_path":[...],"net_id":5,"bit":3}` -- the net as
+`get_properties` addresses it (`bit` for one bit only) -- plus `"signal":
+{"path":[names],"net":"wreg0"}` when a captured value given by net is shown on
+it (`docs/signal_values.md`): the name it's captured under, which may be
+another of the net's names. Hosts only log it (`protocol.py`); the in-browser
+viewer hands it to the page.
 
 `export_png` is its PNG twin, `{"response":"export_png","scale":3}`,
 answered by `{"request":"png_exported","png":"<base64 PNG>"}` (`""`:

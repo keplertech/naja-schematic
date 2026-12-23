@@ -63,6 +63,13 @@ EM_JS(char*, naja_page_design, (), {
   return design ? stringToNewUTF8(JSON.stringify(design)) : 0;
 });
 
+// The viewer's notifications (instance_selected, net_selected), to
+// Module.najaOnNotification(json) when the page sets it.
+EM_JS(void, naja_on_notification, (const char* msg), {
+  if (typeof Module['najaOnNotification'] === 'function')
+    Module['najaOnNotification'](UTF8ToString(msg));
+});
+
 static std::vector<std::string> stringList(const nlohmann::json& j, const char* key) {
   std::vector<std::string> out;
   if (j.contains(key)) {
@@ -266,6 +273,8 @@ int main() {
   auto* local = new LocalSNLProvider();
   const nlohmann::json pageDesign = loadPageDesign(*local);
   g_state.provider = local;
+  JsBridgeProvider::setPushTarget([local](const std::string& msg) { local->push(msg); });
+  local->on_notification([](const std::string& msg) { naja_on_notification(msg.c_str()); });
 #else
   // Wrapped so replies for a design the host has since replaced are dropped
   // and requests carry the design generation they were made for.
