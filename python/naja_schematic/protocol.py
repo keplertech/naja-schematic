@@ -8,9 +8,11 @@ stdio) and widget.py (Jupyter/Colab comm channel).
 """
 import functools
 import gzip
+import itertools
 import json
 import logging
 import os
+import re
 import zlib
 from dataclasses import dataclass
 
@@ -1274,6 +1276,92 @@ def _handle_resolve_instance(u, request):
     return [reply]
 
 
+# Mirrors LocalSNLProvider.cpp's kMaxSearchResults.
+MAX_SEARCH_RESULTS = 1000
+
+
+def name_pattern(pattern, case_sensitive=False):
+    """(matches, is_exactly): predicates on a name for a search pattern, by
+    the rules of the viewer's filters (src/NamePattern.h): text matches the
+    names containing it; with "*" or "?", it's a glob over the whole name.
+    Case-insensitive (ASCII) unless asked."""
+    flags = re.DOTALL | (0 if case_sensitive else re.IGNORECASE | re.ASCII)
+    if "*" in pattern or "?" in pattern:
+        # A run of "*" is one: ".*.*" would backtrack for nothing.
+        glob = re.sub(r"\*+", "*", pattern)
+        text = "".join({"*": ".*", "?": "."}.get(c) or re.escape(c) for c in glob)
+        return re.compile(text, flags).fullmatch, lambda name: False
+    literal = re.compile(re.escape(pattern), flags)
+    return literal.search, literal.fullmatch
+
+
+def _handle_search_instances(u, request):
+    """The instances, anywhere below the top, whose name ("match": "name")
+    or model's name ("model") matches a pattern. Every design is scanned
+    once, however many times it's instantiated, and knows how many matches
+    there are in it and below it: "total" is exact without visiting each
+    occurrence, and the walk that lists the first "limit" only goes down
+    where there is one. The names equal to the pattern come first, then the
+    other matches: each in tree order, a design's own instances before
+    what's inside them. Nothing is kept between searches: the netlist may be
+    edited. Mirrors LocalSNLProvider.cpp's buildSearchInstancesResponse()."""
+    reply = {"response": "search_response", "results": [], "total": 0}
+    if "search_id" in request:
+        reply["search_id"] = request["search_id"]
+    top = u.getTopDesign()
+    pattern = request.get("pattern") or ""
+    if top is None or not pattern:
+        return [reply]
+    matches, is_exactly = name_pattern(pattern, request.get("case_sensitive", False))
+    by_model = request.get("match") == "model"
+    primitives = request.get("primitives", True)
+    limit = request.get("limit", MAX_SEARCH_RESULTS)
+    # By design: for the exact matches, then for the others, [its own
+    # matching instances, the instances with matches below them, how many
+    # matches in all].
+    designs = {}
+
+    def matches_in(design):
+        key = _design_key(design)
+        if key in designs:
+            return designs[key]
+        ranks = [[[], [], 0], [[], [], 0]]
+
+        def match(instance, primitive=False):
+            name = instance.getModel().getName() if by_model else instance.getName()
+            # Assigns are left out, as in the tree; asked of matches only.
+            if matches(name) and not (primitive and _is_assign_instance(instance)):
+                rank = ranks[0 if is_exactly(name) else 1]
+                rank[0].append(instance)
+                rank[2] += 1
+
+        for instance in design.getNonPrimitiveInstances():
+            match(instance)
+            for rank, below in zip(ranks, matches_in(instance.getModel())):
+                if below[2]:
+                    rank[1].append(instance)
+                    rank[2] += below[2]
+        if primitives:
+            for instance in design.getPrimitiveInstances():
+                match(instance, primitive=True)
+        designs[key] = ranks
+        return ranks
+
+    def walk(design, index, names, ids):
+        own, inside, _ = matches_in(design)[index]
+        for instance in own:
+            yield {"path": names + [instance.getName()], "id_path": ids + [instance.getID()],
+                   "model_name": instance.getModel().getName()}
+        for instance in inside:
+            yield from walk(instance.getModel(), index, names + [instance.getName()],
+                            ids + [instance.getID()])
+
+    reply["total"] = sum(rank[2] for rank in matches_in(top))
+    reply["results"] = list(itertools.islice(
+        itertools.chain(walk(top, 0, [], []), walk(top, 1, [], [])), limit))
+    return [reply]
+
+
 # load_top_view: the top design as a sheet -- its ports, and, when it's
 # small enough to read, its contents: every top-level net as an
 # equipotential-shaped body (top-level ports in "terms", the pins of the
@@ -1792,6 +1880,7 @@ _HANDLERS = {
     "get_source_ranges": _handle_get_source_ranges,
     "get_properties": _handle_get_properties,
     "resolve_instance": _handle_resolve_instance,
+    "search_instances": _handle_search_instances,
     "load_top_view": _handle_load_top_view,
     "load_instance_view": _handle_load_instance_view,
     "instance_selected": _handle_instance_selected,

@@ -94,7 +94,9 @@ set(CORE_SOURCES
   src/VerilogLanguage.cpp
   src/PropertiesStore.cpp
   src/PropertiesView.cpp
+  src/SearchView.cpp
   src/SelectionStore.cpp
+  src/SearchStore.cpp
   src/TraceStore.cpp
   src/TraceView.cpp
   src/LogView.cpp
@@ -135,6 +137,7 @@ set(HEADLESS_SOURCES
   src/VerilogLanguage.cpp
   src/PropertiesStore.cpp
   src/SelectionStore.cpp
+  src/SearchStore.cpp
   src/TraceStore.cpp
   src/ShowNetStore.cpp
   src/StyleStore.cpp
@@ -423,6 +426,7 @@ if(NOT EMSCRIPTEN_BUILD)
       src/SourceStore.cpp
       src/PropertiesStore.cpp
       src/SelectionStore.cpp
+  src/SearchStore.cpp
       src/TraceStore.cpp
       src/ShowNetStore.cpp
       src/StyleStore.cpp
@@ -430,6 +434,7 @@ if(NOT EMSCRIPTEN_BUILD)
       src/ReviewStore.cpp
       src/ReviewView.cpp
       src/LogView.cpp
+      src/SearchView.cpp
       src/GenerationProvider.cpp
       src/SchematicLayout.cpp
       src/ExpressionGroups.cpp

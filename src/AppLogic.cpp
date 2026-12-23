@@ -29,6 +29,7 @@ using json = nlohmann::json;
 #include "SourceView.h"
 #include "PropertiesStore.h"
 #include "SelectionStore.h"
+#include "SearchView.h"
 #include "TraceStore.h"
 #include "ShowNetStore.h"
 #include "TraceView.h"
@@ -105,6 +106,8 @@ static void handleShortcuts(AppState& state) {
   if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_0, kOnce) ||
       ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Keypad0, kOnce))
     EquipotentialView::fitView();
+  // The Source tab's own Ctrl+F (find in the file) wins while it's focused.
+  if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_F, kOnce)) SearchView::open();
   if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_K, kOnce)) {
     ShowNetStore::forget();
     state.guiData->clearEquipotentials();
@@ -118,6 +121,7 @@ static void renderShortcutsWindow(bool& open) {
   if (!open) return;
   struct Row { const char* keys; const char* action; };
   static const Row kAnywhere[] = {
+    {NAJA_SHORTCUT("F"),                             "Find an instance in the whole hierarchy"},
     {NAJA_SHORTCUT("+") "  /  " NAJA_SHORTCUT("-"), "Zoom the schematic in / out"},
     {NAJA_SHORTCUT("0"),                             "Fit the schematic to the canvas"},
     {NAJA_SHORTCUT("K"),                             "Clear all nets from the schematic"},
@@ -132,6 +136,14 @@ static void renderShortcutsWindow(bool& open) {
     {NAJA_SHORTCUT("G"),           "Find the next match"},
     {NAJA_SHORTCUT("C"),           "Copy the selected text"},
     {NAJA_SHORTCUT("A"),           "Select the whole file"},
+  };
+  static const Row kSearch[] = {
+    {"Up  /  Down",                "Select the previous / next match (the tree opens down to it)"},
+    {"Enter",                      "Show the match in the schematic, added to the view"},
+    {"Click a match",              "Select it"},
+    {"Double-click a match",       "Show it in the schematic, added to the view"},
+    {"Right-click a match",        "Show in the schematic (add to / replace view), copy its path"},
+    {"Esc",                        "Close the window"},
   };
   static const Row kMouse[] = {
     {"Wheel",                        "Zoom about the cursor"},
@@ -171,6 +183,8 @@ static void renderShortcutsWindow(bool& open) {
     table("##canvaskeys", kCanvasKeys, IM_COUNTOF(kCanvasKeys));
     ImGui::SeparatorText("Mouse");
     table("##mouse", kMouse, IM_COUNTOF(kMouse));
+    ImGui::SeparatorText("Find Instance window");
+    table("##search", kSearch, IM_COUNTOF(kSearch));
     ImGui::SeparatorText("Source tab (text clicked first)");
     table("##source", kSource, IM_COUNTOF(kSource));
   }
@@ -370,6 +384,8 @@ bool appFrame(AppState& state) {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
+      if (ImGui::MenuItem("Find Instance...", NAJA_SHORTCUT("F"))) SearchView::open();
+      ImGui::Separator();
       if (ImGui::MenuItem("Zoom In",    NAJA_SHORTCUT("+"))) EquipotentialView::zoomIn();
       if (ImGui::MenuItem("Zoom Out",   NAJA_SHORTCUT("-"))) EquipotentialView::zoomOut();
       if (ImGui::MenuItem("Fit",        NAJA_SHORTCUT("0"))) EquipotentialView::fitView();
@@ -865,6 +881,7 @@ bool appFrame(AppState& state) {
   ImGui::End();
 
   renderShortcutsWindow(shortcutsOpen);
+  SearchView::render(state.provider);
   ReviewView::renderComposer(state.provider);
 
   // === About modal ===
