@@ -392,9 +392,25 @@ in the Review tab when clicked.
 
 | Keys (anywhere) | Action |
 |---|---|
+| Ctrl `F` | Find an instance in the whole hierarchy (see below) |
 | Ctrl `+` / Ctrl `-` | Zoom the schematic in / out |
 | Ctrl `0` | Fit the schematic to the canvas |
 | Ctrl `K` | Clear all nets from the schematic |
+
+**View > Find Instance...** searches the whole hierarchy as you type,
+whatever is open in the tree: the instances whose name contains the text,
+case-insensitive, or that a `*` / `?` pattern matches whole (`*_reg`).
+**Model** matches the module or cell instantiated instead, **Primitives**
+unchecked keeps modules only. Names equal to the text come first; past 1000
+matches the list is cut, and the count still says how many there are.
+
+| Find Instance window | Action |
+|---|---|
+| Up / Down | Select the previous / next match (the tree opens down to it) |
+| Enter | Show the match in the schematic, added to the view |
+| Click / double-click a match | Select it / also show it in the schematic |
+| Right-click a match | Show it in the schematic (add to or replace the view), copy its path |
+| Esc | Close the window |
 
 | Keys (Source tab, after clicking in the text) | Action |
 |---|---|

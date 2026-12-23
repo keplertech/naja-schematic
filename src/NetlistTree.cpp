@@ -1,4 +1,5 @@
 #include "NetlistTree.h"
+#include "NamePattern.h"
 
 #include <algorithm>
 #include <cctype>
@@ -472,31 +473,7 @@ void NetlistTree::renderSelectionPanel() {
 }
 
 bool NetlistTree::nameMatches(const std::string& name, const std::string& pattern) {
-  if (pattern.empty()) return true;
-  auto lower = [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); };
-  if (pattern.find_first_of("*?") == std::string::npos) {
-    auto it = std::search(name.begin(), name.end(), pattern.begin(), pattern.end(),
-                          [&](char a, char b) { return lower(a) == lower(b); });
-    return it != name.end();
-  }
-  // Glob over the whole name: the classic greedy match, backtracking to
-  // the last '*'.
-  size_t n = 0, p = 0, star = std::string::npos, mark = 0;
-  while (n < name.size()) {
-    if (p < pattern.size() && (pattern[p] == '?' || lower(pattern[p]) == lower(name[n]))) {
-      ++n; ++p;
-    } else if (p < pattern.size() && pattern[p] == '*') {
-      star = p++;
-      mark = n;
-    } else if (star != std::string::npos) {
-      p = star + 1;
-      n = ++mark;
-    } else {
-      return false;
-    }
-  }
-  while (p < pattern.size() && pattern[p] == '*') ++p;
-  return p == pattern.size();
+  return NamePattern(pattern).matches(name);
 }
 
 void NetlistTree::renderPanelFilters() {

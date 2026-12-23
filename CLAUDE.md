@@ -696,6 +696,28 @@ primitives. A *named* or *bus* constant is still shown — the filter is
 deliberately narrow (unnamed **and** scalar **and** constant 0/1) so it
 only hides the implicit tie-offs, not anything a designer wrote by hand.
 
+`search_instances`/`search_response` finds instances anywhere below the top
+(View > Find Instance..., Ctrl/Cmd+F), since the tree holds only the levels
+opened so far:
+```json
+{ "request": "search_instances", "search_id": 7, "pattern": "state*",
+  "match": "name",             // or "model": the module/cell instantiated
+  "case_sensitive": false, "primitives": true, "limit": 1000 }   // the defaults
+{ "response": "search_response", "search_id": 7,   // echoed
+  "total": 45210,              // all matches, exact; results: the first `limit`
+  "results": [ {"path": ["u1", "state"], "id_path": [1, 4], "model_name": "DFF"} ] }
+```
+The pattern is the panel filter's (`NamePattern.h`, `name_pattern()`): a
+substring, or with `*`/`?` a glob over the whole name; never split on `/`.
+Names equal to it come first, then tree order; assigns are left out, an
+empty pattern finds nothing. Each *design* is scanned once per search
+(`InstanceSearch` in `LocalSNLProvider.cpp`, `_handle_search_instances()`),
+keeping how many matches it holds and has below, so the total costs no walk
+of the occurrences and the walk listing them only goes where there are
+some: 400k distinct instances (2M occurrences) take about 0.1 s natively,
+0.2 to 0.6 s in Python. No index is kept, since a notebook edits the
+netlist between searches. Shared cases: `tests/data/search_protocol_cases.json`.
+
 `trace_driver`/`trace_driver_response` is "Show Equipotential" extended to the
 whole combinational fan-in cone: same `path`/`term_id`/optional `bit` request
 shape as `load_equipotential` (plus an optional `bits` list to trace several
@@ -1654,6 +1676,15 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   `root_response`/`root_loaded` (stale diagnoses reference the old design).
 - **`DiagnosisView`** — renders the flat diagnostics list into the
   bottom-left panel in `AppLogic.cpp`.
+- **`SearchStore`** / **`SearchView`** — the instance search (see
+  `search_instances` under Wire protocol): the store holds the query and the
+  last results, sends one search at a time, `kDelay` after the last
+  keystroke, ignores a reply to any but the last, and on a fresh
+  `root_response` drops the results and searches again; the view is the
+  floating Find Instance window. A row clicked, or reached with Up/Down in
+  the pattern box, becomes the selection (which reveals it in the tree);
+  Enter or a double-click also `focusObject()`s it, adding its box to the
+  view. `tests/SearchTest.cpp`.
 - **`PropertiesStore`** — global static store (same pattern as
   `SourceStore`/`DiagnosisStore`) for the name/value list from the most
   recent `properties_response`. Cleared on every fresh

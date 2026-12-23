@@ -1,10 +1,12 @@
 #include "LocalSNLProvider.h"
 #include "Console.h"
 #include "DirectionInference.h"
+#include "NamePattern.h"
 #include "Types.h"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -958,6 +960,8 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
     msgCb_(buildPropertiesResponse(req));
   } else if (request == "resolve_instance") {
     msgCb_(buildResolveInstanceResponse(req));
+  } else if (request == "search_instances") {
+    msgCb_(buildSearchInstancesResponse(req));
   } else if (request == "load_top_view") {
     msgCb_(buildTopViewResponse(req));
   } else if (request == "instance_selected") {
@@ -1792,6 +1796,113 @@ std::string LocalSNLProvider::buildResolveInstanceResponse(const json& req) cons
   };
   withSources(reply["instance"], instanceHasSources(instance));
   withBlackbox(reply["instance"], design);
+  return reply.dump();
+}
+
+// ---------------------------------------------------------------------------
+// search_instances: the instances, anywhere below the top, whose name (or
+// model's name) matches a pattern. Every design is scanned once, however
+// many times it's instantiated, and knows how many matches there are in it
+// and below it: the total is exact without visiting each occurrence, and
+// the walk that lists the first `limit` only goes down where there is one.
+// Mirrors protocol.py's _handle_search_instances().
+// ---------------------------------------------------------------------------
+static constexpr size_t kMaxSearchResults = 1000;
+
+namespace {
+class InstanceSearch {
+  public:
+    InstanceSearch(const json& req, size_t limit):
+        pattern_(req.value("pattern", std::string()), req.value("case_sensitive", false)),
+        byModel_(req.value("match", std::string("name")) == "model"),
+        primitives_(req.value("primitives", true)), limit_(limit) {}
+
+    // The names equal to the pattern first, then the other matches: each in
+    // tree order, a design's own instances before what's inside them.
+    json run(const SNLDesign* top, std::uint64_t& total) {
+      json results = json::array();
+      const Matches& matches = matchesIn(top);
+      total = 0;
+      for (const auto& rank : matches) total += rank.count;
+      for (size_t rank = 0; rank < matches.size(); ++rank) list(top, rank, results);
+      return results;
+    }
+
+  private:
+    // Of one design: its own matching instances and the instances with
+    // matches below them (both up to the limit, no more can be listed), and
+    // how many matches there are in all, itself and below.
+    struct Rank {
+      std::vector<SNLInstance*> own, inside;
+      std::uint64_t             count = 0;
+    };
+    using Matches = std::array<Rank, 2>;  // exact matches, other matches
+
+    NamePattern pattern_;
+    bool        byModel_, primitives_;
+    size_t      limit_;
+    std::unordered_map<const SNLDesign*, Matches> designs_;
+    std::vector<SNLInstance*> chain_;
+
+    void match(Matches& matches, SNLInstance* inst) const {
+      const std::string name = byModel_ ? designName(inst->getModel()) : instanceName(inst);
+      if (!pattern_.matches(name)) return;
+      Rank& rank = matches[pattern_.isExactly(name) ? 0 : 1];
+      ++rank.count;
+      if (rank.own.size() < limit_) rank.own.push_back(inst);
+    }
+
+    const Matches& matchesIn(const SNLDesign* design) {
+      if (auto it = designs_.find(design); it != designs_.end()) return it->second;
+      Matches matches;
+      for (auto* inst : design->getNonPrimitiveInstances()) {
+        match(matches, inst);
+        const Matches& below = matchesIn(inst->getModel());
+        for (size_t r = 0; r < matches.size(); ++r) {
+          if (below[r].count == 0) continue;
+          matches[r].count += below[r].count;
+          if (matches[r].inside.size() < limit_) matches[r].inside.push_back(inst);
+        }
+      }
+      if (primitives_)
+        for (auto* inst : design->getPrimitiveInstances())
+          if (!NLDB0::isAssign(inst->getModel())) match(matches, inst);
+      return designs_.emplace(design, std::move(matches)).first->second;
+    }
+
+    void list(const SNLDesign* design, size_t r, json& results) {
+      const Rank& rank = designs_.at(design)[r];
+      for (auto* inst : rank.own) {
+        if (results.size() >= limit_) return;
+        json names = json::array(), ids = json::array();
+        chain_.push_back(inst);
+        for (auto* level : chain_) {
+          names.push_back(instanceName(level));
+          ids.push_back(static_cast<unsigned>(level->getID()));
+        }
+        chain_.pop_back();
+        results.push_back({{"path", std::move(names)}, {"id_path", std::move(ids)},
+                           {"model_name", designName(inst->getModel())}});
+      }
+      for (auto* inst : rank.inside) {
+        if (results.size() >= limit_) return;
+        chain_.push_back(inst);
+        list(inst->getModel(), r, results);
+        chain_.pop_back();
+      }
+    }
+};
+}  // namespace
+
+std::string LocalSNLProvider::buildSearchInstancesResponse(const json& req) const {
+  json reply = {{"response", "search_response"}, {"results", json::array()}, {"total", 0}};
+  if (req.contains("search_id")) reply["search_id"] = req["search_id"];
+  const SNLDesign* top = db_ ? db_->getTopDesign() : nullptr;
+  if (!top || req.value("pattern", std::string()).empty()) return reply.dump();
+  std::uint64_t total = 0;
+  InstanceSearch search(req, req.value("limit", kMaxSearchResults));
+  reply["results"] = search.run(top, total);
+  reply["total"]   = total;
   return reply.dump();
 }
 

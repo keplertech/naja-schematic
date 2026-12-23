@@ -340,6 +340,14 @@ class TopViewProtocol : public ::testing::Test {
 
 CaseSuite* TopViewProtocol::suite_ = nullptr;
 
+class SearchProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("search_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* SearchProtocol::suite_ = nullptr;
+
 class CrossingProtocol : public ::testing::Test {
  protected:
   static void SetUpTestSuite() { suite_ = new CaseSuite("crossing_protocol_cases.json"); }
@@ -408,6 +416,11 @@ TEST_F(SourceProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 
 // The top design as a sheet (load_top_view): top_view_protocol_cases.json.
 TEST_F(TopViewProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// Instances by name or model (search_instances): search_protocol_cases.json.
+TEST_F(SearchProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
 }
 

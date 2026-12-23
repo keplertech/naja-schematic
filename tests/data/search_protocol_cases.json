@@ -1,0 +1,91 @@
+{
+  "comment": [
+    "search_instances cases both backends must answer the same way: run by",
+    "python/tests/test_search.py against protocol.py and by",
+    "tests/provider/LocalSNLProviderProtocolTest.cpp against LocalSNLProvider,",
+    "same format as anonymous_protocol_cases.json. top_search holds alu",
+    "twice (u_a, u_b, 3 instances each) and an anonymous mid holding u_a",
+    "again, so a design's matches are listed once per occurrence of it.",
+    "Results: names equal to the pattern first, then the others, each in tree",
+    "order (a design's modules, its primitives, then what's inside them)."
+  ],
+  "design": {
+    "top": "top_search",
+    "primitives": [
+      {"name": "AND2", "terms": [["A", "input"], ["Y", "output"]]},
+      {"name": "DFF", "terms": [["D", "input"], ["Q", "output"]]}],
+    "designs": [
+      {"name": "alu", "terms": [], "nets": [],
+       "instances": [["state", "DFF"], ["state_reg", "DFF"], ["", "AND2"]]},
+      {"name": "mid", "terms": [], "nets": [], "instances": [["u_a", "alu"]]},
+      {"name": "top_search", "terms": [], "nets": [],
+       "instances": [["u_a", "alu"], ["g/U_1", "AND2"], ["u_b", "alu"], ["", "mid"]]}
+    ]
+  },
+  "cases": [
+    {"name": "text matches the names containing it, whatever the case; search_id is echoed",
+     "request": {"request": "search_instances", "search_id": 7, "pattern": "U_"},
+     "expect": [{"response": "search_response", "search_id": 7, "total": 4, "results": [
+       {"path": ["u_a"], "id_path": [0], "model_name": "alu"},
+       {"path": ["u_b"], "id_path": [2], "model_name": "alu"},
+       {"path": ["g/U_1"], "id_path": [1], "model_name": "AND2"},
+       {"path": ["", "u_a"], "id_path": [3, 0], "model_name": "alu"}]}]},
+
+    {"name": "a design used several times has its matches at each occurrence, exact names first",
+     "request": {"request": "search_instances", "pattern": "state"},
+     "expect": [{"response": "search_response", "search_id": "$absent", "total": 6, "results": [
+       {"path": ["u_a", "state"], "id_path": [0, 0], "model_name": "DFF"},
+       {"path": ["u_b", "state"], "id_path": [2, 0], "model_name": "DFF"},
+       {"path": ["", "u_a", "state"], "id_path": [3, 0, 0], "model_name": "DFF"},
+       {"path": ["u_a", "state_reg"], "id_path": [0, 1], "model_name": "DFF"},
+       {"path": ["u_b", "state_reg"], "id_path": [2, 1], "model_name": "DFF"},
+       {"path": ["", "u_a", "state_reg"], "id_path": [3, 0, 1], "model_name": "DFF"}]}]},
+
+    {"name": "the limit cuts the list, not the total",
+     "request": {"request": "search_instances", "pattern": "state", "limit": 2},
+     "expect": [{"response": "search_response", "total": 6, "results": [
+       {"id_path": [0, 0]}, {"id_path": [2, 0]}]}]},
+
+    {"name": "a glob is over the whole name",
+     "request": {"request": "search_instances", "pattern": "s*_?eg"},
+     "expect": [{"response": "search_response", "total": 3, "results": [
+       {"id_path": [0, 1]}, {"id_path": [2, 1]}, {"id_path": [3, 0, 1]}]}]},
+
+    {"name": "a glob that only covers part of the names matches nothing",
+     "request": {"request": "search_instances", "pattern": "?tate_re"},
+     "expect": [{"response": "search_response", "total": 0, "results": []}]},
+
+    {"name": "characters special in a regular expression are just characters",
+     "request": {"request": "search_instances", "pattern": "."},
+     "expect": [{"response": "search_response", "total": 0, "results": []}]},
+
+    {"name": "a slash is part of a name, not a path separator",
+     "request": {"request": "search_instances", "pattern": "g/u"},
+     "expect": [{"response": "search_response", "total": 1, "results": [{"id_path": [1]}]}]},
+
+    {"name": "case-sensitive when asked",
+     "request": {"request": "search_instances", "pattern": "U_", "case_sensitive": true},
+     "expect": [{"response": "search_response", "total": 1, "results": [{"id_path": [1]}]}]},
+
+    {"name": "modules only",
+     "request": {"request": "search_instances", "pattern": "u_", "primitives": false},
+     "expect": [{"response": "search_response", "total": 3, "results": [
+       {"id_path": [0]}, {"id_path": [2]}, {"id_path": [3, 0]}]}]},
+
+    {"name": "by model, which finds anonymous instances",
+     "request": {"request": "search_instances", "pattern": "and2", "match": "model"},
+     "expect": [{"response": "search_response", "total": 4, "results": [
+       {"path": ["g/U_1"], "id_path": [1], "model_name": "AND2"},
+       {"path": ["u_a", ""], "id_path": [0, 2], "model_name": "AND2"},
+       {"path": ["u_b", ""], "id_path": [2, 2], "model_name": "AND2"},
+       {"path": ["", "u_a", ""], "id_path": [3, 0, 2], "model_name": "AND2"}]}]},
+
+    {"name": "* is every instance, anonymous ones included",
+     "request": {"request": "search_instances", "pattern": "*", "limit": 0},
+     "expect": [{"response": "search_response", "total": 14, "results": []}]},
+
+    {"name": "an empty pattern finds nothing",
+     "request": {"request": "search_instances", "pattern": ""},
+     "expect": [{"response": "search_response", "total": 0, "results": []}]}
+  ]
+}

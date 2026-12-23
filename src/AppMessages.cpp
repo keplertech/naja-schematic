@@ -27,6 +27,7 @@ using json = nlohmann::json;
 #include "SourceView.h"
 #include "PropertiesStore.h"
 #include "SelectionStore.h"
+#include "SearchStore.h"
 #include "TraceStore.h"
 #include "ShowNetStore.h"
 #include "ReviewStore.h"
@@ -165,6 +166,7 @@ void setupProvider(AppState& state) {
       PropertiesStore::clear(); // stale properties reference the old design
       SourceStore::clear();     // so do source references
       SelectionStore::clear();  // so does a stale selection
+      SearchStore::clear();     // so do search results
       ReviewStore::clear();     // the host pushes the review again for this design
       state.serverInfo = j.value("server", json::object());
       const auto& root = j["root"];
@@ -471,6 +473,8 @@ void setupProvider(AppState& state) {
         EquipotentialView::showInstance(*start);
       }
       if (!add) SelectionStore::select(*path, SelectionStore::Origin::Host);
+    } else if (resp == "search_response") {
+      SearchStore::setResponse(j);
     } else if (resp == "top_view_response") {
       // The top design as a sheet: its ports as flags on the edges, open
       // until a net reaches them, and its contents -- every top-level net,
