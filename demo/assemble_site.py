@@ -19,7 +19,8 @@ demo/designs.toml pins, each file checked against its SHA-256 there (its
 notice from that file), plus any file of ours in demo/designs/<name>/
 (e.g. a file list). Fetched files are kept in the cache directory, by
 hash, if one is given: a build then needs the network only when
-designs.toml changes.
+designs.toml changes. The waveform viewer (waves/surfer/) is fetched the
+same way: it's in the site, never in this repository.
 """
 
 import argparse
@@ -59,6 +60,12 @@ def assemble_site(build_dir: Path, site_dir: Path, cache: Path | None) -> None:
     for name in ("index.html", "demo.js", "tour.js"):
         shutil.copy2(DEMO / name, site_dir / name)
     shutil.copy2(ROOT / "docs" / "demo.gif", site_dir / "demo.gif")
+    shutil.copytree(DEMO / "waves", site_dir / "waves")
+    (site_dir / "waves" / "surfer").mkdir()
+    surfer = manifest()["surfer"]
+    for path, digest in surfer["files"].items():
+        (site_dir / "waves" / "surfer" / Path(path).name).write_bytes(
+            fetch(raw_url(surfer, path), digest, cache))
 
     # Each design's notice: (name, is a directory, [(files, holders, license)]).
     notices = []
@@ -93,6 +100,14 @@ def assemble_site(build_dir: Path, site_dir: Path, cache: Path | None) -> None:
             groups += [tuple(group) for group in own.values()]
         notices.append((name, True, groups))
     write_notices(notices, designs_dir, cache)
+    (site_dir / "waves" / "surfer" / "NOTICE.txt").write_text(
+        f"Surfer {surfer['version']}, a waveform viewer (surfer.js, surfer_bg.wasm), unmodified.\n"
+        "Copyright (c) the Surfer project's contributors. License: EUPL-1.2\n"
+        f"(LICENSE.txt). Source: {surfer['source']}\n", encoding="utf-8")
+    eupl = "text/EUPL-1.2.txt"
+    texts = manifest()["licenses"]
+    (site_dir / "waves" / "surfer" / "LICENSE.txt").write_bytes(
+        fetch(raw_url(texts, eupl), texts["files"][eupl], cache))
 
 
 def manifest() -> dict:

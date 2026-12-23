@@ -15,6 +15,7 @@
 // hint: a design's own suggestion, in the footer.
 // kind: 'netlist' (read as it is) or 'rtl' (elaborated by naja's newer
 // SystemVerilog/VHDL frontends), labeled on the landing page's card.
+// waves: a design with a waveform page (waves/), which its card opens.
 // source: where the design comes from, linked from its card ({url, label,
 // what}); for a fetched design, its repository at the commit
 // demo/designs.toml pins.
@@ -142,6 +143,46 @@ var NAJA_DEMO_DESIGNS = {
            'operand selection to the operand inputs, by way of the ' +
            'classifier that recognizes special values',
     hint: 'Right-click a box and choose Show Sources to read its RTL.'
+  },
+  serv: {
+    title: 'SERV',
+    kind: 'rtl',
+    source: {url: 'https://github.com/olofk/serv/tree/f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8',
+             label: 'olofk/serv @ f200eb2', what: 'Source'},
+    summary: 'A bit-serial RISC-V core, among the smallest there are, with ' +
+             'the waveforms of a program running on it: move the cursor and ' +
+             'read every wire\'s value on the schematic.',
+    dir: 'designs/serv/',
+    files: {
+      '': ['serv.f'],
+      'rtl/': ['serv_alu.v', 'serv_aligner.v', 'serv_bufreg.v', 'serv_bufreg2.v',
+        'serv_compdec.v', 'serv_csr.v', 'serv_ctrl.v', 'serv_decode.v',
+        'serv_immdec.v', 'serv_mem_if.v', 'serv_rf_if.v', 'serv_rf_ram.v',
+        'serv_rf_ram_if.v', 'serv_state.v', 'serv_top.v', 'serv_rf_top.v']
+    },
+    systemverilog: ['serv.f'],
+    top: 'serv_rf_top',
+    // No start trace: its top sheet is three boxes, all of them readable.
+    shown: 'the whole core: the CPU, its register file\'s memory and the ' +
+           'interface between them',
+    hint: 'Click the + on cpu to open the core.',
+    // The waveform page (waves/): the trace its testbench dumps
+    // (designs/serv/hello_tb.v), the scopes down to the design in it, the
+    // signals first shown, and where the cursor starts.
+    waves: {
+      title: 'SERV says "Hi": schematic and waveforms',
+      vcd: 'hello.vcd.gz',
+      scope: ['hello_tb', 'serv_rf_top'],
+      unit: 'ns',
+      signals: ['hello_tb.uart_tx', 'hello_tb.serv_rf_top.clk', 'hello_tb.serv_rf_top.i_rst',
+        'hello_tb.serv_rf_top.o_ibus_cyc', 'hello_tb.serv_rf_top.o_ibus_adr',
+        'hello_tb.serv_rf_top.i_ibus_rdt', 'hello_tb.serv_rf_top.o_dbus_cyc',
+        'hello_tb.serv_rf_top.o_dbus_adr', 'hello_tb.serv_rf_top.o_dbus_dat',
+        'hello_tb.serv_rf_top.wdata0', 'hello_tb.serv_rf_top.rdata'],
+      markers: [{time: 4965, name: '"H" starts'}, {time: 36325, name: '"i" starts'}],
+      range: [0, 68000],
+      time: 4960
+    }
   }
 };
 
@@ -178,6 +219,16 @@ var NAJA_DEMO_DESIGNS = {
   if (design.trace) Module.najaDesign.trace = design.trace;
   // Room for the drawing: the tabs under it start small.
   Module.najaLayout = {schematic_share: 0.8};
+  // In the waveform page (waves/), which drives it: the schematic alone.
+  var host = window.parent !== window && window.parent.najaViewerStarting;
+  if (host) {
+    Module.najaLayout = {schematic_share: 0.96, left_width: 0};
+    var style = document.createElement('style');
+    style.textContent = '#canvas-wrap { min-width: 0 !important; min-height: 0 !important; } #footer { display: none; }';
+    document.head.appendChild(style);
+    host(Module);
+    return;
+  }
   showCaption(design);
 })();
 

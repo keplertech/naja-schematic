@@ -295,11 +295,17 @@ to set `Module.najaFiles`/`najaDesign`/`najaLayout` from its design list
 and to say in the page's footer what the first view shows. Every design
 opens on a start trace (`trace`, a mid-sized fan-in cone across a few
 modules: the top sheet of a real design is unreadable).
+A design with `waves` (SERV) opens `waves/` instead: the viewer page over
+a waveform viewer (Surfer, in its own frame, driven by `waves/bridge.js`),
+linked both ways by `waves/waves.js`: the waveform cursor's time puts every
+captured net's value on the schematic, a wire clicked reveals its waveform.
+`waves/vcd.js` reads the trace and names its signals as naja names nets.
 `demo/tour.js` is its guided tour (a step card, opened by itself on a
 first visit; explanation only, the canvas can't be pointed into), and on a
 touch-only device a "needs a mouse" notice that holds the wasm back
 (`Module.instantiateWasm`) unless the reader goes on anyway.
-`demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it,
+`demo/assemble_site.py BUILD_DIR SITE_DIR` assembles it (Surfer's web build
+is fetched as `designs.toml`'s `[surfer]` pins it, never stored here),
 `demo/check_site.py SITE_DIR` (Playwright with the installed Chrome) fails
 unless every design loads with its expected top, its start trace answered
 with some nets (read through `Module.najaOnMessage`, set by an init script), its tour stepped through and no console error (and a
@@ -2059,7 +2065,9 @@ schematic tools usually draw it", "primitives defined in Python"), not by
 whom else does it. A reply to the user in chat may name tools; anything
 written to the repo or to GitHub may not. Interface names that already
 exist and are real APIs (najaeda's `primitives.xilinx`, the `--xilinx`
-flag) stay as they are, but don't add prose around them.
+flag) stay as they are, but don't add prose around them. One exception:
+Surfer, the open-source waveform viewer the live demo embeds (`demo/waves/`),
+may be named where the demo uses it, credits it or states its license.
 
 ### Protected main
 

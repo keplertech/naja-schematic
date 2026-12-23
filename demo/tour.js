@@ -15,6 +15,7 @@
   var id = params.get('design') || 'tinyrocket';
   var design = NAJA_DEMO_DESIGNS[id];
   if (!design) return;
+  if (window.parent !== window && window.parent.najaViewerStarting) return;  // the waveform page
   var SEEN_KEY = 'naja-schematic-tour-seen';
 
   // The RTL's language, or null for a gate-level netlist.

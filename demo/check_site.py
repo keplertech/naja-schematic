@@ -11,7 +11,9 @@ answers its start trace (demo.js) with some nets, with no error logged
 (naja's warnings are not errors), and its tour (tour.js) opens by itself
 and steps through to its end. The Ibex sleep cone must include a correctly
 classified word-level AND. On a phone, the page says the viewer needs a
-mouse instead. Exits non-zero if any design fails, or if
+mouse instead. The waveform page (waves/) must link its two halves: the
+waveform cursor's time reaches the schematic's values, a wire clicked its
+waveform, on the top sheet and inside the opened CPU. Exits non-zero if any design fails, or if
 a design (a file or a directory of RTL) has no notice in designs/NOTICE.txt.
 """
 
@@ -33,6 +35,8 @@ EXPECTED_TOPS = {
     "microwatt": "core",
     "cvfpu": "fpnew_fma",
 }
+# The designs shown with their waveforms, on a page of their own (waves/).
+WAVES = {"serv": "serv_rf_top"}
 LOAD_TIMEOUT_S = 240
 # How the viewer logs a design loaded, whatever its kind.
 LOADED = ("LocalSNLProvider: Verilog loaded", "LocalSNLProvider: SystemVerilog loaded",
@@ -48,7 +52,9 @@ Object.defineProperty(window, 'Module', {
   configurable: true,
   get() { return najaModule; },
   set(value) {
-    if (value && typeof value === 'object')
+    // (The viewer's script assigns the page's object again: by then the page
+    // may have put a hook of its own on it, calling this one.)
+    if (value && typeof value === 'object' && value !== najaModule)
       value.najaOnMessage = (json) => window.najaMessages.push(json);
     najaModule = value;
   },
@@ -226,6 +232,67 @@ def check_design(browser, base_url: str, design: str, top: str) -> bool:
     return ok
 
 
+def check_waves(browser, base_url: str, design: str, top: str) -> bool:
+    """The waveform page. The canvases can't be queried, so the places
+    clicked are where this window size draws them."""
+    errors = []
+    page = browser.new_page(viewport={"width": 1600, "height": 1000})
+    page.add_init_script(COLLECT_MESSAGES)
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" and
+            not m.location.get("url", "").endswith("favicon.ico") else None)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def wait_status(pattern: str) -> None:
+        page.wait_for_function(
+            "p => new RegExp(p).test(document.getElementById('status').textContent)",
+            arg=pattern, timeout=30000)
+
+    def replies(kind: str) -> list[dict]:
+        viewer = next(f for f in page.frames if "/viewer.html" in f.url)
+        found = [json.loads(m) for m in viewer.evaluate("window.najaMessages")
+                 if f'"response":"{kind}"' in m]
+        return found
+
+    start = time.monotonic()
+    ok = False
+    step = "loading"
+    try:
+        page.goto(f"{base_url}/waves/?design={design}")
+        wait_status("^Move the waveform cursor")
+        page.wait_for_timeout(2000)  # the first frames drawn
+        if replies("root_response")[0]["root"].get("model_name", top) != top:
+            raise RuntimeError("wrong top")
+        step = "moving the waveform cursor"
+        before = page.locator("#time").inner_text()
+        box = page.locator("#waves").bounding_box()
+        page.mouse.click(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.5)
+        page.wait_for_function("t => document.getElementById('time').textContent !== t",
+                               arg=before, timeout=10000)
+        now = page.locator("#time").inner_text().split()[0]
+        page.wait_for_timeout(500)
+        if replies("signal_values_response")[-1]["time"] != now:
+            raise RuntimeError("the schematic didn't get the cursor's values")
+        step = "clicking a wire of the top sheet"
+        page.mouse.click(755, 450)
+        wait_status(r"^Selected hello_tb\.serv_rf_top\.waddr$")
+        step = "opening the CPU"
+        page.mouse.click(1108, 211)
+        page.wait_for_timeout(2000)
+        if not any(r.get("contents") for r in replies("instance_view_response")):
+            raise RuntimeError("it didn't open")
+        step = "clicking a wire inside the CPU"
+        page.mouse.click(512, 421)
+        wait_status(r"^Selected hello_tb\.serv_rf_top\.cpu\.")
+        ok = not errors
+    except Exception as error:  # Playwright's timeouts, or the above
+        print(f"{design}: {step}: {error} (status: {page.locator('#status').inner_text()})")
+    page.close()
+    print(f"{design}: {'ok' if ok else 'FAILED'} in {time.monotonic() - start:.1f} s (waveform page)")
+    for error in errors:
+        print(f"  {error}")
+    return ok
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
@@ -233,9 +300,9 @@ def main(argv: list[str]) -> int:
     site_dir = Path(argv[1])
     demo_js = (site_dir / "demo.js").read_text(encoding="utf-8")
     designs = re.findall(r"^  (\w+): \{", demo_js, re.MULTILINE)
-    if sorted(designs) != sorted(EXPECTED_TOPS):
+    if sorted(designs) != sorted([*EXPECTED_TOPS, *WAVES]):
         print(f"demo.js lists {json.dumps(designs)}, this check expects "
-              f"{json.dumps(sorted(EXPECTED_TOPS))}: update EXPECTED_TOPS",
+              f"{json.dumps(sorted([*EXPECTED_TOPS, *WAVES]))}: update EXPECTED_TOPS or WAVES",
               file=sys.stderr)
         return 1
     notice = site_dir / "designs" / "NOTICE.txt"
@@ -256,7 +323,8 @@ def main(argv: list[str]) -> int:
                 channel="chrome",
                 args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
             results = [check_design(browser, base_url, design, EXPECTED_TOPS[design])
-                       for design in designs]
+                       for design in EXPECTED_TOPS]
+            results += [check_waves(browser, base_url, design, top) for design, top in WAVES.items()]
             results.append(check_phone(browser, base_url))
             browser.close()
     finally:
