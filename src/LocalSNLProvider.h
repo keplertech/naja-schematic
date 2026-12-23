@@ -110,7 +110,15 @@ class LocalSNLProvider : public INetlistProvider {
     // its top design is the design shown.
     void setDB(naja::NL::NLDB* db);
 
+    // Hands the viewer a message as if this provider had sent it: a push
+    // from the page around the in-browser viewer (Module.deliverMessage).
+    void push(const std::string& message) { if (msgCb_) msgCb_(message); }
+    // Called with each notification of the viewer's (instance_selected,
+    // net_selected), which nothing here answers.
+    void on_notification(std::function<void(const std::string&)> callback) { notificationCb_ = std::move(callback); }
+
   private:
+    std::function<void(const std::string&)> notificationCb_;
     std::function<void()>                   openCb_;
     std::function<void(const std::string&)> msgCb_;
     std::function<void()>                   closeCb_;

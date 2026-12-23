@@ -112,3 +112,45 @@ TEST_F(SignalValueStoreTest, ConflictingBindingsAreVisibleInsteadOfPickingOne) {
   set(json::array({item(), second}));
   EXPECT_EQ(SignalValueStore::netStyle(net()).label, "conflicting value bindings");
 }
+
+TEST_F(SignalValueStoreTest, NetItemsNameAWholeNetByDesignPathAndName) {
+  set(json::array({{{"path", {"u1"}}, {"net", "q"}, {"msb", 3}, {"lsb", 0}, {"value", "1x0Z"}},
+                   {{"path", {"u1"}}, {"net", "up"}, {"msb", 0}, {"lsb", 1}, {"value", "10"}},
+                   {{"path", json::array()}, {"net", "en"}, {"value", "1"}},
+                   {{"path", json::array()}, {"net", "late"}, {"value", nullptr}}}));
+  ASSERT_TRUE(SignalValueStore::hasNetValues());
+  const Equipotential none{true, {}, {}};
+  const InstancePath u1{{4, "u1"}};
+  auto value = [&](const InstancePath& path, const std::string& net) {
+    const auto bit = SignalValueStore::netBit(none, path, net);
+    return bit ? bit->value : ' ';
+  };
+  EXPECT_EQ(value(u1, "q[3]"), '1');
+  EXPECT_EQ(value(u1, "q[2]"), 'X');
+  EXPECT_EQ(value(u1, "q[0]"), 'Z');
+  EXPECT_EQ(value(u1, "up[0]"), '1') << "ascending ranges read from their msb too";
+  EXPECT_EQ(value({}, "en"), '1');
+  EXPECT_EQ(value({}, "late"), '?');
+  EXPECT_EQ(value({}, "q[3]"), ' ') << "another design's net of that name";
+  EXPECT_EQ(value(u1, "q[4]"), ' ');
+  EXPECT_EQ(value(u1, "q"), ' ') << "a bus is no single bit";
+  // A net under another of its names: the pin inside is on "q" there.
+  Equipotential net{true, {}, {}};
+  net.terms.push_back(BitTerm{"out", 1, Direction::Output});
+  net.terms.back().net = "en";
+  const auto other = SignalValueStore::netBit(net, u1, "unnamed");
+  ASSERT_TRUE(other);
+  EXPECT_EQ(other->signal, (SignalValueStore::Signal{{}, "en"}));
+  std::string error;
+  EXPECT_FALSE(SignalValueStore::setResponse(snapshot(json::array(
+      {{{"path", json::array()}, {"net", "q"}, {"msb", 3}, {"lsb", 0}, {"value", "10"}}})), &error));
+  EXPECT_TRUE(SignalValueStore::hasNetValues()) << "a bad snapshot changes nothing";
+}
+
+TEST_F(SignalValueStoreTest, TextOfSeveralBitsIsHex) {
+  EXPECT_EQ(SignalValueStore::text("X"), "X");
+  EXPECT_EQ(SignalValueStore::text("10"), "0x2");
+  EXPECT_EQ(SignalValueStore::text("1000011111"), "0x21f");
+  EXPECT_EQ(SignalValueStore::text("1X0100001"), "0x1x1");
+  EXPECT_EQ(SignalValueStore::text("ZZZZ??11"), "0xz?");
+}

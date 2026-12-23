@@ -135,6 +135,24 @@ is optional and nullable; `label` and `changed` are optional. Values must be
 nonempty binary strings; available references must have the same width as the
 value. Python sends one scalar value per resolved net bit.
 
+An item may name a net instead of a pin, as a simulation names its signals:
+`path` (the instance names down to the design holding it, `[]` = the top),
+`net` (its name there, no range), its whole `value`, msb first, and its
+declared `msb`/`lsb` (both absent for a scalar):
+
+```json
+{"path": ["cpu"], "net": "o_wreg0", "msb": 5, "lsb": 0, "value": "001010"}
+```
+
+It's read on whatever carries the net's bits, under any of the net's names
+across the hierarchy: a merged bus wire reads as one hexadecimal value next to
+its driver pin (`0x0a`; a digit with an unknown bit reads `x`, `z` or `?`), a
+bit as itself. No name is drawn with it, and the room it takes doesn't depend
+on the value, so a new sample never moves the drawing. Nets nothing shown
+carries are ignored, so a host can send every signal it has. `reference`,
+`label` and `changed` don't apply to these items. A label from a style or a pin
+item takes precedence.
+
 Every valid response replaces the complete snapshot atomically. An empty
 `items` array clears annotations. Malformed responses leave the previous
 snapshot intact. The native store validates addresses structurally; the host

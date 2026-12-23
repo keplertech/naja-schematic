@@ -42,6 +42,7 @@ inline float clampf(float v, float lo, float hi) {
 constexpr float kInstanceLabelBaseSize = SchematicLayout::kNameFontSize; // world-space "1x zoom" size
 constexpr float kPortLabelBaseSize     = 11.0f;
 constexpr float kMinLabelFontSize      = 7.0f;
+constexpr float kMinValueFontSize      = 10.0f;  // a captured value's
 constexpr float kMaxLabelFontSize      = 30.0f;
 
 // Schematic-style pin: a short tick line flush with the box edge rather than a
@@ -1686,12 +1687,18 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
     // A host style's label, in the net's color, right past the driver pin
     // and above the wire: in the room the layout made for it.
     if (route.hasLabel && !route.labelText.empty()) {
-        const float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, transform.scale);
+        float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, transform.scale);
+        // A captured value is what the reader came for: it stays readable
+        // further out than names do, down to where the pin rows would touch.
+        const bool value = route.signal.has_value();
+        if (value && transform.scale * SchematicLayout::kPinPitch >= kMinValueFontSize)
+            fontSize = std::max(fontSize, kMinValueFontSize);
         if (fontSize > 0.0f) {
             ImFont* font = ImGui::GetFont();
             const ImVec2 at = worldToScreen(route.labelAt, canvasPos, canvasSize);
             const float textH = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, route.labelText.c_str()).y;
-            dl->AddText(font, fontSize, ImVec2(at.x, at.y - textH), pal().ink(route.color), route.labelText.c_str());
+            dl->AddText(font, fontSize, ImVec2(at.x, at.y - textH),
+                        value ? pal().valueText : pal().ink(route.color), route.labelText.c_str());
         }
     }
 

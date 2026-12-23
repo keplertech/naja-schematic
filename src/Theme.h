@@ -61,6 +61,9 @@ struct SchematicPalette {
     ImU32 unknownHatch  = IM_COL32(35, 35, 38, 70);
     ImU32 wire          = kPaperWireColor;
     ImU32 convergence   = kPaperConvergenceColor;
+    // A captured value next to its driver (SignalValueStore): apart from
+    // names, and from the severities' and selection's colors.
+    ImU32 valueText     = IM_COL32(150, 20, 125, 255);
     // Export decorations (title, caption, legend labels).
     ImU32 title         = IM_COL32(20, 20, 25, 255);
     ImU32 caption       = IM_COL32(70, 70, 80, 255);
