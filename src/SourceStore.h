@@ -16,6 +16,16 @@
 // on every fresh root load: references name objects of the old design.
 class SourceStore {
   public:
+    // Whether the host shows sources itself, in its own editor (a code
+    // editor's extension; Module.najaHostEditor in main_wasm.cpp). There's
+    // no Source tab then: the viewer still sends get_sources, and the host,
+    // which relays the reply, acts on it. A property of the host, so
+    // clear() keeps it.
+    static void setHostEditor(bool hostEditor);
+    static bool hostEditor();
+    // The context menus' entry sending get_sources.
+    static const char* menuLabel();
+
     // -- the object's references ------------------------------------------
     // `address` is the get_sources request's object address (kind,
     // path/id_path, terminal/net, bit), as echoed by the reply.

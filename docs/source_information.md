@@ -201,6 +201,13 @@ from a banner, file name or attribute name:
   doesn't put on PATH by default), else `open`/`xdg-open`. The result or
   error shows next to the button. It is navigation: edits made there reach
   the viewer only once the design is loaded again.
+- **In the VSCode extension** there is no Source tab
+  (`Module.najaHostEditor`, `SourceStore::hostEditor()`) and the entry reads
+  **Go to Source**. The viewer sends `get_sources` as ever; the extension takes
+  the reply on its way (`vscode/src/sources.js`), sends the `load_source`s
+  itself and opens the file at its range in VSCode's editor (`editor.js`),
+  asking which when there are several. A gzip-compressed file's text is shown
+  in a read-only document.
 - **Stale files.** naja records ranges when the design is loaded, but the
   viewer reads files later, so a file edited, checked out or re-synthesized
   in between no longer matches them. Each host stamps when its design was
@@ -240,7 +247,6 @@ from a banner, file name or attribute name:
    anything. This needs a compact origin summary inline, or a cached
    `get_sources` per hovered box.
 2. **Source history**: several files open, with back/forward.
-   **VSCode webview**: "Open in Editor" as a message to the extension.
 3. **Source → netlist**: click a source line and highlight the objects
    whose declaration or origins cover it. The host needs a file/line →
    objects index, built once per design generation.

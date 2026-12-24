@@ -28,6 +28,12 @@ std::uint64_t lastLine(const SourceRef& ref) {
 }
 } // namespace
 
+static bool g_hostEditor = false;
+
+void SourceStore::setHostEditor(bool hostEditor) { g_hostEditor = hostEditor; }
+bool SourceStore::hostEditor() { return g_hostEditor; }
+const char* SourceStore::menuLabel() { return g_hostEditor ? "Go to Source" : "Show Sources"; }
+
 void SourceStore::setReferences(const std::string& subject, const json& address,
                                 std::vector<SourceRef> references) {
   g_subject       = subject;

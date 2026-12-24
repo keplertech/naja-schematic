@@ -52,6 +52,29 @@ async function drawing(view, page) {
   })).svg;
 }
 
+/** The viewer's canvas, clicked at its own coordinates: `click(x, y, button)`. */
+async function canvas() {
+  const window = await workbench();
+  const element = await until("the viewer's canvas", async () => {
+    for (const frame of window.frames()) {
+      const found = await frame.$("#canvas").catch(() => null);
+      if (found) return found;
+    }
+  });
+  const box = await element.boundingBox();
+  return {
+    // The viewer sees input once per frame: leave it some between events.
+    async click(x, y, button = "left") {
+      await window.mouse.move(box.x + x, box.y + y);
+      await sleep(200);
+      await window.mouse.down({ button });
+      await sleep(200);
+      await window.mouse.up({ button });
+      await sleep(200);
+    },
+  };
+}
+
 let browser;
 /** VSCode's window, as a Playwright page. */
 async function workbench() {
@@ -60,4 +83,4 @@ async function workbench() {
   return browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes("workbench"));
 }
 
-module.exports = { drawing, opened, record, sleep, until, workbench };
+module.exports = { canvas, drawing, opened, record, sleep, until, workbench };

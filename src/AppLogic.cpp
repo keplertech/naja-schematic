@@ -34,6 +34,7 @@ using json = nlohmann::json;
 #include "ShowNetStore.h"
 #include "TraceView.h"
 #include "PropertiesView.h"
+#include "LeftColumn.h"
 #include "LogView.h"
 #include "ReviewStore.h"
 #include "ReviewView.h"
@@ -185,8 +186,10 @@ static void renderShortcutsWindow(bool& open) {
     table("##mouse", kMouse, IM_COUNTOF(kMouse));
     ImGui::SeparatorText("Find Instance window");
     table("##search", kSearch, IM_COUNTOF(kSearch));
-    ImGui::SeparatorText("Source tab (text clicked first)");
-    table("##source", kSource, IM_COUNTOF(kSource));
+    if (!SourceStore::hostEditor()) {
+      ImGui::SeparatorText("Source tab (text clicked first)");
+      table("##source", kSource, IM_COUNTOF(kSource));
+    }
   }
   ImGui::End();
 }
@@ -685,10 +688,9 @@ bool appFrame(AppState& state) {
     // selection panel (the selected instance's terms and nets), the right
     // one the schematic over the tabs. Each column has its own horizontal
     // splitter.
-    static float leftWidth       = state.initialLeftWidth;
+    static LeftColumn leftColumn{state.initialLeftWidth};
     static float treeHeight      = -1.0f;
     static float schematicHeight = -1.0f;
-    const float  minPanelW = 0.0f;
     const float  maxPanelW = io.DisplaySize.x - 100.0f;
     const float  minPanelH = 40.0f;
     float totalH = ImGui::GetContentRegionAvail().y;
@@ -708,18 +710,15 @@ bool appFrame(AppState& state) {
       schematicHeight = std::min(schematicHeight, totalH * (1.0f - kSourcePanelShare));
     }
 
-    auto vSplitter = [&](const char* id, float& width) {
+    auto vSplitter = [&](const char* id, LeftColumn& column) {
       ImGui::SameLine();
       ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0,0,0,0));
       ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f,0.3f,0.3f,0.5f));
       ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.2f,0.2f,0.2f,0.5f));
       ImGui::Button(id, ImVec2(4.0f, -1));
       ImGui::PopStyleColor(3);
-      if (ImGui::IsItemActive()) {
-        width += ImGui::GetIO().MouseDelta.x;
-        if (width < minPanelW) width = minPanelW;
-        if (width > maxPanelW) width = maxPanelW;
-      }
+      if (ImGui::IsItemActive())
+        column.drag(ImGui::GetIO().MouseDelta.x, io.DisplaySize.x, maxPanelW);
       if (ImGui::IsItemHovered() || ImGui::IsItemActive())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     };
@@ -743,7 +742,7 @@ bool appFrame(AppState& state) {
     // === Left column: tree / hsplitter / selection panel ===
     if (state.showLeftColumn) {
     // A child width of 0 means "fill the rest": keep a collapsed column at 1.
-    ImGui::BeginChild("LeftColumn", ImVec2(std::max(leftWidth, 1.0f), 0), false,
+    ImGui::BeginChild("LeftColumn", ImVec2(std::max(leftColumn.shown(io.DisplaySize.x), 1.0f), 0), false,
       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     {
       ImGui::BeginChild("TreePanel", ImVec2(0, treeHeight), true);
@@ -776,7 +775,7 @@ bool appFrame(AppState& state) {
     }
     ImGui::EndChild();
 
-    vSplitter("##VSplit", leftWidth);
+    vSplitter("##VSplit", leftColumn);
     ImGui::SameLine();
     }
 
@@ -848,7 +847,7 @@ bool appFrame(AppState& state) {
             ImGui::EndTabItem();
           }
           ImGuiTabItemFlags srcFlags = state.focusSourceTab ? ImGuiTabItemFlags_SetSelected : 0;
-          if (ImGui::BeginTabItem("Source", nullptr, srcFlags)) {
+          if (!SourceStore::hostEditor() && ImGui::BeginTabItem("Source", nullptr, srcFlags)) {
             SourceView::render(state.provider);
             ImGui::EndTabItem();
           }

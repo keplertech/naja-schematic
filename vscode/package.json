@@ -53,14 +53,14 @@
       "explorer/context": [
         {
           "command": "najaSchematic.open",
-          "when": "resourceScheme == file && resourceExtname =~ /^\\.(v|sv|vhd|vhdl|f)$/i",
+          "when": "resourceScheme == file && resourceFilename =~ /\\.(v|v\\.gz|sv|vhd|vhdl|f)$/i",
           "group": "navigation@50"
         }
       ],
       "editor/title": [
         {
           "command": "najaSchematic.open",
-          "when": "resourceScheme == file && resourceExtname =~ /^\\.(v|sv|vhd|vhdl|f)$/i",
+          "when": "resourceScheme == file && resourceFilename =~ /\\.(v|v\\.gz|sv|vhd|vhdl|f)$/i",
           "group": "navigation@50"
         },
         {

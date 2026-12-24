@@ -23,6 +23,7 @@
 #include "ReviewStore.h"
 #include "ReviewView.h"
 #include "SelectionStore.h"
+#include "SourceStore.h"
 #include "StyleStore.h"
 #include "SignalValueStore.h"
 #include "Theme.h"
@@ -1465,7 +1466,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 g_provider->send(req.dump());
             };
             if (!g_ctxRoute->netName.empty()) ImGui::TextDisabled("%s", g_ctxRoute->netName.c_str());
-            if (ImGui::MenuItem("Show Sources", nullptr, false, net.has_value()) && g_provider) netRequest("get_sources");
+            if (ImGui::MenuItem(SourceStore::menuLabel(), nullptr, false, net.has_value()) && g_provider) netRequest("get_sources");
             if (ImGui::MenuItem("Show Properties", nullptr, false, net.has_value()) && g_provider) netRequest("get_properties");
             ImGui::Separator();
             canvasMenuItems();
@@ -1476,7 +1477,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             const ExpressionGroup& g = g_expressionPlan.groups[exIt->second];
             ImGui::TextDisabled("%s (%zu operators)", g.label.c_str(), g.members.size());
             if (ImGui::MenuItem("Expand Expression")) EquipotentialView::setExpressionExpanded(g.key, true);
-            if (ImGui::MenuItem("Show Sources") && g_provider) {
+            if (ImGui::MenuItem(SourceStore::menuLabel()) && g_provider) {
                 json req;
                 req["request"] = "get_sources";
                 req["kind"]    = "instance";
@@ -1492,7 +1493,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             ImGui::Separator();
             canvasMenuItems();
         } else if (occIt != g_occInfoByShapeId.end()) {
-            if (occIt->second.hasSources && ImGui::MenuItem("Show Sources") && g_provider) {
+            if (occIt->second.hasSources && ImGui::MenuItem(SourceStore::menuLabel()) && g_provider) {
                 json req;
                 req["request"] = "get_sources";
                 req["kind"]    = "instance";

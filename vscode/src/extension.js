@@ -6,6 +6,7 @@ const { promisify } = require("util");
 const vscode = require("vscode");
 const { findBackend } = require("./backend");
 const { designArguments, resolvePath } = require("./design");
+const { registerSourceDocuments } = require("./editor");
 const { SchematicView } = require("./view");
 
 const SETTINGS = ["files", "top", "liberty", "defines", "verilog", "allowUnknownDesigns",
@@ -177,6 +178,7 @@ function activate(extensionContext) {
   log = vscode.window.createOutputChannel("Naja Schematic", { log: true });
   context.subscriptions.push(
     log,
+    registerSourceDocuments(),
     vscode.commands.registerCommand("najaSchematic.open", open),
     vscode.commands.registerCommand("najaSchematic.openDesign", openDesign),
     vscode.commands.registerCommand("najaSchematic.reload", () => {
