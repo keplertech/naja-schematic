@@ -1590,7 +1590,8 @@ in `source_protocol_cases.json`.
 ### Core modules (`src/`)
 
 The main window (`appFrame()`) is two columns, each with its own
-horizontal splitter: on the left the hierarchy tree over the selection
+horizontal splitter: on the left (`LeftColumn.h`: at most a third of a
+narrow window, unless dragged wider) the hierarchy tree over the selection
 panel, on the right the schematic over the tabs (Equipotential, Traces,
 Review, Source, Properties, Log). The selection panel
 (`NetlistTree::renderSelectionPanel()`) lists the signals of the
@@ -2064,11 +2065,16 @@ keep it in step with `add_design_arguments()`. A reload is a new process and a
 new page; every message carries its `run`, so one from before is dropped. The
 page keeps the viewer's Ctrl chords (Ctrl on macOS too, as in any browser
 build) from VSCode's keybindings: update
-`viewerChords` when `handleShortcuts()` gains one. With `--stdio`,
+`viewerChords` when `handleShortcuts()` gains one. Sources open in VSCode's
+editor: the page sets `Module.najaHostEditor`, so the viewer has no Source tab
+and its entry reads "Go to Source" (`SourceStore::hostEditor()`,
+`menuLabel()`: use it for any such entry); `src/sources.js` takes the
+`sources_response` it relays, asks for each file (`load_source`) and
+`src/editor.js` opens them. With `--stdio`,
 `load_design()` writes no diagnostics files (it runs in the user's workspace).
 Tests (`vscode/README.md`, "Development"): `node --test` units, and suites in
 real VSCode windows on the files the `.vsix` holds (`test/integration/`:
-opening/reloading, mouse and keys through Playwright, installing the package,
+opening/reloading, mouse and keys through Playwright, going to sources, installing the package,
 the Python extension's interpreter), all run by `.github/workflows/vscode.yml`
 on Linux, macOS and Windows and on the oldest VSCode `engines` allows. pip
 there reads a local wheel folder, so najaeda is downloaded once per runner,

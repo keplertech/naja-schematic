@@ -26,10 +26,16 @@ const data = path.join(extension, "../tests/data");
 const python = process.env.NAJA_SCHEMATIC_TEST_PYTHON;
 const TIMEOUT = process.env.CI ? 240000 : 60000;
 
-// Each suite's settings; `extensions` are installed from the Marketplace.
+// Each suite's settings; `data`: a directory of tests/data to copy into the
+// workspace; `extensions` are installed from the Marketplace.
 const SUITES = {
   open: { settings: { "najaSchematic.pythonPath": python } },
   controls: { settings: { "najaSchematic.pythonPath": python } },
+  sources: {
+    settings: { "najaSchematic.pythonPath": python, "najaSchematic.files": ["gate/alu_syn.v"],
+                "najaSchematic.yosysSrc": true },
+    data: "sources",
+  },
   install: { settings: {}, ownPackage: true },
   "python-extension": {
     settings: { "python.defaultInterpreterPath": python },
@@ -78,6 +84,7 @@ async function run(name, vscode) {
       "najaSchematic.files": ["operators.sv"], ...suite.settings,
     }));
     fs.copyFileSync(path.join(data, "sv/operators.sv"), path.join(workspace, "operators.sv"));
+    if (suite.data) fs.cpSync(path.join(data, suite.data), workspace, { recursive: true });
     fs.writeFileSync(path.join(workspace, "broken.sv"), "module broken(; endmodule\n");
 
     if (suite.extensions) {
@@ -107,13 +114,17 @@ async function run(name, vscode) {
         // For machines with no GPU, or no sandbox: CI's.
         ...(process.env.CI ? ["--no-sandbox", "--enable-unsafe-swiftshader"] : []),
       ], { env, stdio: process.env.VERBOSE ? "inherit" : "ignore" });
-      const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT);
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, TIMEOUT);
       child.on("error", (error) => { clearTimeout(timer); console.error(error); resolve(1); });
-      child.on("close", (status) => { clearTimeout(timer); resolve(status); });
+      child.on("close", (status, signal) => {
+        clearTimeout(timer);
+        resolve(timedOut ? "timed out" : status ?? signal);
+      });
     });
     const text = fs.existsSync(report) ? fs.readFileSync(report, "utf8")
-      : "no result: VSCode ended early or timed out (VERBOSE=1 shows its output)";
-    console.log(`${name}: ${text}`);
+      : "no result (VERBOSE=1 shows VSCode's output)";
+    console.log(`${name}: ${text}${code === 0 ? "" : ` [VSCode: ${code}]`}`);
     return code === 0 && text === "passed";
   } finally {
     try {

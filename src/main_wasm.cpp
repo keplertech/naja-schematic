@@ -25,6 +25,7 @@
 #include "GUIData.h"
 #include "GenerationProvider.h"
 #include "JsBridgeProvider.h"
+#include "SourceStore.h"
 #include "WebSocketProvider.h"
 #include "Console.h"
 #include "ViewOptions.h"
@@ -197,6 +198,12 @@ static void applyPageViewOptions() {
     Console::Error("Module.najaViewOptions: " + (error.empty() ? std::string("expected an object") : error));
 }
 
+// Module.najaHostEditor: the host opens sources in its own editor
+// (SourceStore::setHostEditor()).
+EM_JS(int, naja_host_editor, (), {
+  return Module['najaHostEditor'] ? 1 : 0;
+});
+
 static std::string webSocketUrl() {
   std::string url = "ws://localhost:8081/ws";
   if (char* hostUrl = naja_ws_url()) {
@@ -269,6 +276,7 @@ int main() {
   g_state.guiData  = new GUIData();
   applyPageLayout(g_state);
   applyPageViewOptions();
+  SourceStore::setHostEditor(naja_host_editor() != 0);
 #ifdef NAJA_SCHEMATIC_WASM_NAJA
   auto* local = new LocalSNLProvider();
   const nlohmann::json pageDesign = loadPageDesign(*local);

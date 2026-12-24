@@ -3,11 +3,15 @@
 Browse Verilog, SystemVerilog and VHDL designs as interactive schematics, in
 an editor tab. This is a preview.
 
-- **Open Schematic**: right-click a `.v`, `.sv`, `.vhd`, `.vhdl` or `.f` (file
+- **Open Schematic**: right-click a `.v`, `.v.gz`, `.sv`, `.vhd`, `.vhdl` or `.f` (file
   list) in the Explorer, or use the button in its editor's title. Several
   selected files are loaded as one design.
 - **Naja: Open Configured Design**: loads the files named in the
   `najaSchematic.files` setting.
+- **Go to Source**: right-click a box, a wire or a row of the tree to open where
+  it's written in an editor beside the schematic. When there are several places
+  (an instance and its module's definition, a gate and the RTL it comes from),
+  VSCode asks which.
 - **Reload** (the schematic tab's title): loads the design again from the saved
   files and the current settings.
 - **Naja: Show Log**: what naja said while loading.
@@ -48,6 +52,10 @@ For RTL:
   "najaSchematic.defines": ["SYNTHESIS"]
 }
 ```
+
+With `"najaSchematic.yosysSrc": true`, Go to Source leads from a Yosys netlist's
+gates to their RTL; list the directories its relative paths start from in
+`najaSchematic.sourceRoots`.
 
 One `.v` file alone is read as a gate-level netlist; set
 `"najaSchematic.verilog": "rtl"` if yours is RTL. Relative paths in a `.f` file

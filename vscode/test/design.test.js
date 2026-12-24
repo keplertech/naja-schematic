@@ -14,6 +14,10 @@ test("one .v file is a netlist, with its Liberty files first", () => {
     ["--liberty", abs("/w/c.lib"), abs("/l/d.lib"), "--verilog", abs("/w/a.v"), "--yosys-src"]);
 });
 
+test("a compressed netlist is a netlist", () => {
+  assert.deepEqual(args([abs("/w/a.v.gz")]), ["--verilog", abs("/w/a.v.gz")]);
+});
+
 test("a netlist takes no top or define, which the server refuses", () => {
   assert.deepEqual(args([abs("/w/a.v")], { top: "t", defines: ["X"] }), ["--verilog", abs("/w/a.v")]);
 });

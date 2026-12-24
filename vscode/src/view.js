@@ -6,6 +6,8 @@ const crypto = require("crypto");
 const path = require("path");
 const vscode = require("vscode");
 const { Backend } = require("./backend");
+const { goToSource } = require("./editor");
+const { SourceRequests } = require("./sources");
 
 const VIEW_TYPE = "najaSchematic.view";
 const LOG_TAIL = 12;  // log lines shown in the panel when loading fails
@@ -57,13 +59,16 @@ class SchematicView {
       return;
     }
     this.log.info(`${this.python.python} -m naja_schematic --stdio ${args.join(" ")}  (in ${cwd})`);
+    const sources = new SourceRequests((json) => this.backend.send(json), (subject, locations) =>
+      goToSource(this, subject, locations).catch((error) => this.log.error(String(error))));
     this.backend = new Backend(this.python.python, args, cwd, {
       message: (json) => {
         if (!this.answered) {
           this.answered = true;
           this.setStatus(null);
         }
-        this.panel.webview.postMessage({ type: "reply", run, json });
+        // Sources open in VSCode's editor: the viewer has no Source tab here.
+        if (!sources.take(json)) this.panel.webview.postMessage({ type: "reply", run, json });
       },
       log: (line) => {
         this.log.info(line);

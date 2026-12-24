@@ -35,8 +35,8 @@
   canvas.addEventListener("mousedown", () => canvas.focus());
 
   // VSCode runs its own keybindings for keys pressed in a webview too: keep
-  // the chords the viewer uses (AppLogic.cpp, handleShortcuts(), and the
-  // Source tab's editor) to it, and let every other one through. They're
+  // the chords the viewer uses (AppLogic.cpp, handleShortcuts(), and its
+  // text fields) to it, and let every other one through. They're
   // Ctrl on macOS too, in a browser build: Cmd is all VSCode's.
   const viewerChords = new Set(["f", "g", "k", "c", "a", "0", "=", "+", "-"]);
   canvas.addEventListener("keydown", (event) => {
@@ -73,6 +73,7 @@
   createNajaSchematic({
     canvas,
     najaEmbedded: true,
+    najaHostEditor: true,  // no Source tab: sources open in VSCode (sources.js)
     najaSend: (json) => post({ type: "request", json }),
     print: (text) => post({ type: "log", text }),
     printErr: (text) => post({ type: "error", text }),

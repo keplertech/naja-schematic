@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
-const { drawing, opened, record, sleep, until, workbench } = require("../helpers");
+const { canvas, drawing, opened, record, sleep, until, workbench } = require("../helpers");
 
 module.exports = async () => {
   const view = await opened("najaSchematic.openDesign");
@@ -13,22 +13,7 @@ module.exports = async () => {
   await drawing(view, page);
 
   const window = await workbench();
-  const canvas = await until("the viewer's canvas", async () => {
-    for (const frame of window.frames()) {
-      const found = await frame.$("#canvas").catch(() => null);
-      if (found) return found;
-    }
-  });
-  const box = await canvas.boundingBox();
-  // The viewer sees input once per frame: leave it some between events.
-  const click = async (x, y) => {
-    await window.mouse.move(box.x + x, box.y + y);
-    await sleep(200);
-    await window.mouse.down();
-    await sleep(200);
-    await window.mouse.up();
-    await sleep(200);
-  };
+  const { click } = await canvas();
 
   // File > Export Schematic as SVG... asks where, with VSCode's dialog.
   const target = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, "saved.svg");

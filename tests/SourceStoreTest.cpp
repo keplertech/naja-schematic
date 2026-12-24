@@ -21,7 +21,10 @@ SourceRef ref(std::uint32_t line, std::uint32_t column, std::uint32_t endLine, s
 
 class SourceStoreTest : public ::testing::Test {
   protected:
-    void TearDown() override { SourceStore::clear(); }
+    void TearDown() override {
+      SourceStore::clear();
+      SourceStore::setHostEditor(false);
+    }
 };
 
 TEST_F(SourceStoreTest, StartsEmpty) {
@@ -196,4 +199,13 @@ TEST_F(SourceStoreTest, KeepsWhetherTheFileIsStale) {
   SourceStore::setSource(ref(1, 0, 0, 0), "x", 1, false, "", true);
   SourceStore::clear();
   EXPECT_FALSE(SourceStore::stale());
+}
+
+TEST_F(SourceStoreTest, AHostWithItsOwnEditorIsKeptAcrossDesigns) {
+  EXPECT_FALSE(SourceStore::hostEditor());
+  EXPECT_STREQ(SourceStore::menuLabel(), "Show Sources");
+  SourceStore::setHostEditor(true);
+  SourceStore::clear();
+  EXPECT_TRUE(SourceStore::hostEditor());
+  EXPECT_STREQ(SourceStore::menuLabel(), "Go to Source");
 }

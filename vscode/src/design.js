@@ -4,7 +4,8 @@
 
 const path = require("path");
 
-const extension = (file) => path.extname(file).toLowerCase();
+// ".v.gz" is a ".v": naja reads a compressed file as it is.
+const extension = (file) => path.extname(file.replace(/\.gz$/i, "")).toLowerCase();
 
 /** `value` as an absolute path: `${workspaceFolder}` replaced, else relative to `folder`. */
 function resolvePath(value, folder) {

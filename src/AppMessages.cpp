@@ -349,6 +349,9 @@ void setupProvider(AppState& state) {
     } else if (resp == "source_ranges_response") {
       // Operators' origins, for grouping RTL expressions (ExpressionGroups.h).
       EquipotentialView::applySourceRanges(j);
+    } else if (SourceStore::hostEditor() &&
+               (resp == "sources_response" || resp == "source_response")) {
+      // The host's to show, in its own editor.
     } else if (resp == "sources_response") {
       // The source references of the object a "Show Sources" asked about;
       // the first one's file is opened right away.

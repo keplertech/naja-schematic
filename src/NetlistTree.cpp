@@ -15,6 +15,7 @@
 #include "ReviewStore.h"
 #include "ReviewView.h"
 #include "SelectionStore.h"
+#include "SourceStore.h"
 #include "Theme.h"
 #include "TraceStore.h"
 
@@ -27,13 +28,13 @@ void viewModeTooltip(bool clearView) {
                               : "Keeps what the schematic already shows");
 }
 
-// "Show Sources" (when the provider flagged the object) and "Show
+// "Show Sources" (SourceStore::menuLabel(); when the provider flagged the object) and "Show
 // Properties" for the object `address` names (kind, path/id_path,
 // term_id/net_id and terminal/net, bit): get_sources and get_properties
 // take the same address. The id is what the host resolves (an unnamed
 // term or net has no other name); the name is for older hosts.
 void inspectMenuItems(INetlistProvider* provider, json address, bool hasSources) {
-  if (hasSources && ImGui::MenuItem("Show Sources")) {
+  if (hasSources && ImGui::MenuItem(SourceStore::menuLabel())) {
     address["request"] = "get_sources";
     provider->send(address.dump());
   }
