@@ -24,3 +24,4 @@ dist/
 python/naja_schematic/bin/
 *.vsix
 node_modules/
+.vscode-test/

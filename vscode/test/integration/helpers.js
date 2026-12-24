@@ -36,11 +36,20 @@ function record(view) {
   };
 }
 
-/** What the page draws, as the SVG it exports. */
+/**
+ * What the page draws, as the SVG it exports. Asked for until it answers: a
+ * message sent while a reload replaces the page can reach neither page.
+ */
 async function drawing(view, page) {
-  view.panel.webview.postMessage(
-    { type: "reply", run: view.run, json: '{"response":"export_svg"}' });
-  return (await until("the drawing", () => page.request("svg_exported"))).svg;
+  let asked = 0;
+  return (await until("the drawing", () => {
+    if (Date.now() - asked > 1000) {
+      asked = Date.now();
+      view.panel.webview.postMessage(
+        { type: "reply", run: view.run, json: '{"response":"export_svg"}' });
+    }
+    return page.request("svg_exported");
+  })).svg;
 }
 
 let browser;
