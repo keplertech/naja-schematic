@@ -1,0 +1,180 @@
+name: VSCode Extension
+
+# Tests the VSCode extension (vscode/) with this commit's viewer and Python
+# package, in real VSCode windows, and packages it (the `vsix` artifact).
+# Nothing is published.
+#
+# As in python-package.yml, it runs only when something it's made of changes,
+# and pip's cache is kept, so najaeda isn't downloaded again by every run.
+
+on:
+  push:
+    branches: [ main ]
+    paths: &paths
+      - "vscode/**"
+      - "python/naja_schematic/**"
+      - "python/pyproject.toml"
+      - "python/hatch_build.py"
+      - "src/**"
+      - "tests/data/**"
+      - "thirdparty/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/vscode.yml"
+  pull_request:
+    branches: [ main ]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  vscode-wheel:
+    # The Python package with this commit's viewer (pure: no SVG renderer,
+    # which the extension doesn't use).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: latest
+
+      - name: Build the viewer bundle
+        run: |
+          emcmake cmake -S . -B build-wasm-module \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DNAJA_SCHEMATIC_WASM_MODULE=ON
+          cmake --build build-wasm-module -j
+          cp build-wasm-module/naja-schematic.js python/naja_schematic/static/
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build the wheel
+        run: python -m pip wheel ./python --no-deps -w dist
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vscode-wheel
+          path: dist/*.whl
+
+  vscode-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: vscode
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+
+      - run: npm ci
+
+      - name: Check the license is the repository's
+        run: cmp LICENSE ../LICENSE
+
+      - name: Package the extension
+        run: npm run package
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vsix
+          path: vscode/*.vsix
+
+  vscode-test:
+    needs: vscode-wheel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, macos-latest, windows-latest ]
+        vscode: [ stable ]
+        include:
+          # The oldest VSCode package.json's "engines" allows.
+          - os: ubuntu-24.04
+            vscode: "1.90.0"
+    defaults:
+      run:
+        shell: bash
+        working-directory: vscode
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Key pip's cache on the najaeda release
+        # The JSON API is not a file download: it doesn't count as one.
+        id: pip-cache
+        run: |
+          echo "dir=$(python -m pip cache dir)" >> "$GITHUB_OUTPUT"
+          echo "najaeda=$(python -c "import json, urllib.request; print(json.load(urllib.request.urlopen('https://pypi.org/pypi/najaeda/json'))['info']['version'])")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pip-cache.outputs.dir }}
+          key: vscode-pip-${{ runner.os }}-${{ runner.arch }}-najaeda${{ steps.pip-cache.outputs.najaeda }}-${{ hashFiles('python/pyproject.toml') }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: vscode-wheel
+          path: dist
+
+      - name: Install the package, in an environment of its own
+        # Not in the python on PATH: the `install` suite needs one without
+        # it. Every pip after this one reads only the wheels folder.
+        run: |
+          python -m pip wheel ../dist/*.whl -w "$RUNNER_TEMP/wheels"
+          echo "PIP_NO_INDEX=1" >> "$GITHUB_ENV"
+          echo "PIP_FIND_LINKS=$RUNNER_TEMP/wheels" >> "$GITHUB_ENV"
+          python -m venv "$RUNNER_TEMP/venv"
+          bin="$RUNNER_TEMP/venv/bin/python"
+          [ "$RUNNER_OS" != Windows ] || bin="$RUNNER_TEMP/venv/Scripts/python.exe"
+          "$bin" -m pip install --no-index --find-links "$RUNNER_TEMP/wheels" naja-schematic
+          echo "NAJA_SCHEMATIC_TEST_PYTHON=$bin" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Integration tests, in VSCode
+        env:
+          VSCODE_VERSION: ${{ matrix.vscode }}
+          NAJA_SCHEMATIC_TEST_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration
+          else
+            npm run test:integration
+          fi
+
+      - name: Upload the screenshots of failures
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshots-${{ matrix.os }}-${{ matrix.vscode }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore

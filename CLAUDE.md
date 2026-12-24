@@ -2050,7 +2050,31 @@ View menu with `NAJA_SHORTCUT()`, Cmd on native macOS since ImGui maps
 canvas keys, ignored while Ctrl/Cmd/Alt is held, and wheel/drag), and the
 canvas clicks in `EquipotentialView::renderSchematic()`.
 
-### VSCode integration
+### VSCode extension (`vscode/`)
+
+The viewer in an editor tab: plain JavaScript, no build step
+(npm packages only for tests and packaging).
+`src/view.js` holds one webview panel and one `naja-schematic --stdio` process
+(`src/backend.js`) and relays messages between them; `media/webview.js` is the
+page (`Module.najaSend`/`deliverMessage`, as `widget.js`). The viewer bundle is
+**not** in the extension: it's read from the Python package that answers it
+(`_bundle.bundle_path()`), so viewer and protocol always match.
+`src/design.js` turns the `najaSchematic.*` settings into the CLI's arguments:
+keep it in step with `add_design_arguments()`. A reload is a new process and a
+new page; every message carries its `run`, so one from before is dropped. The
+page keeps the viewer's Ctrl chords (Ctrl on macOS too, as in any browser
+build) from VSCode's keybindings: update
+`viewerChords` when `handleShortcuts()` gains one. With `--stdio`,
+`load_design()` writes no diagnostics files (it runs in the user's workspace).
+Tests (`vscode/README.md`, "Development"): `node --test` units, and suites in
+real VSCode windows on the files the `.vsix` holds (`test/integration/`:
+opening/reloading, mouse and keys through Playwright, installing the package,
+the Python extension's interpreter), all run by `.github/workflows/vscode.yml`
+on Linux, macOS and Windows and on the oldest VSCode `engines` allows. pip
+there reads a local wheel folder, so najaeda is downloaded once per runner,
+and cached.
+
+### VSCode workspace settings
 
 `.vscode/settings.json` locks `cmake-tools` to preset mode
 (`native-debug`), pointing IntelliSense at
