@@ -839,6 +839,9 @@ def load_design(args):
 
     db = _top_db()
     is_sv = bool(args.systemverilog or args.flist)
+    # --stdio runs in its host's folder (an editor's workspace): no report
+    # files left there, the diagnostics are logged either way.
+    reports = not getattr(args, "stdio", False)
     if args.xilinx:
         log.info("Loading Xilinx primitives")
         from najaeda.primitives import xilinx
@@ -860,7 +863,7 @@ def load_design(args):
     if args.vhdl:
         log.info("Loading VHDL: %s", ", ".join(args.vhdl))
         db.loadVHDL(args.vhdl, top=args.top,
-                    diagnostics_report_path="naja_vhdl_diagnostics.log",
+                    diagnostics_report_path="naja_vhdl_diagnostics.log" if reports else None,
                     progress=LoadProgress("VHDL"))
     elif is_sv:
         sv_files = args.systemverilog or []
@@ -868,7 +871,7 @@ def load_design(args):
         log.info("Loading SystemVerilog: %s", ", ".join(sources))
         db.loadSystemVerilog(
             sv_files, flist=args.flist, defines=args.define,
-            diagnostics_report_path="naja_sv_diagnostics.log",
+            diagnostics_report_path="naja_sv_diagnostics.log" if reports else None,
             blackbox_unknown_modules=bool(args.allow_unknown_designs),
             frontend_options={"slang": ["--top", args.top]} if args.top else None,
             progress=LoadProgress("SystemVerilog"))

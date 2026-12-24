@@ -1,0 +1,172 @@
+{
+  "name": "naja-schematic",
+  "displayName": "Naja Schematic",
+  "description": "Browse Verilog, SystemVerilog and VHDL designs as interactive schematics",
+  "version": "0.0.1",
+  "preview": true,
+  "publisher": "keplertech",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/keplertech/naja-schematic",
+    "directory": "vscode"
+  },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Visualization", "Programming Languages"],
+  "keywords": ["verilog", "systemverilog", "vhdl", "netlist", "schematic"],
+  "main": "./src/extension.js",
+  "extensionKind": ["workspace"],
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Opening a schematic runs the configured Python interpreter."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "najaSchematic.open",
+        "title": "Open Schematic",
+        "category": "Naja",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "najaSchematic.openDesign",
+        "title": "Open Configured Design",
+        "category": "Naja"
+      },
+      {
+        "command": "najaSchematic.reload",
+        "title": "Reload Design",
+        "category": "Naja",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "najaSchematic.showLog",
+        "title": "Show Log",
+        "category": "Naja"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "najaSchematic.open",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(v|sv|vhd|vhdl|f)$/i",
+          "group": "navigation@50"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "najaSchematic.open",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(v|sv|vhd|vhdl|f)$/i",
+          "group": "navigation@50"
+        },
+        {
+          "command": "najaSchematic.reload",
+          "when": "activeWebviewPanelId == najaSchematic.view",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "najaSchematic.reload",
+          "when": "activeWebviewPanelId == najaSchematic.view"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Naja Schematic",
+      "properties": {
+        "najaSchematic.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Python interpreter with the `naja-schematic` package installed. Empty: the interpreter selected in the Python extension, else `python3`, else the extension's own environment."
+        },
+        "najaSchematic.files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "The design **Naja: Open Configured Design** loads: source files, or one `.f` file list. Paths here and in the other settings are relative to the workspace folder."
+        },
+        "najaSchematic.top": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Top module or entity (SystemVerilog and VHDL). Empty: inferred."
+        },
+        "najaSchematic.liberty": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Liberty files defining the cells the design uses."
+        },
+        "najaSchematic.defines": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Preprocessor defines, `NAME` or `NAME=VALUE` (SystemVerilog)."
+        },
+        "najaSchematic.verilog": {
+          "type": "string",
+          "enum": ["auto", "netlist", "rtl"],
+          "enumDescriptions": [
+            "One .v file is a gate-level netlist; several, or .v with .sv, are RTL",
+            "Always a gate-level netlist",
+            "Always RTL, elaborated as SystemVerilog"
+          ],
+          "default": "auto",
+          "scope": "resource",
+          "markdownDescription": "How `.v` files are read."
+        },
+        "najaSchematic.allowUnknownDesigns": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "markdownDescription": "Load an instance of a module nothing defines as an unknown cell instead of failing (Verilog and SystemVerilog)."
+        },
+        "najaSchematic.yosysSrc": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "markdownDescription": "Read `(* src *)` attributes of a gate-level netlist as references to its RTL."
+        },
+        "najaSchematic.sourceRoots": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Directories to look up relative source file references in."
+        },
+        "najaSchematic.workingDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Directory the design is loaded from, which relative paths inside a `.f` file start at. Empty: the workspace folder."
+        },
+        "najaSchematic.extraArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Further `naja-schematic` command-line arguments, e.g. `--group-by`, `hierarchy`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:integration": "node test/integration/run.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "playwright-core": "^1.66.1"
+  }
+}

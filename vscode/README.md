@@ -1,0 +1,73 @@
+# Naja Schematic for VSCode
+
+Browse Verilog, SystemVerilog and VHDL designs as interactive schematics, in
+an editor tab. This is a preview.
+
+- **Open Schematic**: right-click a `.v`, `.sv`, `.vhd`, `.vhdl` or `.f` (file
+  list) in the Explorer, or use the button in its editor's title. Several
+  selected files are loaded as one design.
+- **Naja: Open Configured Design**: loads the files named in the
+  `najaSchematic.files` setting.
+- **Reload** (the schematic tab's title): loads the design again from the saved
+  files and the current settings.
+- **Naja: Show Log**: what naja said while loading.
+
+The viewer's own controls are listed in its Help > Keyboard Shortcuts. They use
+Ctrl on macOS too; Cmd shortcuts are VSCode's.
+
+## Requirements
+
+The design is loaded by the
+[`naja-schematic`](https://pypi.org/project/naja-schematic/) Python package
+(Python 3.10 or later), looked for in:
+
+1. `najaSchematic.pythonPath`, and only there if it's set;
+2. the interpreter selected in the Python extension;
+3. `python3`, then `python`;
+4. this extension's own environment, which it offers to create.
+
+With a remote (SSH, containers, WSL), all of this happens on the remote machine.
+
+## Settings
+
+Paths are relative to the workspace folder. For a gate-level netlist:
+
+```json
+{
+  "najaSchematic.files": ["build/netlist.v"],
+  "najaSchematic.liberty": ["lib/cells.lib"]
+}
+```
+
+For RTL:
+
+```json
+{
+  "najaSchematic.files": ["rtl/design.f"],
+  "najaSchematic.top": "my_top",
+  "najaSchematic.defines": ["SYNTHESIS"]
+}
+```
+
+One `.v` file alone is read as a gate-level netlist; set
+`"najaSchematic.verilog": "rtl"` if yours is RTL. Relative paths in a `.f` file
+start at the workspace folder (`najaSchematic.workingDirectory`).
+
+## Development
+
+There is nothing to build: plain JavaScript, with npm packages only for tests
+and packaging. The viewer bundle comes from the Python package, so the two always
+match. To run a checkout's own Python side and viewer, set
+`PYTHONPATH=<repo>/python` and `NAJA_SCHEMATIC_BUNDLE=<bundle>` (built with
+`-DNAJA_SCHEMATIC_WASM_MODULE=ON`) in the environment VSCode is started from.
+
+```bash
+npm ci
+export NAJA_SCHEMATIC_TEST_PYTHON=/path/to/venv/bin/python   # with the package installed
+npm test                             # arguments, process handling, each kind of design
+npm run test:integration             # in real VSCode windows
+npm run test:integration -- controls # one suite of test/integration/suites
+npm run package                      # the .vsix
+```
+
+`test/integration/run.js` says what else it reads from the environment.
