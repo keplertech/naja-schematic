@@ -110,6 +110,8 @@ async function run(name, vscode) {
         `--extensionDevelopmentPath=${path.join(root, "e")}`,
         `--extensionTestsPath=${path.join(root, "e/test/integration/main.js")}`,
         `--remote-debugging-port=${port}`,
+        // A covered window would stop drawing, and the viewer answering.
+        "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
         "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates",
         // For machines with no GPU, or no sandbox: CI's.
         ...(process.env.CI ? ["--no-sandbox", "--enable-unsafe-swiftshader"] : []),

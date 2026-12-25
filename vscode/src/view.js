@@ -10,6 +10,7 @@ const { goToSource } = require("./editor");
 const { SourceRequests } = require("./sources");
 
 const VIEW_TYPE = "najaSchematic.view";
+const FOUND = /"response"\s*:\s*"find_source_response"/;
 const LOG_TAIL = 12;  // log lines shown in the panel when loading fails
 
 class SchematicView {
@@ -24,6 +25,7 @@ class SchematicView {
     this.backend = null;
     this.run = 0;  // which page and process a message belongs to
     this.answered = false;
+    this.finds = [];  // the find() calls waiting, in order
     this.disposed = false;
     this.media = vscode.Uri.joinPath(context.extensionUri, "media");
     this.panel = vscode.window.createWebviewPanel(
@@ -38,6 +40,7 @@ class SchematicView {
     this.panel.onDidDispose(() => {
       this.disposed = true;
       this.backend?.stop();
+      this.dropFinds();
     });
     this.load();
   }
@@ -45,8 +48,10 @@ class SchematicView {
   /** Loads the design from its files, in a new process and a new page. */
   load() {
     this.backend?.stop();
+    this.dropFinds();
     const run = ++this.run;
     this.answered = false;
+    this.ended = false;
     this.tail = [];
     this.status = { text: "Loading design..." };
     let args, cwd;
@@ -67,6 +72,12 @@ class SchematicView {
           this.answered = true;
           this.setStatus(null);
         }
+        if (this.finds.length && FOUND.test(json)) {
+          const reply = JSON.parse(json);
+          this.finds.shift()(reply);
+          // The viewer draws it; that there's nothing is said by VSCode.
+          if (!reply.instances.length && !reply.nets.length) return;
+        }
         // Sources open in VSCode's editor: the viewer has no Source tab here.
         if (!sources.take(json)) this.panel.webview.postMessage({ type: "reply", run, json });
       },
@@ -77,6 +88,8 @@ class SchematicView {
       },
       exit: (how) => {
         this.log.error(`naja-schematic ended: ${how}`);
+        this.ended = true;
+        this.dropFinds();
         this.setStatus({
           text: this.answered ? `The netlist server ended (${how}).`
                               : `The design couldn't be loaded (${how}).`,
@@ -86,6 +99,23 @@ class SchematicView {
       },
     });
     this.panel.webview.html = this.html(run);
+  }
+
+  get loaded() { return this.answered && !this.ended && !this.disposed; }
+
+  /**
+   * Asks what lines of a source file became (find_source) and has the viewer
+   * draw it; resolves to the reply, null if there won't be one.
+   */
+  find(request) {
+    return new Promise((resolve) => {
+      this.finds.push(resolve);
+      this.backend.send(JSON.stringify({ request: "find_source", ...request }));
+    });
+  }
+
+  dropFinds() {
+    for (const resolve of this.finds.splice(0)) resolve(null);
   }
 
   /** Text over the viewer; null: none. Kept for a page that isn't up yet. */

@@ -95,8 +95,8 @@ def build_design(spec):
 
 
 def load_verilog_design(spec, root):
-    """Load the spec'd gate-level Verilog (`spec["verilog"]`, relative to
-    `root`, which is the current directory while loading so recorded paths
+    """Load the spec'd gate-level Verilog (`spec["verilog"]`; or RTL,
+    `spec["systemverilog"]`; relative to `root`, which is the current directory while loading so recorded paths
     stay relative) into a DB of its own, Yosys src decoding on, after the
     Liberty files in `spec["liberty"]` (relative to `root`) if any, unknown
     designs allowed when `spec["allow_unknown_designs"]`; returns {design
@@ -107,8 +107,12 @@ def load_verilog_design(spec, root):
     previous = os.getcwd()
     os.chdir(root)
     try:
-        db.loadGateLevelVerilog([spec["verilog"]], yosys_source_attributes=True,
-                                blackbox_unknown_modules=spec.get("allow_unknown_designs", False))
+        if "systemverilog" in spec:
+            db.loadSystemVerilog([spec["systemverilog"]], diagnostics_report_path=None)
+        else:
+            db.loadGateLevelVerilog(
+                [spec["verilog"]], yosys_source_attributes=True,
+                blackbox_unknown_modules=spec.get("allow_unknown_designs", False))
     finally:
         os.chdir(previous)
     top = next(d for lib in db.getLibraries() for d in lib.getSNLDesigns()

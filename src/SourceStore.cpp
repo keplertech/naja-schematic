@@ -46,6 +46,11 @@ bool SourceStore::hasReferences() { return g_hasReferences; }
 const std::string& SourceStore::subject() { return g_subject; }
 const std::vector<SourceRef>& SourceStore::references() { return g_references; }
 
+json SourceStore::findRequest(std::uint64_t line, std::uint64_t endLine, bool add) {
+  return {{"request", "find_source"}, {"file", hostPath().empty() ? file() : hostPath()},
+          {"line", line}, {"end_line", endLine}, {"add", add}};
+}
+
 json SourceStore::loadRequest(size_t i) {
   json req = g_address;
   req["request"] = "load_source";

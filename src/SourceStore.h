@@ -36,6 +36,9 @@ class SourceStore {
     static const std::vector<SourceRef>& references();
     // The load_source request reading references()[i]'s file.
     static json loadRequest(size_t i);
+    // The find_source request for lines of the shown file: what they became,
+    // drawn in place of the schematic or (`add`) in it.
+    static json findRequest(std::uint64_t line, std::uint64_t endLine, bool add);
     // The entry of references() whose file is shown, if any.
     static std::optional<size_t> shownReference();
 

@@ -422,6 +422,11 @@ matches the list is cut, and the count still says how many there are.
 | Ctrl `C` | Copy the selected text |
 | Ctrl `A` | Select the whole file |
 
+Right-click a line, or a selection, in the Source tab: **Show in Schematic**
+draws what it became -- its operators, registers or instances with the wires
+between them, or the nets it declares -- in place of what's shown, and **Add to
+Schematic** keeps what's shown and highlights them in it.
+
 In a notebook or a VSCode webview, the viewer takes keys only while its
 canvas has focus (click it first), and the host may keep some Ctrl chords
 for itself.

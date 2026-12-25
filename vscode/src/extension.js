@@ -6,14 +6,14 @@ const { promisify } = require("util");
 const vscode = require("vscode");
 const { findBackend } = require("./backend");
 const { designArguments, resolvePath } = require("./design");
-const { registerSourceDocuments } = require("./editor");
+const { registerSourceDocuments, showInSchematic } = require("./editor");
 const { SchematicView } = require("./view");
 
 const SETTINGS = ["files", "top", "liberty", "defines", "verilog", "allowUnknownDesigns",
                   "yosysSrc", "sourceRoots", "workingDirectory", "extraArgs", "pythonPath"];
 
 let context, log;
-const views = new Set();
+const views = new Set();  // the one last used at the end
 
 function settingsFor(uri) {
   const configuration = vscode.workspace.getConfiguration("najaSchematic", uri);
@@ -134,7 +134,19 @@ async function openFiles(uris) {
     load,
   }, backend);
   views.add(view);
-  view.panel.onDidDispose(() => views.delete(view));
+  // For the editor's entries, only shown when there's a schematic.
+  const update = () =>
+    vscode.commands.executeCommand("setContext", "najaSchematic.opened", views.size > 0);
+  update();
+  view.panel.onDidDispose(() => {
+    views.delete(view);
+    update();
+  });
+  view.panel.onDidChangeViewState(() => {
+    if (!view.panel.active) return;
+    views.delete(view);
+    views.add(view);
+  });
 }
 
 /** From the Explorer (the clicked file, then the selection), an editor's title or the palette. */
@@ -184,6 +196,10 @@ function activate(extensionContext) {
     vscode.commands.registerCommand("najaSchematic.reload", () => {
       for (const view of views) if (view.panel.active) view.load();
     }),
+    vscode.commands.registerCommand("najaSchematic.show", () =>
+      showInSchematic([...views].reverse(), false)),
+    vscode.commands.registerCommand("najaSchematic.add", () =>
+      showInSchematic([...views].reverse(), true)),
     vscode.commands.registerCommand("najaSchematic.showLog", () => log.show()),
   );
   return { views };  // for test/integration

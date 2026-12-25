@@ -1580,6 +1580,37 @@ shows a warning. naja keeps no file hashes, so modification time is the
 check. A found `source_response` also carries `path`, the absolute
 path the host read, used by the native "Open in Editor".
 
+`find_source` is the reverse, from lines of a file to the design:
+```json
+{ "request": "find_source", "file": "/d/rtl/alu.sv", "line": 8, "end_line": 8,
+  "add": false }              // echoed: add to the view rather than replace it
+{ "response": "find_source_response", "file": ..., "line": ..., "end_line": ..., "add": ...,
+  "kind": "instance",         // or "net"; absent when nothing was found
+  "total": 240,               // matches over the whole hierarchy, exact
+  "instances": [...],         // the first 100, as instance_resolved's "instance"
+  "nets": [...],              // equipotential bodies (at most 500)
+  "referenced": true,         // the design has something from this file
+  "stale": false }            // the file changed after the design was loaded
+```
+Found, the first of these there is: the instances with a range (declaration,
+origin, else legacy) on the lines, those that fit them the most closely --
+within them, else the fewest lines around them, so the operators of a line
+and not the always block's flops, but the flops on a line with nothing
+narrower; else the instances of a module whose definition starts there; else
+the named nets declared there, whole. `nets` for instances are the wires
+between them, partial as a trace's (receivers among them only). `file` is a
+path on the host, or as recorded: each recorded file is resolved once and
+compared as a file, and is never read. `buildFindSourceResponse()`,
+`_handle_find_source()`; shared cases in `find_source_protocol_cases.json`
+(RTL) and `source_protocol_cases.json` (a netlist and its RTL). The viewer
+draws the reply (`showFoundSource()` in `AppMessages.cpp`): one instance is
+selected; added ones are highlighted until the selection changes, their
+enclosing closed boxes opened (`EquipotentialView::showFound()`); declared
+nets are a colored trace. Sent by the Source tab's context menu
+(`SourceStore::findRequest()`) and by the VSCode extension. Known gaps: a line
+that is only `assign a = b`, or drives nothing kept, finds nothing; a pin wired
+by a partial net isn't open, as in a trace.
+
 `get_source_ranges` (`{"instances": [id_path, ...]}`) answers
 `source_ranges_response` with each instance's origins as ranges
 (`{"id_path", "found", "origins": [{"file", "line", "column", "end_line",
@@ -2073,7 +2104,10 @@ editor: the page sets `Module.najaHostEditor`, so the viewer has no Source tab
 and its entry reads "Go to Source" (`SourceStore::hostEditor()`,
 `menuLabel()`: use it for any such entry); `src/sources.js` takes the
 `sources_response` it relays, asks for each file (`load_source`) and
-`src/editor.js` opens them. With `--stdio`,
+`src/editor.js` opens them, and back: Show in / Add to Schematic on an editor's
+lines (`showInSchematic()`) asks each open view, the last used first
+(`SchematicView.find()`: a `find_source` of the extension's own, whose reply
+goes on to the viewer, which draws it, unless it's empty: VSCode says so). With `--stdio`,
 `load_design()` writes no diagnostics files (it runs in the user's workspace).
 Tests (`vscode/README.md`, "Development"): `node --test` units, and suites in
 real VSCode windows on the files the `.vsix` holds (`test/integration/`:

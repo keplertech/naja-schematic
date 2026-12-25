@@ -161,6 +161,29 @@
     {"name": "load_source never reads a path the viewer names",
      "request": {"request": "load_source", "file": "rtl/alu.v", "line": 1},
      "expect": [{"response": "source_response", "found": false, "text": ""}],
-     "absent": ["file"]}
+     "absent": ["file"]},
+
+    {"name": "find_source finds the gates made from an RTL line, whatever path names the file",
+     "request": {"request": "find_source", "file": "rtl/alu.v", "line": 2},
+     "expect": [{"response": "find_source_response", "kind": "instance", "total": 3,
+                 "referenced": true, "stale": false, "nets": [], "instances": [
+       {"path": [["u_alu", 0, "alu"], ["g0", 0, "and_2"]], "primitive_type": "and", "has_sources": true},
+       {"path": [["u_alu", 0, "alu"], ["", 1, "and_2"]]},
+       {"path": [["u_alu", 0, "alu"], ["g2", 2, "and_2"]]}]}]},
+
+    {"name": "find_source finds a gate by its line in the netlist",
+     "request": {"request": "find_source", "file": "gate/alu_syn.v", "line": 10},
+     "expect": [{"response": "find_source_response", "kind": "instance", "total": 1,
+                 "instances": [{"path": [["u_alu", 0, "alu"], ["g0", 0, "and_2"]]}]}]},
+
+    {"name": "find_source finds a declared net",
+     "request": {"request": "find_source", "file": "gate/alu_syn.v", "line": 7},
+     "expect": [{"response": "find_source_response", "kind": "net", "total": 1, "instances": [],
+                 "nets": [{"terms": [], "occurrences": [{"path": [["u_alu", 0, "alu"], ["", 1, "and_2"]]}]}]}]},
+
+    {"name": "find_source finds a file that isn't there by its recorded name",
+     "request": {"request": "find_source", "file": "rtl/top.v", "line": 2},
+     "expect": [{"response": "find_source_response", "kind": "instance", "total": 1,
+                 "instances": [{"path": [["u_alu", 0, "alu"]]}]}]}
   ]
 }

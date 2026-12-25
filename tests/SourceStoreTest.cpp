@@ -100,6 +100,15 @@ TEST_F(SourceStoreTest, LoadRequestNamesTheObjectAndTheReference) {
   EXPECT_EQ(origin["id_path"], json::array({0}));
 }
 
+TEST_F(SourceStoreTest, FindRequestNamesTheFileWhereTheHostReadIt) {
+  SourceStore::setSource(ref(4, 3, 4, 39), "a\n", 1);
+  EXPECT_EQ(SourceStore::findRequest(3, 5, true),
+            (json{{"request", "find_source"}, {"file", SourceStore::file()},
+                  {"line", 3}, {"end_line", 5}, {"add", true}}));
+  SourceStore::setSource(ref(4, 3, 4, 39), "a\n", 1, false, "/d/a.v");
+  EXPECT_EQ(SourceStore::findRequest(3, 3, false)["file"], "/d/a.v");
+}
+
 TEST_F(SourceStoreTest, ShownReferenceFollowsTheLoadedFile) {
   SourceStore::setReferences("g0", json::object(),
                              {ref(4, 3, 4, 39), ref(2, 14, 2, 24, "origin", 0),

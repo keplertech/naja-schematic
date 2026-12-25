@@ -31,6 +31,7 @@
 namespace {
 
 ImFont* g_font = nullptr;
+INetlistProvider* g_provider = nullptr;  // of the frame being drawn
 
 // Squiggle category of the shown reference's range (see TextEditor::AddSquiggle).
 constexpr size_t kReferenceSquiggle = 1;
@@ -54,6 +55,27 @@ const char* orDash(const std::string& s) { return s.empty() ? "-" : s.c_str(); }
 struct LineMark { ImU32 color; std::string tooltip; };
 std::unordered_map<size_t, LineMark> g_lineMarks;
 
+TextEditor& editor();
+
+// The text's context menu: what the selected lines, else the one clicked,
+// became. A selection ending at a line's start doesn't take that line.
+void renderTextMenu(size_t clicked) {
+  size_t first = clicked, last = clicked;
+  if (editor().MainCursorHasSelection()) {
+    const auto selection = editor().GetMainCursorSelection();
+    const size_t end = selection.end.line > selection.start.line && selection.end.index == 0
+      ? selection.end.line - 1 : selection.end.line;
+    if (clicked >= selection.start.line && clicked <= end) {
+      first = selection.start.line;
+      last  = end;
+    }
+  }
+  for (const bool add : {false, true})
+    if (ImGui::MenuItem(add ? "Add to Schematic" : "Show in Schematic") && g_provider)
+      g_provider->send(SourceStore::findRequest(SourceStore::firstLine() + first,
+                                                SourceStore::firstLine() + last, add).dump());
+}
+
 TextEditor& editor() {
   static TextEditor e = [] {
     TextEditor t;
@@ -62,6 +84,12 @@ TextEditor& editor() {
     t.SetShowCurrentLineHighlightEnabled(false);
     t.SetShowWhitespacesEnabled(false);
     t.SetShowMatchingBrackets(true);
+    t.SetTextContextMenuCallback([](TextEditor::PopupData& data) {
+      // The menu is the app's, not text: its font.
+      if (g_font) ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0], 0.0f);
+      renderTextMenu(data.pos.line);
+      if (g_font) ImGui::PopFont();
+    });
     // A big file comes as a window of its lines: number them as in the file.
     // Marked lines are highlighted here too, behind their number: the
     // editor's own line-number markers are offset from these numbers by the
@@ -315,6 +343,7 @@ void renderFile() {
 void SourceView::setFont(ImFont* font) { g_font = font; }
 
 void SourceView::render(INetlistProvider* provider) {
+  g_provider = provider;
   if (!SourceStore::hasReferences() && !SourceStore::hasSource() && !SourceStore::missing()) {
     ImGui::TextDisabled("No source shown.");
     ImGui::TextWrapped(

@@ -1,4 +1,4 @@
-// Go to Source: from the viewer to VSCode's own editor.
+// Go to Source, from the viewer to VSCode's own editor, and Show in Schematic back.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -59,6 +59,24 @@ module.exports = async () => {
   assert.equal(selected(await editor("rtl/alu.v")), "a[0] & a[1]");
   assert.equal(vscode.window.tabGroups.all.length, groups, "the same group is used again");
 
+  // Back from the RTL: the gates made from that line, in place of the top.
+  const { document } = vscode.window.activeTextEditor;
+  const shows = async (command, line, names) => {
+    vscode.window.activeTextEditor.selection = new vscode.Selection(line - 1, 0, line - 1, 0);
+    await vscode.commands.executeCommand(command);
+    await until(`${names} drawn`, async () => {
+      const svg = await drawing(view, record(view));
+      return names.every((name) => svg.includes(`data-id-path="${name}"`)) && svg;
+    });
+  };
+  await shows("najaSchematic.show", 2, ["0,0", "0,1"]);
+  assert.equal(vscode.window.activeTextEditor.document, document, "the editor keeps the focus");
+  let told = answerNext("showInformationMessage", () => undefined);
+  vscode.window.activeTextEditor.selection = new vscode.Selection(2, 0, 2, 0);
+  await vscode.commands.executeCommand("najaSchematic.show");
+  assert.match((await told)[0], /Nothing in the design comes from line 3/);
+  await shows("najaSchematic.add", 2, ["0,0", "0,1"]);
+
   // A file that isn't there says where it was looked for.
   asked = answerNext("showErrorMessage", () => undefined);
   const picked = answerNext("showQuickPick", (all) => all.find((i) => /top\.v/.test(i.description)));
@@ -78,7 +96,13 @@ module.exports = async () => {
   // A compressed netlist's text, in an editor of its own.
   const compressed = await opened("najaSchematic.open",
     vscode.Uri.file(path.join(root(), "gate/alu_syn.v.gz")));
-  await drawing(compressed, record(compressed));
+  const compressedPage = record(compressed);
+  await drawing(compressed, compressedPage);
   ask(compressed, { kind: "instance", id_path: [] });
   assert.match(selected(await editor("gate/alu_syn.v", "naja-schematic-source")), /^module top\b/);
+  // Its lines are the compressed file's.
+  const g0 = vscode.window.activeTextEditor;
+  g0.selection = new vscode.Selection(9, 0, 10, 0);
+  await vscode.commands.executeCommand("najaSchematic.show");
+  await until("g0 selected", () => compressedPage.request("instance_selected")?.path.join() === "u_alu,g0");
 };

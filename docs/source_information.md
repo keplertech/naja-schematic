@@ -176,6 +176,36 @@ from a banner, file name or attribute name:
 - notebooks: load with `VerilogConfig(yosys_source_attributes=True)`
   (`config.yosys_source_attributes = True`) before `show()`.
 
+### `find_source` → `find_source_response`
+
+The way back: what lines of a source file became, ready to draw.
+
+```json
+{ "request": "find_source", "file": "/d/rtl/alu.sv", "line": 8, "end_line": 8, "add": false }
+{ "response": "find_source_response", "file": "/d/rtl/alu.sv", "line": 8, "end_line": 8,
+  "add": false, "kind": "instance", "total": 4,
+  "instances": [ ... ], "nets": [ ... ], "referenced": true, "stale": false }
+```
+
+- `file` is a path on the netlist host, or as the design records it. It's
+  compared with the files the design references, found as `load_source` finds
+  them (source maps, source roots), and never read.
+- The first of these there is (`kind`):
+  1. `"instance"`: the instances with a declaration or origin on the lines,
+     keeping those that fit them the most closely. Ranges within the lines
+     come first; else the narrowest ones around them. So a line of an
+     `always` block gives its operators, and the block's flops only where
+     there's nothing narrower.
+  2. `"instance"`: the instances of a module whose definition starts there.
+  3. `"net"`: the named nets declared there, whole.
+- `total` counts them over the whole hierarchy; the first 100 are sent.
+  `nets` holds the wires between the instances sent.
+- `referenced` is false when nothing in the design comes from that file.
+- `add` is only echoed, for the viewer: add to the view, or replace it.
+
+A line that is only a connection (`assign a = b`) made no object and finds
+nothing.
+
 ## User interface
 
 - **Show Sources** is a context-menu entry on flagged rows of the tree
@@ -201,6 +231,9 @@ from a banner, file name or attribute name:
   doesn't put on PATH by default), else `open`/`xdg-open`. The result or
   error shows next to the button. It is navigation: edits made there reach
   the viewer only once the design is loaded again.
+- **Show in Schematic** and **Add to Schematic** are in the context menu of
+  the Source tab's text, and of VSCode's editors with the extension
+  (`find_source` on the selected lines).
 - **In the VSCode extension** there is no Source tab
   (`Module.najaHostEditor`, `SourceStore::hostEditor()`) and the entry reads
   **Go to Source**. The viewer sends `get_sources` as ever; the extension takes
@@ -247,10 +280,7 @@ from a banner, file name or attribute name:
    anything. This needs a compact origin summary inline, or a cached
    `get_sources` per hovered box.
 2. **Source history**: several files open, with back/forward.
-3. **Source → netlist**: click a source line and highlight the objects
-   whose declaration or origins cover it. The host needs a file/line →
-   objects index, built once per design generation.
-4. **Diagnosis items with source references**: once kepler-formal reports
+3. **Diagnosis items with source references**: once kepler-formal reports
    point at RTL, a `diagnosis_response` item could carry a source reference
    that opens directly.
 
