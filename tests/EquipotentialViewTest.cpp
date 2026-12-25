@@ -2405,6 +2405,96 @@ ImVec2 screenToWorld(const SchematicView& sv, ImVec2 p) {
 }
 } // namespace
 
+namespace {
+bool drawingInCanvas(const SchematicView& sv) {
+  ImVec2 lo, hi;
+  if (!sv.computeWorldBounds(lo, hi)) return false;
+  const ImVec2 o = EquipotentialView::canvasOriginForTesting(), sz = EquipotentialView::canvasSizeForTesting();
+  const ImVec2 a = sv.worldToScreen(lo, o, sz), b = sv.worldToScreen(hi, o, sz);
+  return a.x >= o.x && a.y >= o.y && b.x <= o.x + sz.x && b.y <= o.y + sz.y;
+}
+} // namespace
+
+TEST_F(SchematicClicks, ResizingTheCanvasFitsTheDrawingAgain) {
+  showFirstNet();
+  const float wide = sv().transform.scale;
+  ImGui::GetIO().DisplaySize = ImVec2(400.f, 800.f);
+  frame(3);
+  EXPECT_LT(sv().transform.scale, wide);
+  EXPECT_TRUE(drawingInCanvas(sv()));
+  ImGui::GetIO().DisplaySize = ImVec2(1200.f, 800.f);
+  frame(3);
+  EXPECT_FLOAT_EQ(sv().transform.scale, wide);
+}
+
+TEST_F(SchematicClicks, AFitFillsMostOfANarrowCanvas) {
+  ImGui::GetIO().DisplaySize = ImVec2(220.f, 800.f);
+  showFirstNet();
+  EXPECT_TRUE(drawingInCanvas(sv()));
+  ImVec2 lo, hi;
+  ASSERT_TRUE(sv().computeWorldBounds(lo, hi));
+  EXPECT_GE((hi.x - lo.x) * sv().transform.scale, 0.75f * EquipotentialView::canvasSizeForTesting().x);
+}
+
+TEST_F(SchematicClicks, ResizingTheCanvasKeepsAViewTheUserMoved) {
+  showFirstNet();
+  EquipotentialView::zoomIn();
+  frame(2);
+  const Transform moved = sv().transform;
+  ImGui::GetIO().DisplaySize = ImVec2(400.f, 800.f);
+  frame(3);
+  EXPECT_EQ(sv().transform.scale, moved.scale);
+  EXPECT_EQ(sv().transform.offset.x, moved.offset.x);
+  EXPECT_EQ(sv().transform.offset.y, moved.offset.y);
+  // Fit makes it follow the canvas again.
+  EquipotentialView::fitView();
+  frame(2);
+  const float narrow = sv().transform.scale;
+  ImGui::GetIO().DisplaySize = ImVec2(1200.f, 800.f);
+  frame(3);
+  EXPECT_GT(sv().transform.scale, narrow);
+}
+
+TEST_F(SchematicClicks, ResizingTheCanvasKeepsAScrolledView) {
+  showFirstNet();
+  const float before = sv().transform.offset.x;
+  const ImVec2 o = EquipotentialView::canvasOriginForTesting(), sz = EquipotentialView::canvasSizeForTesting();
+  moveTo(ImVec2(o.x + sz.x * 0.8f, o.y + sz.y + ImGui::GetFrameHeight() * 0.5f));  // the bottom scrollbar
+  click();
+  const Transform moved = sv().transform;
+  ASSERT_NE(moved.offset.x, before);
+  ImGui::GetIO().DisplaySize = ImVec2(700.f, 800.f);
+  frame(3);
+  EXPECT_EQ(sv().transform.scale, moved.scale);
+  EXPECT_EQ(sv().transform.offset.x, moved.offset.x);
+}
+
+TEST_F(SchematicClicks, ResizingTheCanvasKeepsAnObjectGoneTo) {
+  showFirstNet();
+  EquipotentialView::focusObject({{{1, "u1"}}, std::nullopt, std::nullopt});
+  frame(2);
+  const Transform shown = sv().transform;
+  ImGui::GetIO().DisplaySize = ImVec2(400.f, 800.f);
+  frame(3);
+  EXPECT_EQ(sv().transform.scale, shown.scale);
+  EXPECT_EQ(sv().transform.offset.x, shown.offset.x);
+}
+
+// Zoom to Module fits a part of the drawing: the same part again.
+TEST(SchematicFit, ResizingFitsTheSameRectUnlessTheViewMoved) {
+  SchematicView view;
+  view.requestFitRect(ImVec2(100.f, 100.f), ImVec2(300.f, 200.f));
+  view.updateFitIfNeeded({}, ImVec2(1000.f, 1000.f), 0.f);
+  EXPECT_FLOAT_EQ(view.transform.scale, std::min(5.f, view.maxScale));
+  view.updateFitIfNeeded({}, ImVec2(400.f, 1000.f), 0.f);
+  EXPECT_FLOAT_EQ(view.transform.scale, 2.f);
+  EXPECT_FLOAT_EQ(view.transform.offset.x, 100.f);
+  view.transform.offset.x = 150.f;  // kept in place for a pin click
+  view.updateFitIfNeeded({}, ImVec2(200.f, 1000.f), 0.f);
+  EXPECT_FLOAT_EQ(view.transform.scale, 2.f);
+  EXPECT_FLOAT_EQ(view.transform.offset.x, 150.f);
+}
+
 TEST_F(SchematicClicks, KeyboardZoomKeepsTheCanvasCenterStill) {
   showFirstNet();
   moveTo(canvasCenter());

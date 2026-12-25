@@ -861,7 +861,10 @@ wire rather than moving them; only a pin click does this -- any other
 change (expanding a box, a tree action, a host push, a headless export)
 lays out fresh. The new layout is drawn at once, never animated: sliding
 boxes and fading wires in made every wire blink on each click, for little
-gain once the hints keep boxes in place. Pins are hit-tested nearest-first by
+gain once the hints keep boxes in place. Resizing the canvas fits the
+drawing again unless the user moved the view since the last fit
+(`SchematicView::updateFitIfNeeded()`; code that moves the view on the
+user's behalf calls `holdView()`). Pins are hit-tested nearest-first by
 `SchematicInteraction::pickPin`. `GUIData::addEquipotential()` rejects a net
 whose endpoints are all already shown (`equipotentialCovers()`), so neither a
 re-click nor a trace re-listing a shown net draws its wires twice.

@@ -2014,9 +2014,22 @@ void SchematicView::requestFitRect(const ImVec2& worldMin, const ImVec2& worldMa
 }
 
 void SchematicView::updateFitIfNeeded(const ImVec2& canvasPos, const ImVec2& canvasSize, float padding) {
-    if (!needsFit_ || hasUserInteraction_) return;
-    if (hasFitRect_) fitToRect(fitRectMin_, fitRectMax_, canvasSize, padding);
-    else             fitToContents(canvasPos, canvasSize, padding);
+    const bool resized = canvasSize.x != fittedCanvas_.x || canvasSize.y != fittedCanvas_.y;
+    fittedCanvas_ = canvasSize;
+    if (hasUserInteraction_) return;
+    if (needsFit_) {
+        fittedToRect_ = hasFitRect_;
+    } else {
+        if (!resized) return;
+        // A rect (a module zoomed to) is only still what's shown if nothing
+        // moved the view since, as a pin click's new net does.
+        if (fittedToRect_ && (transform.scale != fitted_.scale || transform.offset.x != fitted_.offset.x ||
+                              transform.offset.y != fitted_.offset.y))
+            return;
+    }
+    if (fittedToRect_) fitToRect(fitRectMin_, fitRectMax_, canvasSize, padding);
+    else               fitToContents(canvasPos, canvasSize, padding);
+    fitted_ = transform;
     hasFitRect_ = false;
     needsFit_ = false;
 }

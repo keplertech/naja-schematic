@@ -390,6 +390,9 @@ in the Review tab when clicked.
 | `=` / `-` (hold) | Zoom in / out about the canvas center |
 | `0` or Home | Fit the schematic to the canvas |
 
+The drawing is fitted again when the canvas is resized, unless you've
+panned, zoomed or scrolled since the last fit.
+
 | Keys (anywhere) | Action |
 |---|---|
 | Ctrl `F` | Find an instance in the whole hierarchy (see below) |
