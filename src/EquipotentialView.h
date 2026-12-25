@@ -96,6 +96,15 @@ class EquipotentialView {
     // pins: bus bits expanded, labels displayable.
     static std::vector<ExpandedPort> portsFromJson(const json& terms);
 
+    // What a line of source became (a find_source_response): the instances
+    // just added to the view (showInstance()) and brought into sight,
+    // highlighted until something is selected or the view is cleared. Those
+    // inside an instance drawn as a box open it (as its "+" does), or they'd
+    // be drawn beside the box they are in.
+    static void showFound(const std::vector<InstancePath>& paths);
+    // Text over the canvas's bottom edge for a few seconds.
+    static void showNotice(const std::string& text);
+
     // An object to bring into view (a review thread's): an instance, or one
     // of its pins (a term, and a bus bit if `bit` is set; `path` {} = a
     // top-level port).

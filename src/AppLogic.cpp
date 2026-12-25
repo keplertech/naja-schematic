@@ -137,6 +137,7 @@ static void renderShortcutsWindow(bool& open) {
     {NAJA_SHORTCUT("G"),           "Find the next match"},
     {NAJA_SHORTCUT("C"),           "Copy the selected text"},
     {NAJA_SHORTCUT("A"),           "Select the whole file"},
+    {"Right-click a line or selection", "Show in / Add to Schematic: draw what it became"},
   };
   static const Row kSearch[] = {
     {"Up  /  Down",                "Select the previous / next match (the tree opens down to it)"},

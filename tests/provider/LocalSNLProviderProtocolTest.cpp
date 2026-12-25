@@ -33,6 +33,7 @@
 #include "SNLScalarNet.h"
 #include "SNLScalarTerm.h"
 #include "SNLLibertyConstructor.h"
+#include "SNLSVConstructor.h"
 #include "SNLVRLConstructor.h"
 #include "NajaVersion.h"
 
@@ -84,7 +85,8 @@ SNLBitTerm* scalarTerm(const SNLDesign* d, const json& term) {
   return d->getScalarTerm(NLName(term.get<std::string>()));
 }
 
-// Loads the spec'd gate-level Verilog (same as load_verilog_design() on the
+// Loads the spec'd gate-level Verilog, or RTL with "systemverilog" (same as
+// load_verilog_design() on the
 // Python side): from `root` as the current directory, so recorded paths
 // stay relative, Yosys src decoding on, unknown designs allowed when the
 // spec says "allow_unknown_designs", into a DB of its own. Returns the top
@@ -99,12 +101,19 @@ std::map<std::string, SNLDesign*> loadVerilogDesign(NLDB* db, const json& spec,
     SNLLibertyConstructor(prims).construct(paths);
   }
   auto* lib = NLLibrary::create(db, NLName("case_work"));
-  SNLVRLConstructor ctor(lib);
-  ctor.config_.yosysSourceAttributes_ = true;
-  ctor.config_.blackboxUnknownModules_ = spec.value("allow_unknown_designs", false);
   auto previous = std::filesystem::current_path();
   std::filesystem::current_path(root);
-  ctor.construct(std::vector<std::filesystem::path>{spec["verilog"].get<std::string>()});
+  if (spec.contains("systemverilog")) {
+    SNLSVConstructor::ConstructOptions options;
+    options.diagnosticsReportPath.reset();
+    SNLSVConstructor(lib).construct(
+      std::vector<std::filesystem::path>{spec["systemverilog"].get<std::string>()}, options);
+  } else {
+    SNLVRLConstructor ctor(lib);
+    ctor.config_.yosysSourceAttributes_ = true;
+    ctor.config_.blackboxUnknownModules_ = spec.value("allow_unknown_designs", false);
+    ctor.construct(std::vector<std::filesystem::path>{spec["verilog"].get<std::string>()});
+  }
   std::filesystem::current_path(previous);
   std::map<std::string, SNLDesign*> designs;
   std::vector<SNLDesign*> pending{lib->getSNLDesign(NLName(spec["top"].get<std::string>()))};
@@ -256,7 +265,7 @@ struct CaseSuite {
     if (!NLUniverse::get()) NLUniverse::create();
     auto* db = NLDB::create(NLUniverse::get());
     const std::string data = NAJA_SCHEMATIC_TEST_DATA;
-    designs = spec["design"].contains("verilog")
+    designs = spec["design"].contains("verilog") || spec["design"].contains("systemverilog")
       ? loadVerilogDesign(db, spec["design"], data + "/" + spec["source_root"].get<std::string>())
       : buildDesign(db, spec["design"]);
     auto* top = designs.at(spec["design"]["top"]);
@@ -323,6 +332,18 @@ class GzipSourceProtocol : public ::testing::Test {
 };
 
 CaseSuite* GzipSourceProtocol::suite_ = nullptr;
+
+class FindSourceProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("find_source_protocol_cases.json"); }
+  static CaseSuite* suite_;
+
+  json find(unsigned line) {
+    return suite_->ask({{"request", "find_source"}, {"file", "design.sv"}, {"line", line}}).at(0);
+  }
+};
+
+CaseSuite* FindSourceProtocol::suite_ = nullptr;
 
 class RoleProtocol : public ::testing::Test {
  protected:
@@ -412,6 +433,32 @@ TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 
 TEST_F(SourceProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
+}
+
+// What lines of a source file became (find_source):
+// find_source_protocol_cases.json.
+TEST_F(FindSourceProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// As test_the_wires_between_what_was_found in test_find_source.py.
+TEST_F(FindSourceProtocol, SendsTheWiresBetweenWhatWasFound) {
+  const json nets = find(8)["nets"];
+  EXPECT_EQ(nets.size(), 16u);  // ~b to the and: 8 bits, in both instances
+  for (const auto& net : nets) {
+    EXPECT_EQ(net["occurrences"].size(), 2u);
+    EXPECT_TRUE(net["terms"].empty());
+  }
+}
+
+// As test_a_declared_net_comes_whole.
+TEST_F(FindSourceProtocol, SendsADeclaredNetWhole) {
+  const json reply = find(3);  // sum
+  EXPECT_EQ(reply["kind"], "net");
+  EXPECT_EQ(reply["total"], 2);
+  EXPECT_EQ(reply["nets"].size(), 16u);
+  for (const auto& net : reply["nets"]) EXPECT_EQ(net["occurrences"].size(), 2u);  // add, mux
+  EXPECT_EQ(find(11)["nets"].size(), 27u);  // the top's ports: 1 + 1 + 8 + 8 + 8 + 1
 }
 
 // The top design as a sheet (load_top_view): top_view_protocol_cases.json.

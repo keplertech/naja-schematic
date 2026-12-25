@@ -44,6 +44,16 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "najaSchematic.show",
+        "title": "Show in Schematic",
+        "category": "Naja"
+      },
+      {
+        "command": "najaSchematic.add",
+        "title": "Add to Schematic",
+        "category": "Naja"
+      },
+      {
         "command": "najaSchematic.showLog",
         "title": "Show Log",
         "category": "Naja"
@@ -69,7 +79,27 @@
           "group": "navigation"
         }
       ],
+      "editor/context": [
+        {
+          "command": "najaSchematic.show",
+          "when": "najaSchematic.opened && resourceFilename =~ /\\.(v|v\\.gz|vh|sv|svh|vhd|vhdl)$/i",
+          "group": "navigation@50"
+        },
+        {
+          "command": "najaSchematic.add",
+          "when": "najaSchematic.opened && resourceFilename =~ /\\.(v|v\\.gz|vh|sv|svh|vhd|vhdl)$/i",
+          "group": "navigation@51"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "najaSchematic.show",
+          "when": "najaSchematic.opened && resourceFilename =~ /\\.(v|v\\.gz|vh|sv|svh|vhd|vhdl)$/i"
+        },
+        {
+          "command": "najaSchematic.add",
+          "when": "najaSchematic.opened && resourceFilename =~ /\\.(v|v\\.gz|vh|sv|svh|vhd|vhdl)$/i"
+        },
         {
           "command": "najaSchematic.reload",
           "when": "activeWebviewPanelId == najaSchematic.view"

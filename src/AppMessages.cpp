@@ -65,6 +65,59 @@ void setupFonts() {
 
 // Wire the equipotential-reset callback onto whichever NetlistTree is current.
 // Called both at startup and after every design reload.
+// A find_source_response: what lines of a source file became, drawn in place
+// of the view, or added to it ("add").
+static void showFoundSource(AppState& state, const json& j) {
+  const std::string file = j.value("file", std::string());
+  const json line = j.value("line", json());
+  const std::string where = file.substr(file.find_last_of("/\\") + 1) + ":" +
+                            (line.is_number() ? line.dump() : "?");
+  const json instances = j.value("instances", json::array()), nets = j.value("nets", json::array());
+  if (instances.empty() && nets.empty()) {
+    const std::string notice = j.value("referenced", false)
+      ? "Nothing in the design comes from " + where + "."
+      : "Nothing in the design comes from " + file + ".";
+    EquipotentialView::showNotice(notice);
+    Console::Log(notice);
+    return;
+  }
+  const bool add = j.value("add", false);
+  if (!add) {
+    ShowNetStore::forget();
+    state.guiData->clearEquipotentials();
+    EquipotentialView::resetLayout();
+  }
+  std::vector<InstancePath> found;
+  for (const auto& instance : instances)
+    if (auto start = EquipotentialView::startInstanceFromResolved({{"found", true}, {"instance", instance}})) {
+      EquipotentialView::showInstance(*start);
+      found.push_back(start->path);
+    }
+  // Nets declared there are drawn as "Show Equipotential" draws one.
+  const bool declared = j.value("kind", std::string()) == "net";
+  const int traceId = declared ? TraceStore::begin(where + " (net)") : 0;
+  size_t added = 0;
+  for (const auto& net : nets)
+    if (state.guiData->addEquipotential(new Equipotential(net.get<Equipotential>()), traceId)) ++added;
+  state.tableEquipotentialCount = std::max<size_t>(added, 1);
+  // One instance is selected, so the tree opens down to it.
+  if (found.size() == 1) SelectionStore::select(found[0], SelectionStore::Origin::Host);
+  else                   SelectionStore::clear();
+  // All of a new view was found: only among other things does it stand out.
+  if (add) EquipotentialView::showFound(found);
+
+  const size_t total = j.value("total", size_t(0));
+  std::string notice;
+  if (!declared && total > found.size())
+    notice = "Showing the first " + std::to_string(found.size()) + " of " + std::to_string(total) +
+             " instances from " + where + ".";
+  if (j.value("stale", false))
+    notice += (notice.empty() ? "" : "\n") + file.substr(file.find_last_of("/\\") + 1) +
+              " changed after the design was loaded: the lines may be off.";
+  if (!notice.empty()) EquipotentialView::showNotice(notice);
+  Console::Log(where + " became " + std::to_string(total) + (declared ? " net(s)" : " instance(s)"));
+}
+
 static void attachTreeCallbacks(AppState& state) {
   state.guiData->netlist_->setOnEquipotentialRequest([&state]() {
     ShowNetStore::forget();
@@ -476,6 +529,8 @@ void setupProvider(AppState& state) {
         EquipotentialView::showInstance(*start);
       }
       if (!add) SelectionStore::select(*path, SelectionStore::Origin::Host);
+    } else if (resp == "find_source_response") {
+      showFoundSource(state, j);
     } else if (resp == "search_response") {
       SearchStore::setResponse(j);
     } else if (resp == "top_view_response") {

@@ -1235,6 +1235,26 @@ def _handle_expand_instance_terms(u, request):
     }]
 
 
+def instance_box_json(chain):
+    """An instance (the last of `chain`, the instances down to it) as the
+    viewer draws it alone: its path, its model's fields and every pin."""
+    design = chain[-1].getModel()
+    box = {
+        "path": [_path_entry(inst) for inst in chain],
+        "primitive_type": get_primitive_type(design),
+        "design_ref": {
+            "db_id": design.getDB().getID(),
+            "library_id": design.getLibrary().getID(),
+            "design_id": design.getID(),
+        },
+        "has_instances": (design.hasNonPrimitiveInstances() or
+                          has_visible_primitive_instances(design)),
+        "terms": bit_terms_json(design, True, chain[-1]),
+    }
+    with_sources(box, has_sources(chain[-1], design))
+    return with_blackbox(box, design)
+
+
 def _handle_resolve_instance(u, request):
     # Everything the viewer needs to show one instance, given only its path
     # -- "id_path" (preferred) or "path" (names), as get_properties and
@@ -1259,20 +1279,7 @@ def _handle_resolve_instance(u, request):
     reply["found"] = True
     if not chain:
         return [reply]  # the top design itself
-    reply["instance"] = {
-        "path": [[inst.getName(), inst.getID(), inst.getModel().getName()] for inst in chain],
-        "primitive_type": get_primitive_type(design),
-        "design_ref": {
-            "db_id": design.getDB().getID(),
-            "library_id": design.getLibrary().getID(),
-            "design_id": design.getID(),
-        },
-        "has_instances": (design.hasNonPrimitiveInstances() or
-                          has_visible_primitive_instances(design)),
-        "terms": bit_terms_json(design, True, chain[-1]),
-    }
-    with_sources(reply["instance"], has_sources(chain[-1], design))
-    with_blackbox(reply["instance"], design)
+    reply["instance"] = instance_box_json(chain)
     return [reply]
 
 
@@ -1792,6 +1799,243 @@ def _handle_load_source(u, request, source_paths=SourcePaths()):
     return [reply]
 
 
+# At most this many instances (or declared nets) in a find_source reply, and
+# this many wires. Same as LocalSNLProvider.cpp's kMaxFoundObjects and
+# kMaxFoundNets.
+MAX_FOUND_OBJECTS = 100
+MAX_FOUND_NETS = 500
+
+
+class _SourceLines:
+    """Lines of a source file, as find_source names them: which references
+    are to them. `file` is a path on this machine, or as the design
+    references it. The file itself is never read."""
+
+    def __init__(self, file, line, end_line, source_paths):
+        self.line, self.end_line = line, end_line
+        self._file, self._paths = file, source_paths
+        self.path = resolve_source_file(file, source_paths)
+        self._is_file = {}  # by referenced path
+
+    def _matches(self, file):
+        if file not in self._is_file:
+            path = None if file == self._file or not self.path else (
+                resolve_source_file(file, self._paths))
+            self._is_file[file] = file == self._file or bool(
+                path and os.path.samefile(path, self.path))
+        return self._is_file[file]
+
+    @property
+    def referenced(self):
+        """Whether any reference asked about is to the file, at any line."""
+        return any(self._is_file.values())
+
+    @staticmethod
+    def _ranges(obj):
+        # As object_sources(): the declaration and the origins, else legacy.
+        if obj.hasSourceReferences():
+            declaration = obj.getSourceDeclaration()
+            if declaration is not None:
+                yield declaration[0]
+            for origin in obj.getSourceOrigins():
+                yield origin[0]
+        elif obj.hasSourceLoc():
+            yield obj.getSourceLoc()
+
+    def span(self, obj):
+        """How closely an object comes from these lines: 0 for a range
+        within them, the number of lines of the narrowest one reaching past
+        them (a flop's always block), None if it has none there."""
+        best = None
+        for file, first, _, last, _ in self._ranges(obj):
+            if not first or not self._matches(file):
+                continue
+            last = max(first, last)  # an unknown end is 0
+            if first > self.end_line or last < self.line:
+                continue
+            inside = first >= self.line and last <= self.end_line
+            span = 0 if inside else last - first + 1
+            best = span if best is None else min(best, span)
+        return best
+
+    def starts(self, obj):
+        """Whether a range of the object starts on these lines."""
+        return any(self.line <= first <= self.end_line and self._matches(file)
+                   for file, first, *_ in self._ranges(obj))
+
+
+def _reachable_designs(top):
+    # Every design below the top once, a design before those it instantiates.
+    designs, seen = [top], {_design_key(top)}
+    for design in designs:
+        for instance in design.getNonPrimitiveInstances():
+            model = instance.getModel()
+            if _design_key(model) not in seen:
+                seen.add(_design_key(model))
+                designs.append(model)
+    return designs
+
+
+def _occurrences(top, own):
+    """(total, iterator): the occurrences below the top of objects given per
+    design (`own`: _design_key() -> list), each as (instances down to its
+    design, object); a design's own before those inside its instances. The
+    total costs no walk of them."""
+    counts = {}
+
+    def count(design):
+        key = _design_key(design)
+        if key not in counts:
+            counts[key] = len(own.get(key, ())) + sum(
+                count(instance.getModel()) for instance in design.getNonPrimitiveInstances())
+        return counts[key]
+
+    def walk(design, chain):
+        for obj in own.get(_design_key(design), ()):
+            yield chain, obj
+        for instance in design.getNonPrimitiveInstances():
+            if count(instance.getModel()):
+                yield from walk(instance.getModel(), chain + [instance])
+
+    return count(top), walk(top, [])
+
+
+def _narrowest(lines, designs, objects):
+    # Per design, those of objects(design) that come the most closely from
+    # the lines (_SourceLines.span()).
+    best, found = None, {}
+    for design in designs:
+        for obj in objects(design):
+            span = lines.span(obj)
+            if span is None or (best is not None and span > best):
+                continue
+            if best is None or span < best:
+                best, found = span, {}
+            found.setdefault(_design_key(design), []).append(obj)
+    return found
+
+
+def _wires_between(top, chains):
+    """The wires from the outputs of the instances (each the last of its
+    chain) to each other's inputs, as a trace's nets: drivers, and only the
+    receivers among them."""
+    leaves = {tuple(inst.getID() for inst in chain): chain for chain in chains}
+    done, nets = set(), []
+    for ids, chain in leaves.items():
+        parent = get_path(top, ids[:-1])
+        for term in chain[-1].getModel().getBitTerms():
+            if wire_direction(term)[0] == 0 or ids + term_key(term) in done:
+                continue
+            inst_term = chain[-1].getInstTerm(term)
+            if inst_term.getNet() is None:
+                continue
+            equipotential = equipotential_with_graph(naja.SNLOccurrence(parent, inst_term))
+            sinks = set()
+            for occ in equipotential.getInstTermOccurrences():
+                key = occurrence_key(occ)
+                instance_ids = key[0] + (key[1],)
+                if instance_ids not in leaves:
+                    continue
+                if wire_direction(occ.getInstTerm().getBitTerm())[0] == 0:
+                    sinks.add(key)
+                else:
+                    done.add(instance_ids + key[2])
+            if sinks:
+                nets.append(equipotential_to_json(equipotential, sinks))
+                if len(nets) == MAX_FOUND_NETS:
+                    return nets
+    return nets
+
+
+def _declared_nets(top, found):
+    """The equipotentials of nets, given as (instances down to the design,
+    net): each once, whole."""
+    keys, bodies = set(), []
+    for chain, net in found:
+        path = get_path(top, [inst.getID() for inst in chain])
+        for bit in net.getBits() if isinstance(net, naja.SNLBusNet) else [net]:
+            component = next(iter(bit.getComponents()), None)
+            if component is None:
+                continue
+            if isinstance(component, naja.SNLInstTerm):
+                start = naja.SNLOccurrence(path, component)
+            elif chain:  # a port of the design: its instance's pin
+                start = naja.SNLOccurrence(path.getHeadPath(), chain[-1].getInstTerm(component))
+            else:
+                start = component
+            equipotential = equipotential_with_graph(start)
+            key = equipotential_key(equipotential)
+            if key in keys:
+                continue
+            keys.add(key)
+            bodies.append(equipotential_to_json(equipotential))
+            if len(bodies) == MAX_FOUND_NETS:
+                return bodies
+    return bodies
+
+
+def _handle_find_source(u, request, source_paths=SourcePaths()):
+    """What lines of a source file became in the design, ready to draw: the
+    reverse of get_sources. find_source {"file", "line", "end_line", "add"}
+    ("add": kept for the viewer, to add to what it shows) answers
+    find_source_response with, the first of these there is:
+
+    - "kind": "instance": the instances written on these lines or made from
+      them, those whose source range fits the lines the most closely: the
+      operators of the expression on a line rather than the flops of the
+      always block around it, the flops where there's nothing narrower;
+    - else the instances of a module whose definition starts there;
+    - "kind": "net": else the nets declared there.
+
+    "instances" are boxes as instance_resolved's, "nets" the wires between
+    them, or the declared nets whole; "total" counts the instances (or
+    declared nets) over the whole hierarchy, of which the first
+    MAX_FOUND_OBJECTS are sent. "referenced": the design has something from
+    this file; "stale": it changed after the design was loaded, so the lines
+    may have moved. Mirrors LocalSNLProvider.cpp's
+    buildFindSourceResponse()."""
+    reply = {"response": "find_source_response", "total": 0, "instances": [], "nets": [],
+             "referenced": False, "stale": False}
+    reply.update({k: request[k] for k in ("file", "line", "end_line", "add") if k in request})
+    top = u.getTopDesign()
+    file, line = request.get("file"), request.get("line")
+    end_line = request.get("end_line", line)
+    if top is None or not file or not _is_id(line) or not _is_id(end_line) or line < 1:
+        return [reply]
+    lines = _SourceLines(file, line, max(line, end_line), source_paths)
+    if lines.path and source_paths.loaded_at is not None:
+        reply["stale"] = os.path.getmtime(lines.path) > source_paths.loaded_at
+    designs = _reachable_designs(top)
+
+    kind = "instance"
+    found = _narrowest(lines, designs, lambda design: (
+        i for i in design.getInstances() if not _is_assign_instance(i)))
+    if not found:
+        defined = {_design_key(d) for d in designs if lines.starts(d)}
+        for design in designs if defined else []:
+            own = [i for i in design.getNonPrimitiveInstances()
+                   if _design_key(i.getModel()) in defined]
+            if own:
+                found[_design_key(design)] = own
+    if not found:
+        kind = "net"
+        found = _narrowest(lines, designs, lambda design: (
+            n for n in design.getNets() if n.getName()))
+    reply["referenced"] = lines.referenced
+    if not found:
+        return [reply]
+    reply["kind"] = kind
+    reply["total"], occurrences = _occurrences(top, found)
+    sent = list(itertools.islice(occurrences, MAX_FOUND_OBJECTS))
+    if kind == "net":
+        reply["nets"] = _declared_nets(top, sent)
+    else:
+        chains = [chain + [instance] for chain, instance in sent]
+        reply["instances"] = [instance_box_json(chain) for chain in chains]
+        reply["nets"] = _wires_between(top, chains)
+    return [reply]
+
+
 def _handle_get_properties(u, request):
     kind = request.get("kind", "instance")
     properties = []
@@ -1893,6 +2137,11 @@ _HANDLERS = {
     "instance_selected": _handle_instance_selected,
     "net_selected": _handle_net_selected,
 }
+# Those that look for source files, so take the SourcePaths too.
+_SOURCE_FILE_HANDLERS = {
+    "load_source": _handle_load_source,
+    "find_source": _handle_find_source,
+}
 
 
 def handle_request(request, source_paths=SourcePaths()):
@@ -1905,8 +2154,8 @@ def handle_request(request, source_paths=SourcePaths()):
     """
     req_type = request.get("request")
     handler = _HANDLERS.get(req_type)
-    if req_type == "load_source":
-        handler = functools.partial(_handle_load_source, source_paths=source_paths)
+    if req_type in _SOURCE_FILE_HANDLERS:
+        handler = functools.partial(_SOURCE_FILE_HANDLERS[req_type], source_paths=source_paths)
     if handler is None:
         log.warning("Unknown request type: %s", req_type)
         return []

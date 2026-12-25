@@ -12,6 +12,10 @@ an editor tab. This is a preview.
   it's written in an editor beside the schematic. When there are several places
   (an instance and its module's definition, a gate and the RTL it comes from),
   VSCode asks which.
+- **Show in Schematic**: right-click a line, or a selection, of the design's
+  source while its schematic is open. The operators, registers, instances or
+  declared nets it became are drawn in place of what the schematic shows; **Add to
+  Schematic** keeps that and highlights them in it.
 - **Reload** (the schematic tab's title): loads the design again from the saved
   files and the current settings.
 - **Naja: Show Log**: what naja said while loading.
@@ -54,7 +58,7 @@ For RTL:
 ```
 
 With `"najaSchematic.yosysSrc": true`, Go to Source leads from a Yosys netlist's
-gates to their RTL; list the directories its relative paths start from in
+gates to their RTL, and Show in Schematic from the RTL to the gates; list the directories its relative paths start from in
 `najaSchematic.sourceRoots`.
 
 One `.v` file alone is read as a gate-level netlist; set

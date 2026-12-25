@@ -1466,6 +1466,147 @@ TEST_F(OpenInstance, TheReplyHandlerWiresAnUnusedInputItWasAskedAbout) {
   delete gui.netlist_;
 }
 
+// What lines of source became, through setupProvider()'s handler.
+class FoundSource : public OpenInstance {
+ protected:
+  void SetUp() override {
+    OpenInstance::SetUp();
+    TraceStore::clear();
+    state.guiData  = &gui;
+    state.provider = &provider;
+    setupProvider(state);
+  }
+  void TearDown() override {
+    SelectionStore::setListener({});
+    gui.clearEquipotentials();
+    delete gui.netlist_;
+    OpenInstance::TearDown();
+  }
+  void draw(int n = 3) {
+    eqs = gui.equipotentials_;
+    frame(n);
+    eqs.clear();
+  }
+  // Always an array: {x} may also be a copy of x.
+  static nlohmann::json list(nlohmann::json::initializer_list_t items) { return nlohmann::json::array(items); }
+  static nlohmann::json box(nlohmann::json path) {
+    return {{"path", std::move(path)}, {"primitive_type", "buf"},
+            {"terms", {{{"name", "I"}, {"child_id", 0}, {"direction", 0}},
+                       {{"name", "O"}, {"child_id", 1}, {"direction", 1}}}}};
+  }
+  // g<from>.O -> g<to>.I, both at `parent`.
+  static nlohmann::json wire(const nlohmann::json& parent, unsigned from, unsigned to) {
+    auto end = [&](unsigned id, const char* pin, int term) {
+      auto path = parent;
+      path.push_back({"g" + std::to_string(id), id, "BUF"});
+      return nlohmann::json{{"path", path}, {"name", pin}, {"child_id", term}, {"direction", term}};
+    };
+    return {{"terms", nlohmann::json::array()}, {"occurrences", list({end(from, "O", 1), end(to, "I", 0)})}};
+  }
+  nlohmann::json reply(nlohmann::json instances, nlohmann::json nets) {
+    return {{"response", "find_source_response"}, {"file", "/d/rtl/a.sv"}, {"line", 4},
+            {"kind", "instance"}, {"referenced", true}, {"stale", false},
+            {"total", instances.size()}, {"instances", instances}, {"nets", nets}};
+  }
+  void deliver(const nlohmann::json& j) { provider.deliver(j.dump()); }
+
+  static inline const nlohmann::json kTop = nlohmann::json::array();
+  static nlohmann::json at(nlohmann::json parent, unsigned id) {
+    parent.push_back({"g" + std::to_string(id), id, "BUF"});
+    return parent;
+  }
+  GUIData  gui;
+  AppState state;
+};
+
+TEST_F(FoundSource, ReplacesTheViewWithTheInstancesAndTheirWires) {
+  EquipotentialView::showInstance(unusedInputsBox());
+  draw();
+  deliver(reply(list({box(at(kTop, 10)), box(at(kTop, 11))}), list({wire(kTop, 10, 11)})));
+  draw();
+  EXPECT_EQ(shape(kU2), nullptr);
+  ASSERT_NE(shape({{10, "g10"}}), nullptr);
+  ASSERT_NE(shape({{11, "g11"}}), nullptr);
+  EXPECT_FALSE(shape({{10, "g10"}})->selected);  // all of the view is what was found
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  ASSERT_EQ(gui.equipotentials_[0]->occurrences.size(), 2u);
+  EXPECT_FALSE(pin({{10, "g10"}}, "O")->open);
+  EXPECT_TRUE(pin({{10, "g10"}}, "I")->open);    // to explore on from
+  EXPECT_FALSE(SelectionStore::hasSelection());
+  EXPECT_EQ(EquipotentialView::canvasNoticeForTesting(), "");
+}
+
+TEST_F(FoundSource, OneInstanceIsSelected) {
+  deliver(reply(list({box(at(kTop, 10))}), kTop));
+  EXPECT_TRUE(SelectionStore::isSelected({{10, "g10"}}));
+}
+
+TEST_F(FoundSource, AddedToTheViewItStandsOutUntilSomethingIsSelected) {
+  EquipotentialView::showInstance(unusedInputsBox());
+  draw();
+  auto j = reply(list({box(at(kTop, 10)), box(at(kTop, 11))}), list({wire(kTop, 10, 11)}));
+  j["add"] = true;
+  deliver(j);
+  draw(4);
+  ASSERT_NE(shape(kU2), nullptr);
+  EXPECT_FALSE(shape(kU2)->selected);
+  for (const InstancePath& path : {InstancePath{{10, "g10"}}, InstancePath{{11, "g11"}}}) {
+    ASSERT_NE(shape(path), nullptr);
+    EXPECT_TRUE(shape(path)->selected);
+    const ImVec2 center = boxCenterScreen(path);
+    EXPECT_TRUE(center.x > 0 && center.x < 1200 && center.y > 0 && center.y < 800);
+  }
+  SelectionStore::select(kU2, SelectionStore::Origin::Schematic);
+  draw(1);
+  EXPECT_FALSE(shape({{10, "g10"}})->selected);
+  EXPECT_TRUE(shape(kU2)->selected);
+}
+
+TEST_F(FoundSource, AddedInsideABoxOpensIt) {
+  showU2();
+  gui.equipotentials_ = eqs;
+  auto j = reply(list({box(list({{"u2", 2, "sub"}, {"g0", 5, "BUF"}}))}), kTop);
+  j["add"] = true;
+  deliver(j);
+  ASSERT_EQ(sent("load_instance_view").size(), 1u);
+  EXPECT_EQ(sent("load_instance_view")[0]["id_path"], nlohmann::json({2}));
+  EquipotentialView::applyInstanceView(u2View());
+  draw(4);
+  EXPECT_EQ(shape(kU2), nullptr);  // opened: drawn once, as its frame
+  EXPECT_NE(frameOf(kU2), nullptr);
+  ASSERT_NE(shape({{2, "u2"}, {5, "g0"}}), nullptr);
+  EXPECT_TRUE(shape({{2, "u2"}, {5, "g0"}})->selected);
+}
+
+TEST_F(FoundSource, DeclaredNetsAreDrawnAsAColoredTrace) {
+  auto j = reply(kTop, list({wire(kTop, 10, 11)}));
+  j["kind"] = "net";
+  j["total"] = 1;
+  deliver(j);
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  ASSERT_EQ(gui.equipotentials_[0]->traceIds.size(), 1u);
+  EXPECT_EQ(TraceStore::find(gui.equipotentials_[0]->traceIds[0])->label, "a.sv:4 (net)");
+}
+
+TEST_F(FoundSource, SaysWhatItDoesNotShow) {
+  EquipotentialView::showInstance(unusedInputsBox());
+  deliver(reply(kTop, kTop));
+  EXPECT_EQ(EquipotentialView::canvasNoticeForTesting(), "Nothing in the design comes from a.sv:4.");
+  auto j = reply(kTop, kTop);
+  j["referenced"] = false;
+  deliver(j);
+  EXPECT_EQ(EquipotentialView::canvasNoticeForTesting(), "Nothing in the design comes from /d/rtl/a.sv.");
+  draw();
+  EXPECT_NE(shape(kU2), nullptr);  // and the view stays
+  j = reply(list({box(at(kTop, 10))}), kTop);
+  j["total"] = 240;
+  j["stale"] = true;
+  deliver(j);
+  EXPECT_EQ(EquipotentialView::canvasNoticeForTesting(),
+            "Showing the first 1 of 240 instances from a.sv:4.\n"
+            "a.sv changed after the design was loaded: the lines may be off.");
+}
+
 TEST_F(OpenInstance, ATraceFromABoxInputReachesTheBox) {
   // Trace to Driver from u2.A: the cone's first net lists its driver, the
   // top port t, and no pin in u2 -- a trace lists leaf pins only, the pin

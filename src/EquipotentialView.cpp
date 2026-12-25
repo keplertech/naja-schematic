@@ -257,6 +257,14 @@ static std::optional<PendingFocus> g_focus;
 // The pin focusObject() last brought into view, highlighted until then.
 static std::optional<EquipotentialView::FocusTarget> g_focusPin;
 static double g_focusPinUntil = 0.0;
+// The instances of showFound(): highlighted while the selection stays at that
+// revision; panned to once drawn, by then at the latest.
+static std::set<InstancePath> g_found;
+static unsigned g_foundRevision = 0;
+static std::optional<double> g_foundPanUntil;
+static bool isFound(const InstancePath& path) {
+    return g_foundRevision == SelectionStore::revision() && g_found.count(path);
+}
 // Instances whose instance_resolved should add them, not replace the view.
 static std::set<InstancePath> g_addOnResolve;
 static constexpr double kFocusTimeout = 5.0;
@@ -340,6 +348,31 @@ void EquipotentialView::addOnResolve(const InstancePath& path) { g_addOnResolve.
 
 bool EquipotentialView::takeAddOnResolve(const InstancePath& path) {
     return g_addOnResolve.erase(path) > 0;
+}
+
+// Pans to what showFound() was given, once it's all drawn.
+static void advanceFound(const ImVec2& canvasSize) {
+    if (!g_foundPanUntil) return;
+    const bool late = ImGui::GetTime() > *g_foundPanUntil;
+    if (!g_openPending.empty() && !late) return;
+    ImVec2 lo(FLT_MAX, FLT_MAX), hi(-FLT_MAX, -FLT_MAX);
+    for (const auto& path : g_found) {
+        const InstanceShape* shape = findFocusShape(path);
+        if (!shape && !late) return;
+        if (!shape) continue;
+        ImVec2 a, b;
+        shapeWorldExtent(*shape, a, b);
+        lo = ImVec2(std::min(lo.x, a.x), std::min(lo.y, a.y));
+        hi = ImVec2(std::max(hi.x, b.x), std::max(hi.y, b.y));
+    }
+    g_foundPanUntil.reset();
+    if (lo.x > hi.x) return;
+    auto v = SchematicInteraction::revealRect(
+        { g_schematic.transform.offset, g_schematic.transform.scale },
+        lo, hi, canvasSize, kRevealMargin, g_schematic.minScale);
+    g_schematic.transform.offset = v.offset;
+    g_schematic.transform.scale  = v.scale;
+    g_schematic.holdView();
 }
 
 // One step of a pending focusObject(), on this frame's geometry: pan to the
@@ -921,6 +954,8 @@ void EquipotentialView::resetLayout() {
     g_openAnchor.reset();
     g_hintNextLayout = false;
     g_canvasNotice.clear();
+    g_found.clear();
+    g_foundPanUntil.reset();
     g_boundaryPins.clear();
     g_skipNextAutoFit = false;
     g_keepInPlacePath.clear();
@@ -1118,6 +1153,29 @@ void EquipotentialView::closeInstance(const InstancePath& path) {
     else                                            g_pendingFit = true;
 }
 
+void EquipotentialView::showFound(const std::vector<InstancePath>& paths) {
+    g_found = std::set<InstancePath>(paths.begin(), paths.end());
+    g_foundRevision = SelectionStore::revision();
+    for (const auto& path : paths) {
+        bool opening = false;
+        for (size_t n = 1; n < path.size(); ++n) {
+            const InstancePath around(path.begin(), path.begin() + long(n));
+            opening = opening || (!isOpened(around) && toggleCornerOnCanvas(around, false));
+            if (opening) openInstance(around);
+        }
+    }
+    g_openAnchor.reset();  // the view goes to what was found instead
+    if (!g_pendingFit) {
+        g_foundPanUntil  = ImGui::GetTime() + kFocusTimeout;
+        g_hintNextLayout = true;
+    }
+}
+
+void EquipotentialView::showNotice(const std::string& text) {
+    g_canvasNotice = text;
+    g_canvasNoticeUntil = ImGui::GetCurrentContext() ? ImGui::GetTime() + kCanvasNoticeSeconds : 0.0;
+}
+
 bool EquipotentialView::isOpened(const InstancePath& path) { return g_opened.count(path) > 0; }
 
 void EquipotentialView::applyInstanceView(const json& reply) {
@@ -1141,10 +1199,9 @@ void EquipotentialView::applyInstanceView(const json& reply) {
         g_openRefused[*path] = count;
         // Said on the canvas too: the click that asked has nothing else to
         // show for it.
-        g_canvasNotice = name + " holds " + std::to_string(count) + " instances, more than the " +
+        showNotice(name + " holds " + std::to_string(count) + " instances, more than the " +
                          std::to_string(kMaxTopViewInstances) + " that can be drawn at once: not opened.\n"
-                         "Click its pins to add their nets, or right-click them to trace their fan-in.";
-        g_canvasNoticeUntil = ImGui::GetCurrentContext() ? ImGui::GetTime() + kCanvasNoticeSeconds : 0.0;
+                         "Click its pins to add their nets, or right-click them to trace their fan-in.");
         Console::Log(name + " has " + std::to_string(count) + " instances, more than " +
                      std::to_string(kMaxTopViewInstances) + " can be drawn at once: not opened. "
                      "Click its pins to add their nets, or right-click them to trace their fan-in.");
@@ -1166,8 +1223,8 @@ void EquipotentialView::applyInstanceView(const json& reply) {
                  std::to_string(oi.nets.size()) + " net(s)");
     g_opened[*path] = std::move(oi);
     g_hintNextLayout = true;
-    if (anchored) g_openAnchor->ready = true;
-    else          g_pendingFit = true;
+    if (anchored)              g_openAnchor->ready = true;
+    else if (!g_foundPanUntil) g_pendingFit = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1966,7 +2023,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         if (inst.diagOutline == 0 && traceIdsByInstance[key].size() >= 2 &&
             viewOptions.convergenceOutline && StyleStore::instanceStyle(key).empty())
             inst.diagOutline = TraceStore::convergenceColor();
-        inst.selected    = SelectionStore::isSelected(key);
+        inst.selected    = SelectionStore::isSelected(key) || isFound(key);
         setReviewBadge(inst);
         pathToInstId[key] = inst.id;
         if (auto git = g_expressionPlan.byPath.find(key); git != g_expressionPlan.byPath.end()) {
@@ -2643,7 +2700,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         for (auto& f : frames) {
             f.shape.diagOutline = DiagnosisStore::instanceColor(f.shape.path);
             applyInstanceStyle(f.shape);
-            f.shape.selected    = SelectionStore::isSelected(f.shape.path);
+            f.shape.selected    = SelectionStore::isSelected(f.shape.path) || isFound(f.shape.path);
             // Every frame is a hierarchical instance: an opened one's "-"
             // closes it; one reached from inside it (only what was
             // explored drawn in it) has a "+" opening it whole, as its box
@@ -3549,8 +3606,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             g_keepInPlacePath.clear();
             g_keepInPlacePort.clear();
             g_keepInPlacePin.clear();
-        } else if (!(g_focus && g_focus->requested) && !(g_openAnchor && g_openAnchor->ready)) {
-            // (What a focusObject() request adds is panned to instead, and
+        } else if (!(g_focus && g_focus->requested) && !g_foundPanUntil &&
+                   !(g_openAnchor && g_openAnchor->ready)) {
+            // (What focusObject() or showFound() adds is panned to instead, and
             // an opened or closed instance kept in place.)
             g_schematic.requestFit(true);
         }
@@ -3614,6 +3672,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // would leave the drawing little room.
     g_schematic.updateFitIfNeeded(cpos, inner, std::min(60.f, 0.1f * std::min(inner.x, inner.y)));
     advanceFocus(inner);
+    advanceFound(inner);
 
     // Hover feedback, against this frame's geometry (the one about to be
     // drawn): the pin under the cursor is highlighted, gets a hand cursor if

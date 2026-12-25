@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -954,6 +955,8 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
     msgCb_(buildSourcesResponse(req));
   } else if (request == "get_source_ranges") {
     msgCb_(buildSourceRangesResponse(req));
+  } else if (request == "find_source") {
+    msgCb_(buildFindSourceResponse(req));
   } else if (request == "load_source") {
     msgCb_(buildSourceResponse(req));
   } else if (request == "get_properties") {
@@ -1750,6 +1753,34 @@ std::string LocalSNLProvider::buildExpandInstanceTermsResponse(const json& req) 
   }.dump();
 }
 
+// An instance (the last of `chain`, the instances down to it) as the viewer
+// draws it alone: its path, its model's fields and every pin. Mirrors
+// protocol.py's instance_box_json().
+template <class Chain>
+static json instanceBoxJson(const Chain& chain) {
+  auto* instance = chain.back();
+  auto* design   = instance->getModel();
+  json levels = json::array();
+  for (auto* inst : chain)
+    levels.push_back(json::array({instanceName(inst),
+                                  static_cast<unsigned>(inst->getID()),
+                                  designName(inst->getModel())}));
+  json box = {
+    {"path",       std::move(levels)},
+    {"design_ref", {
+      {"db_id",      static_cast<unsigned>(design->getDB()->getID())},
+      {"library_id", static_cast<unsigned>(design->getLibrary()->getID())},
+      {"design_id",  static_cast<unsigned>(design->getID())}
+    }},
+    {"primitive_type", toString(getPrimitiveType(design))},
+    {"has_instances", hasAnySubInstances(design)},
+    {"terms",         allBitTermsJson(design, true, instance)}
+  };
+  withSources(box, instanceHasSources(instance));
+  withBlackbox(box, design);
+  return box;
+}
+
 // Everything the viewer needs to show one instance given only its path --
 // "id_path" (preferred) or "path" (names), see resolveRequestPath(): each
 // path level's [name, child_id, model_name], and the instance's model and
@@ -1770,34 +1801,16 @@ std::string LocalSNLProvider::buildResolveInstanceResponse(const json& req) cons
     Console::Error("resolve_instance: could not resolve instance path");
     return reply.dump();
   }
-  json names = json::array(), ids = json::array(), levels = json::array();
+  json names = json::array(), ids = json::array();
   for (auto* inst : resolved.chain) {
     names.push_back(instanceName(inst));
     ids.push_back(static_cast<unsigned>(inst->getID()));
-    levels.push_back(json::array({instanceName(inst),
-                                  static_cast<unsigned>(inst->getID()),
-                                  designName(inst->getModel())}));
   }
   reply["path"]    = std::move(names);
   reply["id_path"] = std::move(ids);
   reply["found"]   = true;
-  auto* instance = resolved.instance();
-  if (!instance) return reply.dump();  // the top design itself
-
-  SNLDesign* design = resolved.design;
-  reply["instance"] = {
-    {"path",       std::move(levels)},
-    {"design_ref", {
-      {"db_id",      static_cast<unsigned>(design->getDB()->getID())},
-      {"library_id", static_cast<unsigned>(design->getLibrary()->getID())},
-      {"design_id",  static_cast<unsigned>(design->getID())}
-    }},
-    {"primitive_type", toString(getPrimitiveType(design))},
-    {"has_instances", hasAnySubInstances(design)},
-    {"terms",         allBitTermsJson(design, true, instance)}
-  };
-  withSources(reply["instance"], instanceHasSources(instance));
-  withBlackbox(reply["instance"], design);
+  // (No "instance" for the top design itself.)
+  if (resolved.instance()) reply["instance"] = instanceBoxJson(resolved.chain);
   return reply.dump();
 }
 
@@ -2369,6 +2382,314 @@ std::string LocalSNLProvider::buildSourceResponse(const json& req) const {
   reply["first_line"] = firstLine;
   reply["truncated"]  = truncated;
   // Undecodable bytes are replaced (as protocol.py does), not thrown on.
+  return reply.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+// ---------------------------------------------------------------------------
+// find_source: what lines of a source file became in the design, ready to
+// draw -- the reverse of get_sources. See protocol.py's
+// _handle_find_source(), which this mirrors, for the rules.
+// ---------------------------------------------------------------------------
+// At most this many instances (or declared nets) in a reply, and this many
+// wires. Same as protocol.py's MAX_FOUND_OBJECTS and MAX_FOUND_NETS.
+static constexpr size_t kMaxFoundObjects = 100;
+static constexpr size_t kMaxFoundNets    = 500;
+
+namespace {
+// Lines of a source file: which references are to them. `file` is a path on
+// this machine, or as the design references it. The file itself is never read.
+class SourceLines {
+  public:
+    using Resolve = std::function<std::string(const std::string&)>;
+
+    SourceLines(std::string file, std::uint64_t line, std::uint64_t endLine, Resolve resolve):
+        file_(std::move(file)), line_(line), endLine_(endLine), resolve_(std::move(resolve)),
+        path_(resolve_(file_)) {}
+
+    // Where the file is, "" if it isn't there.
+    const std::string& path() const { return path_; }
+
+    // Whether any reference asked about is to the file, at any line.
+    bool referenced() const {
+      return std::any_of(isFile_.begin(), isFile_.end(), [](const auto& f) { return f.second; });
+    }
+
+    // How closely an object comes from these lines: 0 for a range within
+    // them, the number of lines of the narrowest one reaching past them (a
+    // flop's always block), nullopt if it has none there.
+    template <class T>
+    std::optional<std::uint64_t> span(const T* obj) {
+      std::optional<std::uint64_t> best;
+      forEachRange(obj, [&](const SNLSourceLoc& loc) {
+        const std::uint64_t first = loc.line;
+        if (first == 0 || !matches(loc)) return;
+        const std::uint64_t last = std::max<std::uint64_t>(first, loc.endLine);  // unknown: 0
+        if (first > endLine_ || last < line_) return;
+        const bool inside = first >= line_ && last <= endLine_;
+        const std::uint64_t span = inside ? 0 : last - first + 1;
+        best = best ? std::min(*best, span) : span;
+      });
+      return best;
+    }
+
+    // Whether a range of the object starts on these lines.
+    template <class T>
+    bool starts(const T* obj) {
+      bool found = false;
+      forEachRange(obj, [&](const SNLSourceLoc& loc) {
+        found = found || (loc.line >= line_ && loc.line <= endLine_ && matches(loc));
+      });
+      return found;
+    }
+
+  private:
+    std::string   file_;
+    std::uint64_t line_, endLine_;
+    Resolve       resolve_;
+    std::string   path_;
+    std::map<NLName, bool> isFile_;  // by referenced path
+
+    bool matches(const SNLSourceLoc& loc) {
+      auto [it, inserted] = isFile_.emplace(loc.file, false);
+      if (inserted) {
+        const std::string file = loc.file.getString();
+        if (file == file_) {
+          it->second = true;
+        } else if (!path_.empty()) {
+          std::error_code ec;
+          const std::string path = resolve_(file);
+          it->second = !path.empty() && std::filesystem::equivalent(path, path_, ec) && !ec;
+        }
+      }
+      return it->second;
+    }
+
+    // As objectSources(): the declaration and the origins, else legacy.
+    template <class T, class F>
+    static void forEachRange(const T* obj, F&& f) {
+      const auto* infos = obj->getRTLInfos();
+      if (!infos) return;
+      if (infos->hasSourceReferences()) {
+        if (const auto& declaration = infos->getSourceDeclaration()) f(declaration->range);
+        for (const auto& origin : infos->getSourceOrigins()) f(origin.range);
+      } else if (infos->hasSourceLoc()) {
+        f(*infos->getSourceLoc());
+      }
+    }
+};
+
+using InstanceChain = std::vector<SNLInstance*>;
+
+// Every design below the top once, a design before those it instantiates.
+std::vector<SNLDesign*> reachableDesigns(SNLDesign* top) {
+  std::vector<SNLDesign*> designs{top};
+  std::set<const SNLDesign*> seen{top};
+  for (size_t i = 0; i < designs.size(); ++i)
+    for (auto* inst : designs[i]->getNonPrimitiveInstances())
+      if (seen.insert(inst->getModel()).second) designs.push_back(inst->getModel());
+  return designs;
+}
+
+// Objects given per design, and their occurrences below the top: a design's
+// own before those inside its instances. The total costs no walk of them.
+template <class T>
+class FoundObjects {
+  public:
+    struct Occurrence {
+      InstanceChain chain;  // the instances down to the object's design
+      T*            object;
+    };
+
+    void add(const SNLDesign* design, T* object) { own_[design].push_back(object); }
+    void clear() { own_.clear(); }
+    bool empty() const { return own_.empty(); }
+
+    std::uint64_t total(const SNLDesign* top) { return count(top); }
+    std::vector<Occurrence> first(const SNLDesign* top, size_t limit) {
+      std::vector<Occurrence> found;
+      InstanceChain chain;
+      walk(top, chain, limit, found);
+      return found;
+    }
+
+    // Of objects(design, f), those that come the most closely from the
+    // lines (SourceLines::span()).
+    template <class Objects>
+    void narrowest(SourceLines& lines, const std::vector<SNLDesign*>& designs, Objects&& objects) {
+      std::optional<std::uint64_t> best;
+      for (auto* design : designs)
+        objects(design, [&](T* object) {
+          const auto span = lines.span(object);
+          if (!span || (best && *span > *best)) return;
+          if (!best || *span < *best) {
+            best = span;
+            clear();
+          }
+          add(design, object);
+        });
+    }
+
+  private:
+    std::unordered_map<const SNLDesign*, std::vector<T*>> own_;
+    std::unordered_map<const SNLDesign*, std::uint64_t>   counts_;
+
+    std::uint64_t count(const SNLDesign* design) {
+      if (auto it = counts_.find(design); it != counts_.end()) return it->second;
+      std::uint64_t n = 0;
+      if (auto it = own_.find(design); it != own_.end()) n = it->second.size();
+      for (auto* inst : design->getNonPrimitiveInstances()) n += count(inst->getModel());
+      return counts_[design] = n;
+    }
+
+    void walk(const SNLDesign* design, InstanceChain& chain, size_t limit,
+              std::vector<Occurrence>& found) {
+      if (auto it = own_.find(design); it != own_.end())
+        for (auto* object : it->second) {
+          if (found.size() >= limit) return;
+          found.push_back({chain, object});
+        }
+      for (auto* inst : design->getNonPrimitiveInstances()) {
+        if (found.size() >= limit) return;
+        if (count(inst->getModel()) == 0) continue;
+        chain.push_back(inst);
+        walk(inst->getModel(), chain, limit, found);
+        chain.pop_back();
+      }
+    }
+};
+
+SNLPath chainPath(SNLDesign* top, const InstanceChain& chain) {
+  if (chain.empty()) return SNLPath();
+  SNLPath::PathIDDescriptor ids;
+  for (auto* inst : chain) ids.push_back(inst->getID());
+  return SNLPath(top, ids);
+}
+
+// The wires from the outputs of the instances (each the last of its chain)
+// to each other's inputs, as a trace's nets: drivers, and only the receivers
+// among them.
+json wiresBetween(SNLDesign* top, const std::vector<InstanceChain>& chains) {
+  auto idsOf = [](const auto& instances, const SNLInstance* last = nullptr) {
+    std::vector<unsigned> ids;
+    for (auto* inst : instances) ids.push_back(static_cast<unsigned>(inst->getID()));
+    if (last) ids.push_back(static_cast<unsigned>(last->getID()));
+    return ids;
+  };
+  std::set<std::vector<unsigned>> found;
+  for (const auto& chain : chains) found.insert(idsOf(chain));
+  std::set<SNLOccurrence> done;
+  json nets = json::array();
+  for (const auto& chain : chains) {
+    const SNLPath parent = chainPath(top, InstanceChain(chain.begin(), chain.end() - 1));
+    for (auto* instTerm : chain.back()->getInstTerms()) {
+      if (wireDirection(instTerm->getBitTerm()).direction == 0 || !instTerm->getNet()) continue;
+      const SNLOccurrence start(parent, instTerm);
+      if (done.count(start)) continue;
+      const auto equipotential = equipotentialWithGraph(start);
+      std::set<SNLOccurrence> sinks;
+      for (const auto& occ : equipotential.getInstTermOccurrencesSet()) {
+        auto* pin = occ.getInstTerm();
+        if (!found.count(idsOf(occ.getPath().getInstances(), pin->getInstance()))) continue;
+        (wireDirection(pin->getBitTerm()).direction == 0 ? sinks : done).insert(occ);
+      }
+      if (sinks.empty()) continue;
+      nets.push_back(equipotentialJson(equipotential, &sinks));
+      if (nets.size() == kMaxFoundNets) return nets;
+    }
+  }
+  return nets;
+}
+
+// The equipotentials of nets: each once, whole.
+json declaredNets(SNLDesign* top, const std::vector<FoundObjects<SNLNet>::Occurrence>& found) {
+  std::set<SNLEquipotential> seen;
+  json bodies = json::array();
+  for (const auto& [chain, net] : found) {
+    const SNLPath path = chainPath(top, chain);
+    for (auto* bit : net->getBits()) {
+      auto components = bit->getComponents();
+      if (components.empty()) continue;
+      SNLOccurrence start;
+      SNLNetComponent* component = *components.begin();
+      if (auto* instTerm = dynamic_cast<SNLInstTerm*>(component))
+        start = SNLOccurrence(path, instTerm);
+      else if (auto* term = dynamic_cast<SNLBitTerm*>(component))  // a port: its instance's pin
+        start = chain.empty() ? SNLOccurrence(term)
+                              : SNLOccurrence(path.getHeadPath(), chain.back()->getInstTerm(term));
+      if (!start.isValid()) continue;
+      const auto equipotential = equipotentialWithGraph(start);
+      if (!seen.insert(equipotential).second) continue;
+      bodies.push_back(equipotentialJson(equipotential));
+      if (bodies.size() == kMaxFoundNets) return bodies;
+    }
+  }
+  return bodies;
+}
+}  // namespace
+
+std::string LocalSNLProvider::buildFindSourceResponse(const json& req) const {
+  json reply = {{"response", "find_source_response"}, {"total", 0},
+                {"instances", json::array()}, {"nets", json::array()},
+                {"referenced", false}, {"stale", false}};
+  for (const char* key : {"file", "line", "end_line", "add"})
+    if (req.contains(key)) reply[key] = req[key];
+  auto isLine = [](const json& v) { return v.is_number_integer() && v.get<std::int64_t>() >= 1; };
+  SNLDesign* top = db_ ? db_->getTopDesign() : nullptr;
+  const json file = req.value("file", json()), line = req.value("line", json());
+  const json endLine = req.value("end_line", line);
+  if (!top || !file.is_string() || file.get<std::string>().empty() || !isLine(line) || !isLine(endLine))
+    return reply.dump();
+  const auto first = line.get<std::uint64_t>();
+  SourceLines lines(file.get<std::string>(), first, std::max(first, endLine.get<std::uint64_t>()),
+                    [this](const std::string& f) { return resolveSourceFile(f); });
+  if (!lines.path().empty()) {
+    std::error_code ec;
+    const auto modified = std::filesystem::last_write_time(lines.path(), ec);
+    reply["stale"] = !ec && modified > loadedAt_;
+  }
+  try {
+    const auto designs = reachableDesigns(top);
+    FoundObjects<SNLInstance> instances;
+    instances.narrowest(lines, designs, [](SNLDesign* design, auto&& f) {
+      for (auto* inst : design->getInstances())
+        if (!isAssignInstance(inst)) f(inst);
+    });
+    if (instances.empty()) {
+      // The instances of a module whose definition starts there.
+      std::set<const SNLDesign*> defined;
+      for (auto* design : designs)
+        if (lines.starts(design)) defined.insert(design);
+      if (!defined.empty())
+        for (auto* design : designs)
+          for (auto* inst : design->getNonPrimitiveInstances())
+            if (defined.count(inst->getModel())) instances.add(design, inst);
+    }
+    if (!instances.empty()) {
+      reply["kind"]  = "instance";
+      reply["total"] = instances.total(top);
+      std::vector<InstanceChain> chains;
+      for (auto& [chain, inst] : instances.first(top, kMaxFoundObjects)) {
+        chain.push_back(inst);
+        reply["instances"].push_back(instanceBoxJson(chain));
+        chains.push_back(std::move(chain));
+      }
+      reply["nets"] = wiresBetween(top, chains);
+    } else {
+      FoundObjects<SNLNet> nets;
+      nets.narrowest(lines, designs, [](SNLDesign* design, auto&& f) {
+        for (auto* net : design->getNets())
+          if (!net->isUnnamed()) f(net);
+      });
+      if (!nets.empty()) {
+        reply["kind"]  = "net";
+        reply["total"] = nets.total(top);
+        reply["nets"]  = declaredNets(top, nets.first(top, kMaxFoundObjects));
+      }
+    }
+  } catch (const std::exception& e) {
+    Console::Error("find_source: " + std::string(e.what()));
+  }
+  reply["referenced"] = lines.referenced();
   return reply.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 

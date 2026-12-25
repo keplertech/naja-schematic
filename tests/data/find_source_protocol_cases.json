@@ -1,0 +1,32 @@
+{
+  "comment": [
+    "find_source cases both backends must answer the same way: what lines of a",
+    "source file became. Run by python/tests/test_find_source.py and by",
+    "tests/provider/LocalSNLProviderProtocolTest.cpp, on find_source/design.sv",
+    "loaded from its directory; same format as source_protocol_cases.json.",
+    "The wires and declared nets, too long to spell out here, are checked by",
+    "those files' own tests."
+  ],
+  "source_root": "find_source",
+  "design": {
+    "systemverilog": "design.sv",
+    "top": "top"
+  },
+  "cases": [
+    {"name": "an operator, in every instance of its module", "request": {"request": "find_source", "file": "design.sv", "line": 4}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 2, "instances": [{"path": [["u_alu", 0, "alu"], ["", 0, "naja_add__w8"]], "primitive_type": "add"}, {"path": [["u_alu2", 1, "alu"], ["", 0, "naja_add__w8"]], "primitive_type": "add"}], "nets": []}]},
+    {"name": "the operators of a line, not the wider statement around it", "request": {"request": "find_source", "file": "design.sv", "line": 8}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 4, "instances": [{"path": [["u_alu", 0, "alu"], ["", 1, "naja_bitwise_not__n1_w8"]], "primitive_type": "inv"}, {"path": [["u_alu", 0, "alu"], ["", 2, "naja_bitwise_and__n2_w8"]], "primitive_type": "and"}, {"path": [["u_alu2", 1, "alu"], ["", 1, "naja_bitwise_not__n1_w8"]], "primitive_type": "inv"}, {"path": [["u_alu2", 1, "alu"], ["", 2, "naja_bitwise_and__n2_w8"]], "primitive_type": "and"}]}]},
+    {"name": "a line with nothing narrower: the statement it's in", "request": {"request": "find_source", "file": "design.sv", "line": 7}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 2, "instances": [{"path": [["u_alu", 0, "alu"], ["", 3, "naja_mux2__w8"]], "primitive_type": "mux"}, {"path": [["u_alu2", 1, "alu"], ["", 3, "naja_mux2__w8"]], "primitive_type": "mux"}]}]},
+    {"name": "an always block's first line: its flops", "request": {"request": "find_source", "file": "design.sv", "line": 16}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 2, "instances": [{"path": [["", 6, "naja_dff__w8"]], "primitive_type": "dff"}, {"path": [["", 14, "naja_dff"]], "primitive_type": "dff"}], "nets": []}]},
+    {"name": "an instantiation", "request": {"request": "find_source", "file": "design.sv", "line": 15}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 1, "instances": [{"path": [["u_alu2", 1, "alu"]], "has_instances": true}], "nets": []}]},
+    {"name": "a module's first line: its instances", "request": {"request": "find_source", "file": "design.sv", "line": 1}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 2, "instances": [{"path": [["u_alu", 0, "alu"]]}, {"path": [["u_alu2", 1, "alu"]]}]}]},
+    {"name": "a selection takes what's within it", "request": {"request": "find_source", "file": "design.sv", "line": 18, "end_line": 19}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "instance", "total": 9}]},
+    {"name": "whether to add to the view is echoed", "request": {"request": "find_source", "file": "design.sv", "line": 4, "add": true}, "expect": [{"response": "find_source_response", "referenced": true, "add": true}]},
+    {"name": "the end of a module: nothing, in a file the design comes from", "request": {"request": "find_source", "file": "design.sv", "line": 10}, "expect": [{"response": "find_source_response", "referenced": true, "kind": "$absent", "total": 0, "instances": [], "nets": []}]},
+    {"name": "lines past the file's", "request": {"request": "find_source", "file": "design.sv", "line": 900}, "expect": [{"response": "find_source_response", "referenced": true, "total": 0}]},
+    {"name": "another file", "request": {"request": "find_source", "file": "other.sv", "line": 4}, "expect": [{"response": "find_source_response", "referenced": false, "total": 0, "kind": "$absent"}]},
+    {"name": "not a line: 0", "request": {"request": "find_source", "file": "design.sv", "line": 0}, "expect": [{"response": "find_source_response", "referenced": false, "total": 0, "instances": []}]},
+    {"name": "not a line: -3", "request": {"request": "find_source", "file": "design.sv", "line": -3}, "expect": [{"response": "find_source_response", "referenced": false, "total": 0, "instances": []}]},
+    {"name": "not a line: \"4\"", "request": {"request": "find_source", "file": "design.sv", "line": "4"}, "expect": [{"response": "find_source_response", "referenced": false, "total": 0, "instances": []}]},
+    {"name": "not a line: null", "request": {"request": "find_source", "file": "design.sv", "line": null}, "expect": [{"response": "find_source_response", "referenced": false, "total": 0, "instances": []}]}
+  ]
+}
