@@ -276,7 +276,7 @@ def check_waves(browser, base_url: str, design: str, top: str) -> bool:
         page.mouse.click(755, 450)
         wait_status(r"^Selected hello_tb\.serv_rf_top\.waddr$")
         step = "opening the CPU"
-        page.mouse.click(1108, 211)
+        page.mouse.click(1114, 209)
         page.wait_for_timeout(2000)
         if not any(r.get("contents") for r in replies("instance_view_response")):
             raise RuntimeError("it didn't open")
