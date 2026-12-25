@@ -128,10 +128,15 @@ public:
     // Interaction + view helpers
     void handleInteraction(const ImVec2& canvasPos, const ImVec2& canvasSize);
     void requestFit(bool resetInteraction = false);
+    // Fits if asked to, and again when the canvas is resized, until the user
+    // moves the view (pan, zoom, holdView()).
     void updateFitIfNeeded(const ImVec2& canvasPos, const ImVec2& canvasSize, float padding = 40.0f);
     // Like requestFit(true), but fits the given world-space rect instead of
     // the whole contents (e.g. zooming onto one hierarchy frame).
     void requestFitRect(const ImVec2& worldMin, const ImVec2& worldMax);
+    // The view was moved on purpose: resizing the canvas leaves it as it is,
+    // until the next fit.
+    void holdView() { hasUserInteraction_ = true; }
 
     // Draw helpers (const)
     void drawInstance(SchematicPainter* dl, const InstanceShape& inst,
@@ -212,6 +217,11 @@ private:
     bool hasUserInteraction_ = false;
     bool hasFitRect_ = false;
     ImVec2 fitRectMin_{}, fitRectMax_{};
+    // The last fit: the canvas's size (then, or when last resized), whether
+    // it was to fitRectMin_/fitRectMax_, and the view it gave.
+    ImVec2    fittedCanvas_{};
+    bool      fittedToRect_ = false;
+    Transform fitted_{};
 
     void fitToContents(const ImVec2& canvasPos, const ImVec2& canvasSize, float padding);
     void fitToRect(ImVec2 boundsMin, ImVec2 boundsMax, const ImVec2& canvasSize, float padding);

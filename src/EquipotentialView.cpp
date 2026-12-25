@@ -369,6 +369,7 @@ static void advanceFocus(const ImVec2& canvasSize) {
             lo, hi, canvasSize, kRevealMargin, g_schematic.minScale);
         g_schematic.transform.offset = v.offset;
         g_schematic.transform.scale  = v.scale;
+        g_schematic.holdView();
         g_focus.reset();
         return;
     }
@@ -3609,7 +3610,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         g_pendingZoomGroup.reset();
     }
     if (g_cameraRect) g_schematic.requestFitRect(g_cameraRect->first, g_cameraRect->second);
-    g_schematic.updateFitIfNeeded(cpos, inner, 60.f);
+    // The margin around a fitted drawing: less on a small canvas, where it
+    // would leave the drawing little room.
+    g_schematic.updateFitIfNeeded(cpos, inner, std::min(60.f, 0.1f * std::min(inner.x, inner.y)));
     advanceFocus(inner);
 
     // Hover feedback, against this frame's geometry (the one about to be
@@ -3845,11 +3848,13 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     ImGui::PushStyleColor(ImGuiCol_SliderGrab,       theme().scrollGrab);
     ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, theme().scrollGrabActive);
     ImGui::SetCursorPos(ImVec2(cur0.x + csz.x, cur0.y));
-    ImGui::VSliderFloat("##VS", ImVec2(scrollSz, csz.y),
-        &g_schematic.transform.offset.y, wMax.y, wMin.y, "");
+    if (ImGui::VSliderFloat("##VS", ImVec2(scrollSz, csz.y),
+            &g_schematic.transform.offset.y, wMax.y, wMin.y, ""))
+        g_schematic.holdView();
     ImGui::SetCursorPos(ImVec2(cur0.x, cur0.y + csz.y));
     ImGui::SetNextItemWidth(csz.x);
-    ImGui::SliderFloat("##HS", &g_schematic.transform.offset.x, wMin.x, wMax.x, "");
+    if (ImGui::SliderFloat("##HS", &g_schematic.transform.offset.x, wMin.x, wMax.x, ""))
+        g_schematic.holdView();
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();
 }
