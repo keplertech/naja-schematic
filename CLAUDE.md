@@ -2095,7 +2095,11 @@ page (`Module.najaSend`/`deliverMessage`, as `widget.js`). The viewer bundle is
 **not** in the extension: it's read from the Python package that answers it
 (`_bundle.bundle_path()`), so viewer and protocol always match.
 `src/design.js` turns the `najaSchematic.*` settings into the CLI's arguments:
-keep it in step with `add_design_arguments()`. A reload is a new process and a
+keep it in step with `add_design_arguments()`. A `.v` file alone is RTL when it has
+anything naja's gate-level reader can't read (`src/verilog.js`: its scanner's
+vocabulary; extend both together). `src/failure.js` turns the process's last
+exception into what the panel says (missing modules by name, and what to do);
+it reads naja's own messages, which `test/backend.test.js` checks. A reload is a new process and a
 new page; every message carries its `run`, so one from before is dropped. The
 page keeps the viewer's Ctrl chords (Ctrl on macOS too, as in any browser
 build) from VSCode's keybindings: update
