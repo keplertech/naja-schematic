@@ -1771,16 +1771,16 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
             if (hi.x > runLo.x - reachX && lo.x < runHi.x + reachX && hi.y > mid.y - reachY && lo.y < mid.y + reachY)
                 near.push_back({ lo, hi, weight });
         };
-        auto gather = [&](float x0, float y0, float x1, float y1, int weight = kMark) {
+        auto gather = [&](float x0, float y0, float x1, float y1, int weight) {
             gatherScreen(worldToScreen({x0, y0}, canvasPos, canvasSize),
                          worldToScreen({x1, y1}, canvasPos, canvasSize), weight);
         };
         // A pin on a frame's edge: its marker, and its name inside.
         auto gatherEdgePin = [&](ImVec2 at, const SchematicLayout::RouteRect& name) {
-            gather(at.x - 4.0f, at.y - 4.0f, at.x + 4.0f, at.y + 4.0f);
+            gather(at.x - 4.0f, at.y - 4.0f, at.x + 4.0f, at.y + 4.0f, kMark);
             gather(name.x0, name.y0, name.x1, name.y1, kName);
         };
-        for (const auto& tag : inlineTags) gather(tag.x0, tag.y0, tag.x1, tag.y1);
+        for (const auto& tag : inlineTags) gather(tag.x0, tag.y0, tag.x1, tag.y1, kMark);
         for (const auto& inst : instances) {
             if (inst.isHierGroup) {
                 for (const float x : { inst.x, inst.x + inst.w }) gather(x, inst.y, x, inst.y + inst.h, kEdge);
@@ -1809,7 +1809,7 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
             for (const auto& seg : other.segments)
                 if (&other != &route || std::abs(seg.a.y - runY) >= 0.5f || std::abs(seg.b.y - runY) >= 0.5f)
                     gather(std::min(seg.a.x, seg.b.x), std::min(seg.a.y, seg.b.y),
-                           std::max(seg.a.x, seg.b.x), std::max(seg.a.y, seg.b.y));
+                           std::max(seg.a.x, seg.b.x), std::max(seg.a.y, seg.b.y), kMark);
         // The labels placed by driver pins, and the names already drawn on
         // the wires before this one.
         for (const auto& other : routes) {
