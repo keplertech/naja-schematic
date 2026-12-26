@@ -35,6 +35,7 @@ EXPECTED_TOPS = {
     "microwatt": "core",
     "cvfpu": "fpnew_fma",
     "cva6": "cva6_example_obi",
+    "opentitan": "aes",
 }
 # The designs shown with their waveforms, on a page of their own (waves/).
 WAVES = {"serv": "serv_rf_top"}
