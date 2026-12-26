@@ -1601,6 +1601,16 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
     }
 }
 
+// The font size of a route's label placed by its driver pin (0: hidden).
+static float placedLabelFontSize(const SchematicView::NetRoute& route, float scale) {
+    float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, scale);
+    // A captured value is what the reader came for: it stays readable
+    // further out than names do, down to where the pin rows would touch.
+    if (route.signal.has_value() && scale * SchematicLayout::kPinPitch >= kMinValueFontSize)
+        fontSize = std::max(fontSize, kMinValueFontSize);
+    return fontSize;
+}
+
 void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
                               const ImVec2& canvasPos, const ImVec2& canvasSize) const {
     // Held at a hairline when thinner than a pixel (wireStroke()).
@@ -1687,12 +1697,8 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
     // A host style's label, in the net's color, right past the driver pin
     // and above the wire: in the room the layout made for it.
     if (route.hasLabel && !route.labelText.empty()) {
-        float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, transform.scale);
-        // A captured value is what the reader came for: it stays readable
-        // further out than names do, down to where the pin rows would touch.
+        const float fontSize = placedLabelFontSize(route, transform.scale);
         const bool value = route.signal.has_value();
-        if (value && transform.scale * SchematicLayout::kPinPitch >= kMinValueFontSize)
-            fontSize = std::max(fontSize, kMinValueFontSize);
         if (fontSize > 0.0f) {
             ImFont* font = ImGui::GetFont();
             const ImVec2 at = worldToScreen(route.labelAt, canvasPos, canvasSize);
@@ -1744,37 +1750,59 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
                                                        : ImVec2(0.0f, 0.0f);
     ImVec2 at = styled ? ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y - thickness * 0.5f - 2.0f)
                        : ImVec2(mid.x + labelGap, mid.y - ts.y - 3.0f);
-    // A net name goes where it covers no constant tag, box or other net's
-    // wire: right then left of the slash, above then under the wire, the
+    // A net name goes where it covers no constant tag, box, pin name, other
+    // net's name or wire: right then left of the slash, above then under the wire, the
     // slash sliding along its stretch until one is clear.
+    bool nameFits = true;
     if (!styled && ts.x > 0.0f) {
         const ImVec2 runLo = worldToScreen(ImVec2(freeLo, runY), canvasPos, canvasSize);
         const ImVec2 runHi = worldToScreen(ImVec2(freeHi, runY), canvasPos, canvasSize);
         // What's near the stretch, as screen rects, gathered once.
         const float reachX = labelGap + ts.x + 2.0f, reachY = slashLen * 0.5f + ts.y + 4.0f;
-        std::vector<std::pair<ImVec2, ImVec2>> near;
-        auto gather = [&](float x0, float y0, float x1, float y1) {
-            ImVec2 lo = worldToScreen({x0, y0}, canvasPos, canvasSize);
-            ImVec2 hi = worldToScreen({x1, y1}, canvasPos, canvasSize);
+        // What a place costs by what it covers: a frame's edge is better
+        // than a wire, and anything is better than another name or a box
+        // (drawn over it).
+        constexpr int kEdge = 1, kMark = 4, kName = 1000;
+        struct Near { ImVec2 lo, hi; int weight; };
+        std::vector<Near> near;
+        auto gatherScreen = [&](ImVec2 lo, ImVec2 hi, int weight) {
             lo = ImVec2(lo.x - 1.0f, lo.y - 1.0f);
             hi = ImVec2(hi.x + 1.0f, hi.y + 1.0f);
             if (hi.x > runLo.x - reachX && lo.x < runHi.x + reachX && hi.y > mid.y - reachY && lo.y < mid.y + reachY)
-                near.emplace_back(lo, hi);
+                near.push_back({ lo, hi, weight });
+        };
+        auto gather = [&](float x0, float y0, float x1, float y1, int weight = kMark) {
+            gatherScreen(worldToScreen({x0, y0}, canvasPos, canvasSize),
+                         worldToScreen({x1, y1}, canvasPos, canvasSize), weight);
+        };
+        // A pin on a frame's edge: its marker, and its name inside.
+        auto gatherEdgePin = [&](ImVec2 at, const SchematicLayout::RouteRect& name) {
+            gather(at.x - 4.0f, at.y - 4.0f, at.x + 4.0f, at.y + 4.0f);
+            gather(name.x0, name.y0, name.x1, name.y1, kName);
         };
         for (const auto& tag : inlineTags) gather(tag.x0, tag.y0, tag.x1, tag.y1);
         for (const auto& inst : instances) {
-            if (inst.isHierGroup) continue;
+            if (inst.isHierGroup) {
+                for (const float x : { inst.x, inst.x + inst.w }) gather(x, inst.y, x, inst.y + inst.h, kEdge);
+                for (const Port& p : inst.ports)
+                    if (p.framePin && !p.innerFace) gatherEdgePin(portAnchor(inst, p), framePinLabelRect(inst, p));
+                continue;
+            }
+            if (inst.onFrameEdge && !inst.ports.empty()) {
+                gatherEdgePin(ImVec2(inst.x, inst.y), edgePinLabelRect(inst, inst.ports[0]));
+                continue;
+            }
             if (inst.modelName == "port" && !inst.ports.empty()) {
                 // A flag (and its name) on its side of the anchor only.
                 const Port& p = inst.ports[0];
                 const float flag = boundaryFlagWidth(p.label.empty() ? p.name : p.label, inst.hierPin);
                 gather(p.isInput ? inst.x - flag : inst.x, inst.y - kBoundaryPortHalfHBase,
-                       p.isInput ? inst.x : inst.x + flag, inst.y + kBoundaryPortHalfHBase);
+                       p.isInput ? inst.x : inst.x + flag, inst.y + kBoundaryPortHalfHBase, kName);
                 continue;
             }
             ImVec2 lo, hi;
             shapeWorldExtent(inst, lo, hi);  // the name above included
-            gather(lo.x - kPortTickBaseLen, lo.y, hi.x + kPortTickBaseLen, hi.y);  // and the pin ticks
+            gather(lo.x - kPortTickBaseLen, lo.y, hi.x + kPortTickBaseLen, hi.y, kName);  // and the pin ticks
         }
         // Every wire, this net's own too, but the runs the slash goes on.
         for (const auto& other : routes)
@@ -1782,10 +1810,42 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
                 if (&other != &route || std::abs(seg.a.y - runY) >= 0.5f || std::abs(seg.b.y - runY) >= 0.5f)
                     gather(std::min(seg.a.x, seg.b.x), std::min(seg.a.y, seg.b.y),
                            std::max(seg.a.x, seg.b.x), std::max(seg.a.y, seg.b.y));
+        // The labels placed by driver pins, and the names already drawn on
+        // the wires before this one.
+        for (const auto& other : routes) {
+            const float size = other.hasLabel ? placedLabelFontSize(other, transform.scale) : 0.0f;
+            if (size <= 0.0f || other.labelText.empty()) continue;
+            const ImVec2 p = worldToScreen(other.labelAt, canvasPos, canvasSize);
+            const ImVec2 box = font->CalcTextSizeA(size, FLT_MAX, 0.0f, other.labelText.c_str());
+            gatherScreen(ImVec2(p.x, p.y - box.y), ImVec2(p.x + box.x, p.y), kName);
+        }
+        for (const auto& [lo, hi] : wireNames) gatherScreen(lo, hi, kName);
         auto hits = [&](float x0, float y0, float x1, float y1) {
             int n = 0;
-            for (const auto& [lo, hi] : near)
-                if (lo.x < x1 && hi.x > x0 && lo.y < y1 && hi.y > y0) ++n;
+            for (const Near& o : near)
+                if (o.lo.x < x1 && o.hi.x > x0 && o.lo.y < y1 && o.hi.y > y0) n += o.weight;
+            return n;
+        };
+        // Under this wire but right over another one, a name would read as
+        // the other's.
+        std::vector<Near> wiresBelow;
+        for (const auto& other : routes) {
+            if (&other == &route) continue;
+            for (const auto& seg : other.segments) {
+                if (std::abs(seg.a.y - seg.b.y) >= 0.5f) continue;
+                const ImVec2 a = worldToScreen(seg.a, canvasPos, canvasSize), b = worldToScreen(seg.b, canvasPos, canvasSize);
+                if (a.y > mid.y && a.y < mid.y + reachY + ts.y)
+                    wiresBelow.push_back({ ImVec2(std::min(a.x, b.x), a.y), ImVec2(std::max(a.x, b.x), a.y), kName });
+            }
+        }
+        auto cost = [&](const ImVec2& p) {
+            int n = hits(p.x, p.y, p.x + ts.x, p.y + ts.y);
+            if (p.y > mid.y)
+                for (const Near& w : wiresBelow)
+                    if (w.lo.x < p.x + ts.x && w.hi.x > p.x && w.lo.y > p.y && w.lo.y < p.y + 1.6f * ts.y) {
+                        n += w.weight;
+                        break;
+                    }
             return n;
         };
         // Each place scored by what it covers, the slash's own counting
@@ -1808,21 +1868,25 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
             const float over = mid.y - slashLen * 0.5f - ts.y - 1.0f, under = mid.y + slashLen * 0.5f + 1.0f;
             for (const ImVec2& p : {ImVec2(right, above), ImVec2(left, above), ImVec2(right, below), ImVec2(left, below),
                                     ImVec2(center, over), ImVec2(center, under)}) {
-                const int score = slash + hits(p.x, p.y, p.x + ts.x, p.y + ts.y);
+                const int score = slash + cost(p);
                 if (bestScore < 0 || score < bestScore) { bestScore = score; at = p; bestX = x; }
                 if (bestScore == 0) break;
             }
             if (step <= 0.0f) break;
         }
         mid.x = bestX;
+        // No clear place (a short wire between pins with names of their
+        // own): left out rather than drawn unreadable or misleading.
+        nameFits = cost(at) < kName;
     }
     if (route.isBus) {
         dl->AddLine(ImVec2(mid.x - slashLen * 0.35f, mid.y + slashLen * 0.5f),
                     ImVec2(mid.x + slashLen * 0.35f, mid.y - slashLen * 0.5f),
                     pal().ink(route.color), thickness * 0.5f);
     }
-    if (ts.x > 0.0f) {
+    if (ts.x > 0.0f && nameFits) {
         dl->AddText(font, fontSize, at, styled ? pal().ink(route.color) : pal().pinLabel, text.c_str());
+        wireNames.emplace_back(at, ImVec2(at.x + ts.x, at.y + ts.y));
     }
 }
 
@@ -2259,6 +2323,7 @@ void SchematicView::render(SchematicPainter& painter, const ImVec2& canvasPos, c
     // is drawn later instead -- see drawSubtree below -- so that instance's
     // opaque box fill doesn't get painted over it afterward.
     inlineTags.clear();
+    wireNames.clear();
     for (const auto& inst : instances)
         for (const Port& p : inst.ports)
             if (const auto tag = inlineConstantRect(inst, p)) inlineTags.push_back(*tag);

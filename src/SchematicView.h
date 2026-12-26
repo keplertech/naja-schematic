@@ -148,6 +148,9 @@ public:
     // Constant tags' world rects this frame (inlineConstantRect()): a
     // bus's slash and name keep off them (drawRoute()).
     std::vector<SchematicLayout::RouteRect> inlineTags;
+    // The net names drawn along wires so far this frame (screen rects),
+    // which the next ones keep off.
+    mutable std::vector<std::pair<ImVec2, ImVec2>> wireNames;
 
     // Main render entry (parameters by const reference)
     void render(ImDrawList* dl, const ImVec2& canvasPos, const ImVec2& canvasSize);
