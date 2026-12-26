@@ -7,11 +7,13 @@ const path = require("path");
 const vscode = require("vscode");
 const { Backend } = require("./backend");
 const { goToSource } = require("./editor");
+const { explainFailure } = require("./failure");
 const { SourceRequests } = require("./sources");
 
 const VIEW_TYPE = "najaSchematic.view";
 const FOUND = /"response"\s*:\s*"find_source_response"/;
-const LOG_TAIL = 12;  // log lines shown in the panel when loading fails
+const LOG_TAIL = 200;  // log lines kept to say why loading failed
+const LOG_SHOWN = 12;  // of them, those shown when naja gave no reason
 
 class SchematicView {
   /**
@@ -90,10 +92,12 @@ class SchematicView {
         this.log.error(`naja-schematic ended: ${how}`);
         this.ended = true;
         this.dropFinds();
+        const why = this.answered ? null : explainFailure(this.tail, args);
         this.setStatus({
           text: this.answered ? `The netlist server ended (${how}).`
                               : `The design couldn't be loaded (${how}).`,
-          detail: this.tail.join("\n"),
+          detail: this.tail.slice(-LOG_SHOWN).join("\n"),
+          ...why,
           failed: true,
         });
       },
@@ -187,6 +191,7 @@ class SchematicView {
                 align-items: center; justify-content: center;
                 background: var(--vscode-editor-background); color: var(--vscode-foreground); }
       #status[hidden], #actions[hidden] { display: none; }
+      #text { max-width: 90%; text-align: center; }
       #detail { margin: 0; max-width: 90%; max-height: 50%; overflow: auto; white-space: pre-wrap;
                 color: var(--vscode-descriptionForeground);
                 font-family: var(--vscode-editor-font-family); }

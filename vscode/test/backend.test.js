@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { designArguments } = require("../src/design");
+const { explainFailure } = require("../src/failure");
 const { Backend, findBackend, lineSplitter, probe } = require("../src/backend");
 
 const python = process.env.NAJA_SCHEMATIC_TEST_PYTHON;
@@ -41,7 +42,7 @@ test("an interpreter that doesn't run is reported once", async () => {
 const designs = {
   SystemVerilog: [["sv/two_tops.sv"], { top: "second", defines: ["A", "B=1"] }],
   "a file list": [["flist"], {}],
-  "RTL in .v files": [["constants/top.v"], { verilog: "rtl" }],
+  "RTL in a .v file": [["constants/top.v"], {}],
   "a netlist with Liberty": [["gate_polarity/top.v"], { liberty: ["gate_polarity/cells.lib"] }],
   "a netlist with unknown cells": [["unknown_cells/design.v"],
     { allowUnknownDesigns: true, yosysSrc: true, sourceRoots: ["sources"],
@@ -77,3 +78,25 @@ test("a design that doesn't load ends the process, saying why", needsNaja, async
   assert.equal(how, "exit code 1");
   assert.match(lines.join("\n"), /nowhere\.v/);
 });
+
+// What explainFailure() reads is what naja says today.
+const incomplete = {
+  "RTL": ["top.v", "module top(input a, output y); wire n = ~a; missing u(n, y); endmodule\n"],
+  "a netlist": ["top.v", "module top(a, y); input a; output y; missing u(.A(a), .Y(y)); endmodule\n"],
+  "VHDL": ["top.vhd", "entity top is port(a: in bit; y: out bit); end;\narchitecture r of top is begin\n" +
+    "u: entity work.missing port map(a => a, y => y);\nend;\n"],
+};
+for (const [kind, [name, text]] of Object.entries(incomplete)) {
+  test(`what ${kind} lacks is named`, needsNaja, async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "njs-"));
+    t.after(() => fs.rmSync(directory, { recursive: true }));
+    const file = path.join(directory, name), lines = [];
+    fs.writeFileSync(file, text);
+    const args = designArguments([file], {}, directory);
+    await new Promise((resolve) => new Backend(python, args, __dirname,
+      { message() {}, log: (line) => lines.push(line), exit: resolve }));
+    const why = explainFailure(lines, args);
+    assert.match(why.text, /: missing isn't defined\./);
+    assert.doesNotMatch(why.detail, /Traceback/);
+  });
+}

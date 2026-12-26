@@ -44,5 +44,21 @@ module.exports = async () => {
   await until("the failure", () => broken.status?.failed);
   assert.match(broken.status.text, /couldn't be loaded/);
   assert.notEqual(broken.status.detail, "");
+  assert.doesNotMatch(broken.status.detail, /Traceback/);
   broken.panel.dispose();
+
+  // One RTL .v file is read as RTL; a module defined elsewhere is named, and
+  // drawn as a box once unknown modules are allowed.
+  const rtl = vscode.Uri.joinPath(workspace, "core.v");
+  fs.writeFileSync(rtl.fsPath, "`timescale 1ns/1ps\nmodule core(input a, output y);\n" +
+    "  wire n = ~a;\n  SRAM u_sram(.A(n), .Y(y));\nendmodule\n");
+  await vscode.workspace.getConfiguration("najaSchematic", workspace).update("top", undefined);
+  const lacking = await opened("najaSchematic.open", rtl);
+  await until("the failure", () => lacking.status?.failed);
+  assert.match(lacking.status.text, /SRAM isn't defined/);
+  await vscode.workspace.getConfiguration("najaSchematic", workspace).update("allowUnknownDesigns", true);
+  page = record(lacking);
+  lacking.receive({ type: "command", run: lacking.run, command: "reload" });  // Try Again
+  assert.match(await drawing(lacking, page), /data-path="u_sram"/);
+  lacking.panel.dispose();
 };

@@ -146,7 +146,7 @@
           "type": "string",
           "enum": ["auto", "netlist", "rtl"],
           "enumDescriptions": [
-            "One .v file is a gate-level netlist; several, or .v with .sv, are RTL",
+            "One .v file is a gate-level netlist or RTL, by what it contains; several, or .v with .sv, are RTL",
             "Always a gate-level netlist",
             "Always RTL, elaborated as SystemVerilog"
           ],

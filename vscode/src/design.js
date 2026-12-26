@@ -3,6 +3,7 @@
 "use strict";
 
 const path = require("path");
+const { isRtlFile } = require("./verilog");
 
 // ".v.gz" is a ".v": naja reads a compressed file as it is.
 const extension = (file) => path.extname(file.replace(/\.gz$/i, "")).toLowerCase();
@@ -32,7 +33,8 @@ function designArguments(files, settings, folder) {
   if (settings.liberty?.length) args.push("--liberty", ...settings.liberty.map(resolve));
 
   const isNetlist = !vhdl.length && !systemVerilog.length && !lists.length &&
-    (settings.verilog === "netlist" || (settings.verilog !== "rtl" && verilog.length === 1));
+    (settings.verilog === "netlist" ||
+     (settings.verilog !== "rtl" && verilog.length === 1 && !isRtlFile(verilog[0])));
   if (isNetlist) {
     if (verilog.length > 1) throw new Error("Only one gate-level Verilog netlist can be loaded.");
     args.push("--verilog", verilog[0]);
