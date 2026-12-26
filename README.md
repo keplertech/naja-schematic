@@ -6,6 +6,7 @@
 [![codecov](https://codecov.io/gh/keplertech/naja-schematic/graph/badge.svg?branch=main)](https://codecov.io/gh/keplertech/naja-schematic)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/keplertech/naja-schematic)
 [![Live demo](https://img.shields.io/badge/live_demo-in_your_browser-2f6fde)](https://keplertech.github.io/naja-schematic/)
+[![VSCode extension](https://img.shields.io/badge/VSCode-extension-2f6fde)](https://marketplace.visualstudio.com/items?itemName=keplertech.naja-schematic)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb)
 
 An interactive schematic viewer for SystemVerilog and VHDL RTL and for
@@ -13,8 +14,9 @@ gate-level Verilog netlists, built on
 [naja](https://github.com/najaeda/naja): browse the design hierarchy, trace
 a signal back to its drivers, and jump from any gate to the source line it
 came from. It runs in a browser with nothing to install (naja itself is
-compiled to WebAssembly and elaborates the design in the page), as a
-desktop app (macOS, Linux), or inside a Jupyter/Colab/VSCode notebook.
+compiled to WebAssembly and elaborates the design in the page), in a VSCode
+editor tab, as a desktop app (macOS, Linux), or inside a Jupyter/Colab/VSCode
+notebook.
 
 > **Note:** This is a beta. Expect rough edges and breaking changes.
 
@@ -28,6 +30,13 @@ open-source designs, read and drawn entirely in the page: a gate-level
 RISC-V core (tinyRocket, SkyWater 130 nm cells), a RISC-V core as
 SystemVerilog RTL (Ibex), a POWER core as VHDL RTL (Microwatt), and a
 floating-point fused multiply-add unit as SystemVerilog RTL (FPnew).
+
+**In VSCode**: install the [Naja Schematic
+extension](https://marketplace.visualstudio.com/items?itemName=keplertech.naja-schematic)
+(a preview), then right-click a Verilog, SystemVerilog or VHDL file and choose
+**Open Schematic**. Go from a gate to its source in the editor, and from a line
+of source to what it became in the schematic. See
+[its README](vscode/README.md) for its settings.
 
 **In a notebook**: no install needed, [open the getting-started notebook
 in Colab](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb),
