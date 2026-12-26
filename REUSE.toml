@@ -37,6 +37,7 @@ path = [
   "demo/designs/cva6/cva6.f",
   "demo/designs/cvfpu/cvfpu.f",
   "demo/designs/ibex/ibex.f",
+  "demo/designs/opentitan/aes.f",
   "demo/designs/serv/hello.vcd.gz",
   "demo/designs/serv/hello_tb.v",
   "demo/designs/serv/serv.f",
