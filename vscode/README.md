@@ -61,8 +61,10 @@ With `"najaSchematic.yosysSrc": true`, Go to Source leads from a Yosys netlist's
 gates to their RTL, and Show in Schematic from the RTL to the gates; list the directories its relative paths start from in
 `najaSchematic.sourceRoots`.
 
-One `.v` file alone is read as a gate-level netlist; set
-`"najaSchematic.verilog": "rtl"` if yours is RTL. Relative paths in a `.f` file
+One `.v` file alone is read as RTL if it has anything a gate-level netlist
+doesn't (operators, `always`, directives, ...), else as a netlist; set
+`najaSchematic.verilog` to `"rtl"` or `"netlist"` to choose. RTL needs all its
+modules: select their files together, or name them in a `.f` file. Relative paths in a `.f` file
 start at the workspace folder (`najaSchematic.workingDirectory`).
 
 ## Development
