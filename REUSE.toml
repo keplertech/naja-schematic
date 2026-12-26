@@ -54,6 +54,8 @@ path = [
   "docs/source_information.md",
   "vscode/.vscodeignore",
   "vscode/README.md",
+  "vscode/media/icon.png",
+  "vscode/media/icon.svg",
   "vscode/media/webview.js",
   "vscode/package.json",
   "vscode/src/backend.js",
