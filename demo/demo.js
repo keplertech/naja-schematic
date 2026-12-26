@@ -144,6 +144,55 @@ var NAJA_DEMO_DESIGNS = {
            'classifier that recognizes special values',
     hint: 'Right-click a box and choose Show Sources to read its RTL.'
   },
+  cva6: {
+    title: 'CVA6',
+    kind: 'rtl',
+    source: {url: 'https://github.com/openhwgroup/cva6/tree/bc70d82da186048a64b95060fb22f388895a2909',
+             label: 'openhwgroup/cva6 @ bc70d82', what: 'Source'},
+    summary: 'An application-class RISC-V core, in its 32-bit embedded ' +
+             'configuration (cv32a60x), as SystemVerilog RTL: naja elaborates ' +
+             'it in your browser, about 125,000 cells.',
+    // Its RTL and the leading-zero counter it uses from common_cells, at
+    // their place under designs/, and the file list naming them.
+    dir: 'designs/',
+    files: {
+      'cva6/vendor/pulp-platform/common_cells/src/': ['cf_math_pkg.sv', 'popcount.sv', 'shift_reg.sv'],
+      'cva6/vendor/pulp-platform/obi/src/': ['obi_pkg.sv'],
+      'cva6/core/include/': ['ariane_pkg.sv', 'bp_types.svh', 'build_config_pkg.sv',
+        'config_pkg.sv', 'cvxif_types.svh', 'riscv_pkg.sv', 'rvfi_types.svh',
+        'utils_macros.svh', 'ypb_types.svh'],
+      'cva6/config/target/cv32a60x/': ['rtl_cfg_pkg.sv'],
+      'cva6/core/': ['alu.sv', 'alu_wrapper.sv', 'ariane_regfile_ff.sv', 'branch_unit.sv',
+        'commit_stage.sv', 'compressed_decoder.sv', 'controller.sv',
+        'csr_buffer.sv', 'csr_regfile.sv', 'cva6.sv', 'cva6_example_obi.sv',
+        'cva6_pipeline.sv', 'cva6_rvfi_probes.sv', 'cva6_top.sv',
+        'cvxif_compressed_if_driver.sv', 'cvxif_fu.sv',
+        'cvxif_issue_register_commit_if_driver.sv', 'decoder.sv',
+        'ex_stage.sv', 'id_stage.sv', 'instr_realign.sv',
+        'issue_read_operands.sv', 'issue_stage.sv', 'load_store_unit.sv',
+        'load_unit.sv', 'lsu_bypass.sv', 'mult.sv', 'multiplier.sv',
+        'raw_checker.sv', 'scoreboard.sv', 'serdiv.sv', 'store_buffer.sv',
+        'store_unit.sv'],
+      'cva6/core/frontend/': ['bht.sv', 'frontend.sv', 'frontend_bp.sv', 'frontend_bp_tables.sv',
+        'frontend_dispatch.sv', 'frontend_fetch_phys.sv', 'frontend_pcgen.sv',
+        'frontend_predictor.sv', 'instr_queue.sv', 'instr_scan.sv', 'ras.sv'],
+      'cva6/core/cache_subsystem/': ['cva6_obi_adapter_subsystem.sv'],
+      'cva6/core/pmp/src/': ['pmp.sv', 'pmp_data_if.sv', 'pmp_fetch_check.sv'],
+      'cva6/vendor/pulp-platform/obi/include/obi/': ['typedef.svh'],
+      'common_cells/src/': ['lzc.sv'],
+      'common_cells/include/common_cells/': ['assertions.svh']
+    },
+    systemverilog: ['cva6/cva6.f'],
+    // The core and its bus adapter, configured: cva6 alone has no configuration.
+    top: 'cva6_example_obi',
+    trace: [{path: ['i_cva6_top', 'cva6_example_obi_i_cva6_top_gen_cva6_i_cva6',
+      'i_cva6_pipeline'], terminal: 'icache_flush_o'}],
+    shown: 'what makes the core flush its instruction cache (icache_flush_o): ' +
+           'the request traced back from the controller through the commit ' +
+           'stage to the scoreboard, the store buffer (are its stores done?) ' +
+           'and a control register',
+    hint: 'Right-click a box and choose Show Sources to read its RTL.'
+  },
   serv: {
     title: 'SERV',
     kind: 'rtl',

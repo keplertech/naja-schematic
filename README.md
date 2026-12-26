@@ -25,10 +25,11 @@ notebook.
 ## Quick start
 
 **In your browser**: nothing to install, [open the live
-demo](https://keplertech.github.io/naja-schematic/) and explore five
+demo](https://keplertech.github.io/naja-schematic/) and explore six
 open-source designs, read and drawn entirely in the page: a gate-level
 RISC-V core (tinyRocket, SkyWater 130 nm cells), a RISC-V core as
-SystemVerilog RTL (Ibex), a POWER core as VHDL RTL (Microwatt), a
+SystemVerilog RTL (Ibex), a larger one (CVA6, in its 32-bit embedded
+configuration), a POWER core as VHDL RTL (Microwatt), a
 floating-point fused multiply-add unit as SystemVerilog RTL (FPnew), and a
 bit-serial RISC-V core as Verilog RTL (SERV), beside the waveforms of a
 program running on it: move the cursor to read each wire's value on the

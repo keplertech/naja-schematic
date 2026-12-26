@@ -76,12 +76,14 @@
         </p>
         <h3>The designs</h3>
         <p>
-          Four open-source cores. tinyRocket is a gate-level netlist,
+          Five open-source cores and a floating-point unit. tinyRocket is a gate-level netlist,
           synthesized to the open SkyWater 130 nm high-density standard
           cells, whose Liberty file defines the gates (memories are left as
           empty modules). Ibex is SystemVerilog RTL as its authors wrote it:
           naja elaborates it in your browser into word-level operators,
           multiplexers and flip-flops, each pointing back to its source line.
+          CVA6, a larger RISC-V core in its 32-bit embedded configuration, and
+          FPnew's fused multiply-add unit are SystemVerilog RTL too.
           Microwatt, a POWER core, is VHDL RTL, elaborated the same way: at
           about 100,000 cells it takes a few more seconds to load. SERV, a
           bit-serial RISC-V core small enough to see whole, opens beside the

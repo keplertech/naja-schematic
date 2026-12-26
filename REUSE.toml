@@ -34,6 +34,7 @@ path = [
   "demo/README.md",
   "demo/assemble_site.py",
   "demo/designs.toml",
+  "demo/designs/cva6/cva6.f",
   "demo/designs/cvfpu/cvfpu.f",
   "demo/designs/ibex/ibex.f",
   "demo/designs/serv/hello.vcd.gz",
