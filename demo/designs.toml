@@ -187,6 +187,94 @@ license = "Apache-2.0"
 [designs.groups.files]
 "include/common_cells/assertions.svh" = "d39c7afa893656e235b0019233c1bcf12491cd421639791c827cc53236bd4841"
 
+# openhwgroup/cva6 at bc70d82: the files cva6_example_obi (the core with its OBI bus)
+# needs in the cv32a60x configuration, and the project's LICENSE, which covers the
+# files carrying no notice. Not its copy of common_cells' lzc.sv, whose header still
+# forbids redistribution: the released one, common_cells' above, replaces it.
+[[designs]]
+name = "cva6"
+repository = "https://github.com/openhwgroup/cva6"
+commit = "bc70d82da186048a64b95060fb22f388895a2909"
+
+[[designs.groups]]
+copyright = ["2013-2025 ETH Zurich and University of Bologna", "2023-2026 Thales", "2024 Robert Bosch GmbH", "the CVA6 project's contributors"]
+license = "SHL-0.51"
+[designs.groups.files]
+"LICENSE" = "b41106a9d0de1cf6ab4ea56bedf677503085c0570248f37fe2cdf657a5e72601"
+"core/alu.sv" = "e3ecc6fab8f0fda1813e02707706a42dd02a24d6cd5dec3540d99ff36a3e7c19"
+"core/alu_wrapper.sv" = "b2de99f62b1d6bda465c4354ba9f88be9c6e0908d524fffb45ab5d8ccdc7a22c"
+"core/ariane_regfile_ff.sv" = "e8b86693adf85bcdbfb40b650698fc38f675d840213be55eff1468bff273e95f"
+"core/branch_unit.sv" = "908770234013214618cec00c63bac396b087f5a11d80e33c9c0f3f68fb0bb72c"
+"core/commit_stage.sv" = "bfd85fe7a9e1b46bb8e29a9c7b42a290edc92badd15428f3a6c90390dde1ebc3"
+"core/compressed_decoder.sv" = "865fd8a37e02ac341c6e4fa1e739e1964f19f6fc7948e19ca0e4652d0a21c92c"
+"core/controller.sv" = "5e302c4b31a4b30225ec0a1693fee84e009a9352d2b6b6e6c583b7d615703b97"
+"core/csr_buffer.sv" = "c185b978ccb95fbdf41f3794b5b0a9de54763710d4ad0d9592c4ce114bb7de17"
+"core/csr_regfile.sv" = "e049e1f2097125e860df05bbf6e59bcb956eaeb2a43f440339ba470fd8fb8825"
+"core/cva6.sv" = "21fc39187c952fb4dfa29fdad7902e7e4fcb3221e1692641b82768e80d833b10"
+"core/cva6_pipeline.sv" = "f117c5d61c2daed49e67c7a8d3844970bf447d6aee76ba909e38de6509b6c142"
+"core/decoder.sv" = "3fdc5206600ae32d6026498bf341e7f72add2c78f9bc5a49eb536848e5f8fc25"
+"core/ex_stage.sv" = "1bdab40ce3ec2733ac104f530603d6b602ab6eb3652e4b10dd2feee9538bec13"
+"core/frontend/frontend.sv" = "e232f1842f964dc95c9303a8f18c4f9c861689fa4b2e65ed323eb609422270be"
+"core/frontend/frontend_bp.sv" = "93f81120a6723221f1b10ed099d55566f08ac7a00011b8bdc67b0693a1a9f371"
+"core/frontend/frontend_bp_tables.sv" = "604509194a690b1120ae5e3ea95776fac67d023880229f8d14867fb2387d5e41"
+"core/frontend/frontend_dispatch.sv" = "844dbbad0329653619f7a90780a683f596f75f20517a4edbd1f1ab52c0efc880"
+"core/frontend/frontend_fetch_phys.sv" = "39f815acf7418297de1bfa835a9afba05436b00f7f7505d52e971bc19b114ebf"
+"core/frontend/frontend_pcgen.sv" = "458038dec51a91354a2c245e677291ba0f027f7d239317c65799a0e10d54ef64"
+"core/frontend/frontend_predictor.sv" = "6e9ba7fcdf2bd42cefff4107dbdfaf36a7ba8f7b8e8bfc00277766c0e6f7e87a"
+"core/frontend/instr_queue.sv" = "792ba07d887ca520177b0fe815b7e40bb3c086502c5e3d402df88dd9c08b777f"
+"core/id_stage.sv" = "25c28e380d4326c15f8d28ecb582345623bb58fa4478e1f09b9c59ea400718f9"
+"core/include/ariane_pkg.sv" = "9879d913ed6a6c79a8013963e490dabca8ffe3cc2da688a61827a4279446083f"
+"core/include/bp_types.svh" = "08d096cb2f6bbe8fd85712fb8b07178f3730dc061a47f85fbab9d0f84bf5dcde"
+"core/include/build_config_pkg.sv" = "d84ac4af5b0e20cd397d44f551ded0ec0dfef39c22b9fea68bdd7d396ead0160"
+"core/include/cvxif_types.svh" = "e57320a9a858ec348aabd0dafa1c96338a9d09a09c856e6fb32ac260c935df6d"
+"core/include/riscv_pkg.sv" = "064bc9cbea4c9f81e01bcdfc9e0820a479eacd9dfa970efe688e8cf2a0edba39"
+"core/include/rvfi_types.svh" = "3883703d31029ac12fa3798fec0677755d1e840a7655d113fdc2f1585ecc6925"
+"core/instr_realign.sv" = "acfa680608de1b3436e577c8f41e4e57412ad8b8b8c9d9624960307ccd852b02"
+"core/issue_read_operands.sv" = "806379d2caee185cc99d665dcf6b47f1e7d1425762c04392dd2bc370ba8b0cf6"
+"core/issue_stage.sv" = "d8e9967d132f63982232b67eea7413ba36b00b5045911ff1989d329c245304d1"
+"core/load_store_unit.sv" = "33ad4d700b56d7d949194a4a5bddc9de742cd3f2b2f857756fb48c50c028d3d3"
+"core/load_unit.sv" = "70b9b727d3d90d512d41193340f3f7b38f08f41893d0afc578e036b9df4ffa98"
+"core/lsu_bypass.sv" = "f7c80143f6edaaf1dd9866e0b59a547469000946ef79022d37fea679f2e50237"
+"core/mult.sv" = "73b6e4aaeb975fe68dc49c70caeaaf4e14612cb05d5a2430b0a3286931d1be99"
+"core/multiplier.sv" = "f54116064f357c9ed34ead67a85153337df3c75ab2275a3d4ba08a7c7f264ef2"
+"core/pmp/src/pmp.sv" = "ec194c907e707b3380b5271b7e1650dbdcbe6dfacd6c4c96537cc98cca80ad3b"
+"core/pmp/src/pmp_data_if.sv" = "482564a209670bf85b7b9ba146c89ca5057a7df62bc64d1edaba5a47fec04223"
+"core/pmp/src/pmp_fetch_check.sv" = "beb556b986a029465d3340484f08c758fd9fafd9f0338ff876104f9cff8bbb19"
+"core/scoreboard.sv" = "7662e7a0ad37668c221e7c837992504c3f758777ad247ec6f6f2d3a2ab20e7e5"
+"core/serdiv.sv" = "7b4d4b0be7512ec025fd3f4cec4e140e2f4466115237dd244fabc6b2095425f6"
+"core/store_buffer.sv" = "ecdfdb28869a3289bae9bd0a027285cac7f617fb3f61adda8d6c32aac9d313f0"
+"core/store_unit.sv" = "0d6d099ad569085ffb7ae46cfc230dbb1ae62f84ea20eb6309e885bbc3fccdfa"
+"vendor/pulp-platform/common_cells/src/cf_math_pkg.sv" = "afc32fcae21f6cbb834c5ee602a1aaee1b518fc436a86d4fe1b97942473d35c8"
+"vendor/pulp-platform/common_cells/src/popcount.sv" = "e01dc8c6b0e36bbea5229f12686fbc97ee251133cf9b7bbcf5d91c084aff6822"
+"vendor/pulp-platform/common_cells/src/shift_reg.sv" = "73fd475108016aa3ff5f940324e6bbf627a13bb8404e285b86876d3e948ff622"
+"vendor/pulp-platform/obi/include/obi/typedef.svh" = "ea765395d8f1c814dc0aca602d792f8b25ffe744545d6c078a9d2b854bd92269"
+"vendor/pulp-platform/obi/src/obi_pkg.sv" = "ef0391fdc1b40604b6d843eea406c9ef9e1f9d49a076c1cfd940c73a567d1c0a"
+
+[[designs.groups]]
+copyright = ["2022-2026 Thales", "2018-2019 ETH Zurich and University of Bologna", "2018 Florian Zaruba, ETH Zurich", "2024 PlanV Technologies"]
+license = "Apache-2.0 WITH SHL-2.0"
+[designs.groups.files]
+"config/target/cv32a60x/rtl_cfg_pkg.sv" = "10f65e1c5ee7e6ca45c9f7a3f973809b48b96b28976de00c4d9f6049472eccfd"
+"core/cache_subsystem/cva6_obi_adapter_subsystem.sv" = "4afee2d36b49d2fba0cd82af02f370b32bde0375e61a0e2ba2664fa80b119be5"
+"core/cva6_example_obi.sv" = "dfd2e1985dcb6c20fb100d4be48e91ed39accc326764ad22a39c8037c9ad8a5e"
+"core/cva6_rvfi_probes.sv" = "59335d419b46d3e9e9a85f36bf704606c87a4678aa9de5f998e77066a50f57c5"
+"core/cva6_top.sv" = "86df1b93057322ef29de389aa224370253d84fe00f72cafafbea9050af2f4241"
+"core/cvxif_compressed_if_driver.sv" = "2fe0ba9b36d4c2c1bb216eef3863ecf60f280362a91faebdd71fdd2698fbd70f"
+"core/cvxif_fu.sv" = "e70b31605e8e9d16f0697f763b5fbf3400624b4fa6c595a5aa42339faf4220d3"
+"core/cvxif_issue_register_commit_if_driver.sv" = "a102e2585292b85c38c12276bff9e95c5d93b6730c6fcf4959faa53f79513666"
+"core/frontend/bht.sv" = "5831fef43f79d462195d30aa072883bc1d404146d0f32756d4aea7b59a229c37"
+"core/frontend/instr_scan.sv" = "2e6f5a31e4032272b1799dd1a8aab6702ab22795a2d232a873d001e802efb1a0"
+"core/frontend/ras.sv" = "6c9d8d1c72dffdaa55022b4d48026c7fc197c9783d39038bd47ab4a5a7bbe5a0"
+"core/include/config_pkg.sv" = "b5080c1ea0814eeb81bc4aee93f03ddaa7df79a1b8d30f54aae9cedcb2622367"
+"core/include/utils_macros.svh" = "eb193d3368fd64e3a953e4685d12bc60ba2be9d80c0fd891a7f324d31cb43bdf"
+"core/include/ypb_types.svh" = "482181d2c144a6d24aadc2ae523d951d874d2723f81b6269c5a8acad7d7e6df2"
+
+[[designs.groups]]
+copyright = ["2024 Thales DIS France SAS"]
+license = "Apache-2.0 WITH SHL-2.1"
+[designs.groups.files]
+"core/raw_checker.sv" = "9a60765187a1b46803f45cd617e46f1b7c8a9c012e026ff454f8e57432b32742"
+
 # olofk/serv at f200eb2: the files serv_rf_top (the core with its register file)
 # needs, and the project's LICENSE. Its trace: demo/designs/serv/hello_tb.v.
 [[designs]]
@@ -240,5 +328,7 @@ commit = "31ba1a50e5397e00a304dbadc76531740e89ee48"
 [licenses.files]
 "text/CC-BY-4.0.txt" = "d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744"
 "text/SHL-0.51.txt" = "3a8703a66bc3ac9a0c001549499b2528b01bc0e5a12c6fd968f7551e5b320448"
+"text/SHL-2.0.txt" = "0d4bb5faca4b9bb1b22a56369bc7f3380a8ee5a2d228f0ebcd2fe95d8b10a62f"
+"text/SHL-2.1.txt" = "6fa7fc99563ae8b86d910c33820be9af08052b7c527bd61d5661b0c2cbd623e9"
 "text/EUPL-1.2.txt" = "57fb42fbcd0b037ce528ed8f72f1ec095d67bc6825ecf1448ff39be1fe68a4b4"
 "text/ISC.txt" = "521c6f0ed8e64736684f89843d16a4df6b4b7449acbcfc6ca6630a3037ca8c53"
