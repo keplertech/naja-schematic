@@ -880,7 +880,10 @@ named by its driver's net (`Item::netName`, `displayNetLabel()` for an
 unnamed one): the SVG's `data-net`, and the bus label. A tree carrying
 several bits is named by all of them (`busWireName()`, from each bit's
 net id and bit, `NetWire::bitNets`): `z[3:0]` for one bus net's bits,
-else the nets' names listed. Older hosts send
+else the nets' names listed. On screen a bus name goes by the wire's slash
+where it covers no other name, box or wire and doesn't read as the next
+wire's; with no such place it's left out (`drawRoute()`; `data-net` keeps
+it). Older hosts send
 no net: the driver pin's label is used. Each drawn wire tree also keeps
 its net as `get_sources`/`get_properties` address one (`NetAddress`:
 the design's instance path, `net_id`, `bit`; `NetRoute::net`) -- read

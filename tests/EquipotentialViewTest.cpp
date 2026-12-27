@@ -3082,6 +3082,64 @@ TEST_F(SchematicClicks, ABusCrossesAModulesFrameThroughOnePin) {
   for (const auto& r : sv().routes) EXPECT_TRUE(r.isBus);
 }
 
+TEST_F(SchematicClicks, BusNamesKeepOffFramePinNames) {
+  // Buses named after the module's long pins: the names on their wires, on
+  // both sides of the frame's edge, cover neither the pins' nor each other;
+  // one with no room for that is left out.
+  for (int buses : {1, 3}) {
+    EquipotentialView::resetLayout();
+    for (auto* eq : eqs) delete eq;
+    eqs.clear();
+    for (int bus = 0; bus < buses; ++bus)
+      for (int bit = 0; bit < 4; ++bit) {
+        const std::string sel = "[" + std::to_string(bit) + "]";
+        const std::string name = "long_bus_name_" + std::to_string(bus) + "_i";
+        Equipotential e = busBitIntoModule(bit, "g", 0);
+        e.terms[0].name = name;
+        e.terms[0].child_id = unsigned(bus);
+        e.terms[0].net = name + sel;
+        e.terms[0].netId = unsigned(bus);
+        e.terms[0].netBit = bit;
+        e.occurrences[0].term.net = name + sel;
+        e.occurrences[0].term.netId = 10u + unsigned(bus);
+        e.occurrences[0].term.netBit = bit;
+        e.occurrences[0].term.name = "A" + std::to_string(bus);
+        e.occurrences[0].term.child_id = unsigned(bus);
+        e.graph->nodes[0].net = e.graph->nodes[1].net = name + sel;
+        e.graph->edges[0].pin.name = name;
+        e.graph->edges[0].pin.child_id = unsigned(bus);
+        add(e);
+      }
+    frame(3);
+    const std::string svg = EquipotentialView::exportSvg();
+    struct Text { std::string s; float x, y, w, h; };
+    std::vector<Text> texts;
+    const std::regex re("<text x=\"([-0-9.]+)\" y=\"([-0-9.]+)\"[^>]*font-size=\"([-0-9.]+)\"[^>]*textLength=\"([-0-9.]+)\"[^>]*>([^<]*)<");
+    for (std::sregex_iterator it(svg.begin(), svg.end(), re), end; it != end; ++it)
+      if ((*it)[5].str().rfind("long_bus_name_", 0) == 0)
+        texts.push_back({(*it)[5], std::stof((*it)[1]), std::stof((*it)[2]), std::stof((*it)[4]), std::stof((*it)[3])});
+    // Per bus the flag's name and the frame pin's; with room for it, one on
+    // the wire outside too (the wire inside is shorter than its name).
+    if (buses == 1) EXPECT_EQ(texts.size(), 3u) << svg;
+    else EXPECT_GE(texts.size(), 2u * size_t(buses)) << svg;
+    for (size_t i = 0; i < texts.size(); ++i)
+      for (size_t j = i + 1; j < texts.size(); ++j) {
+        const Text &a = texts[i], &b = texts[j];
+        const bool apart = a.x + a.w <= b.x || b.x + b.w <= a.x || std::abs(a.y - b.y) >= 0.75f * std::min(a.h, b.h);
+        EXPECT_TRUE(apart) << a.s << " at " << a.x << "," << a.y << " covers " << b.s << " at " << b.x << "," << b.y;
+      }
+    // Nor does one under its wire read as the next wire's.
+    for (const Text& t : texts)
+      for (const auto& r : sv().routes)
+        for (const auto& seg : r.segments) {
+          const float below = seg.a.y - t.y;
+          if (std::abs(seg.a.y - seg.b.y) > 0.5f || below < 0.f || below > 0.5f * t.h) continue;
+          if (std::min(seg.a.x, seg.b.x) >= t.x + t.w || std::max(seg.a.x, seg.b.x) <= t.x) continue;
+          EXPECT_EQ(r.netName, t.s);
+        }
+  }
+}
+
 TEST_F(SchematicClicks, ABusWhoseBitsGoApartInsideAModuleIsAPinPerGroup) {
   // d[3:2] to g and d[1:0] to h: two nets' wires are never one tree, on
   // the frame's edge or, outside it, on the sheet's.
