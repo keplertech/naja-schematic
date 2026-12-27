@@ -1149,7 +1149,11 @@ and term). With Show Hierarchy it stays where the box had it: on the
 frame's edge (`InstanceShape::onFrameEdge`, inputs left, outputs right),
 kept out of the placement and put level with what it leads to inside
 (`stackEdgePins()`, as frame pins), drawn as a frame pin with an open
-stub outside the edge -- a click loads its net outside. Without frames
+stub outside the edge -- a click loads its net outside. The bits of a
+bus are one pin by the frame pins' rule (`groupBusBits()`,
+`mergeEdgePins()`: together while they come from one pin and lead to the
+same ones), keyed as the box's bus pin, so a double-click splits or merges
+it and a bus expanded on the box stays so once opened. Without frames
 it's a flag among the contents, placed like a box and turned into a
 flag (`modelName` "port", a non-empty path) once laid out, but a
 hierarchical pin's (`InstanceShape::hierPin`, set either way): notched,
@@ -1847,7 +1851,9 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   `focus_instance`, and drawn highlighted in both views. A net is set by
   clicking its wires in the schematic (`SchematicInteraction::pickWire`,
   tried after pins and before box bodies) and drawn with a halo
-  (`NetRoute::selected`); it's view-only, not reported to the host. Its listener (installed in `AppLogic.cpp`) reports
+  (`NetRoute::selected`), a ring marking its driving end
+(`NetRoute::startAt`); a wire's menu offers Go to Driver, which follows
+the net back through frame pins (`routeDriver()`). Its listener (installed in `AppLogic.cpp`) reports
   each instance change to the host. `NetlistTree` reveals selections made outside it by comparing
   `revision()`. Cleared on every fresh `root_response`/`root_loaded`.
 - **`SchematicLayout`** — the schematic's pure geometry, split out of

@@ -82,6 +82,11 @@ public:
         // (SelectionStore): drawn over a selection-colored halo.
         SchematicNetRef ref;
         bool        selected = false;
+        // The pin it starts from (its driver, or a frame pin on the way
+        // from it): as drawn this frame, and just past its tick, where a
+        // selected net's driver mark goes.
+        int         srcInstance = -1, srcPortId = -1;
+        ImVec2      startAt;
         // Its net, as the host addresses it (NetWire::net): what the wire's
         // context menu asks Show Sources/Show Properties about.
         std::optional<NetAddress> net;

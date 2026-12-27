@@ -1601,6 +1601,9 @@ void SchematicView::drawNet(SchematicPainter* dl, const NetWire& net, const ImVe
     }
 }
 
+// Radius of the ring marking the selected net's driving end (drawRoute()).
+static constexpr float kDriverMarkBaseR = 5.0f;
+
 // The font size of a route's label placed by its driver pin (0: hidden).
 static float placedLabelFontSize(const SchematicView::NetRoute& route, float scale) {
     float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, scale);
@@ -1693,6 +1696,14 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
     if (dotR > 0.0f)
         for (const auto& j : route.junctions)
             dl->AddCircleFilled(worldToScreen(j, canvasPos, canvasSize), route.isBus ? dotR * 1.5f : dotR, colorAt(j));
+
+    // The selected net's driving end: a ring on the wire, by the pin.
+    if (route.selected) {
+        const float r = std::max(5.0f, kDriverMarkBaseR * transform.scale);
+        const ImVec2 at = worldToScreen(route.startAt, canvasPos, canvasSize);
+        dl->AddCircleFilled(at, r, pal().selection);
+        dl->AddCircleFilled(at, r * 0.5f, pal().canvas);
+    }
 
     // A host style's label, in the net's color, right past the driver pin
     // and above the wire: in the room the layout made for it.
