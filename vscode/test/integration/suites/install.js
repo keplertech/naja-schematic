@@ -1,4 +1,4 @@
-// No interpreter has the package: it's offered, installed and used.
+// The extension has no environment of its own yet: it's offered, made and used.
 "use strict";
 
 const assert = require("node:assert/strict");

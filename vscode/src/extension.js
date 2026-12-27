@@ -1,12 +1,11 @@
 "use strict";
 
-const { execFile } = require("child_process");
 const path = require("path");
-const { promisify } = require("util");
 const vscode = require("vscode");
 const { findBackend } = require("./backend");
 const { designArguments, resolvePath } = require("./design");
 const { registerSourceDocuments, showInSchematic } = require("./editor");
+const { installPackage, updatePackage, venvPython } = require("./package");
 const { SchematicView } = require("./view");
 
 const SETTINGS = ["files", "top", "liberty", "defines", "verilog", "allowUnknownDesigns",
@@ -20,9 +19,9 @@ function settingsFor(uri) {
   return Object.fromEntries(SETTINGS.map((name) => [name, configuration.get(name)]));
 }
 
-const ownPython = () => process.platform === "win32"
-  ? path.join(context.globalStorageUri.fsPath, "venv", "Scripts", "python.exe")
-  : path.join(context.globalStorageUri.fsPath, "venv", "bin", "python");
+const UPDATE_INTERVAL = 60 * 60 * 1000;  // ms between two looks for a new release
+
+const ownVenv = () => path.join(context.globalStorageUri.fsPath, "venv");
 const systemPythons = () => process.platform === "win32" ? ["python", "py"] : ["python3", "python"];
 
 /** The interpreter selected in the Python extension, if that's installed. */
@@ -53,46 +52,62 @@ async function backendFor(uri, settings, folder) {
     if (choice) vscode.commands.executeCommand("workbench.action.openSettings", "najaSchematic.pythonPath");
     return null;
   }
-  const found = await findBackend([await selectedPython(uri), ...systemPythons(), ownPython()]);
-  if (found) return found;
+  // Else always the extension's own environment, at the latest release: any
+  // other may hold an older one, and isn't ours to upgrade.
+  preparing ??= ownBackend(uri).finally(() => { preparing = null; });
+  return preparing;
+}
+
+let preparing = null;  // ownBackend() running: pip mustn't run twice at once
+let updated = -Infinity;
+
+async function ownBackend(uri) {
+  const python = venvPython(ownVenv());
+  const installed = await findBackend([python]);
+  if (installed) {
+    // Not under an open schematic, whose process runs from these files.
+    if (views.size || Date.now() - updated < UPDATE_INTERVAL) return installed;
+    await update();
+    const found = await findBackend([python]);
+    if (found) return found;
+  }
   const choice = await vscode.window.showErrorMessage(
-    "Schematics need the naja-schematic Python package, which wasn't found. Install it from " +
-    "PyPI in an environment of this extension's own, or choose an interpreter that has it.",
+    "Schematics need the naja-schematic Python package. Install it from PyPI in an " +
+    "environment of this extension's own, kept at the latest release?",
     "Install", "Open Settings");
-  if (choice === "Install") return install();
+  if (choice === "Install") return install(uri);
   if (choice) vscode.commands.executeCommand("workbench.action.openSettings", "najaSchematic.pythonPath");
   return null;
 }
 
+/** Brings the package up to date; the installed one is still used when that fails. */
+function update() {
+  return vscode.window.withProgress({
+    location: vscode.ProgressLocation.Notification,
+    title: "Checking for a new naja-schematic...",
+  }, async () => {
+    try {
+      await updatePackage(ownVenv(), (text) => log.info(text));
+      updated = Date.now();
+    } catch (error) {
+      log.warn(`naja-schematic wasn't updated: ${error.stderr || error.message}`);
+    }
+  });
+}
+
 /** Installs the package from PyPI in a virtual environment in the extension's storage. */
-function install() {
+function install(uri) {
   return vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
     title: "Installing naja-schematic...",
   }, async () => {
-    const run = async (command, args) => {
-      log.info([command, ...args].join(" "));
-      const { stdout, stderr } = await promisify(execFile)(command, args, { maxBuffer: 1 << 26 });
-      if (stdout.trim()) log.info(stdout.trim());
-      if (stderr.trim()) log.info(stderr.trim());
-    };
     try {
       await vscode.workspace.fs.createDirectory(context.globalStorageUri);
-      const venv = path.join(context.globalStorageUri.fsPath, "venv");
-      let error = null;
-      for (const python of systemPythons()) {
-        try {
-          await run(python, ["-m", "venv", venv]);
-          error = null;
-          break;
-        } catch (e) {
-          error = e;
-        }
-      }
-      if (error) throw error;
-      await run(ownPython(), ["-m", "pip", "install", "--upgrade", "naja-schematic"]);
-      const found = await findBackend([ownPython()]);
+      await installPackage(ownVenv(), [await selectedPython(uri), ...systemPythons()],
+                           (text) => log.info(text));
+      const found = await findBackend([venvPython(ownVenv())]);
       if (!found) throw new Error("the installed package has no viewer");
+      updated = Date.now();
       return found;
     } catch (error) {
       log.error(String(error.stderr || error.message));
