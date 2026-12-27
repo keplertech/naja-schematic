@@ -107,6 +107,9 @@ static int                g_ctxExpressionId  = -1;
 // The wire right-clicked (its route in g_schematic.routes, copied: routes
 // are rebuilt every frame), for the net menu.
 static std::optional<SchematicView::NetRoute> g_ctxRoute;
+// The pin driving it, as focusObject() finds it ("Go to Driver"); nullopt
+// when no netlist pin does (a constant).
+static std::optional<EquipotentialView::FocusTarget> g_ctxDriver;
 
 // The review badge of an instance box or module frame (ReviewStore).
 // --- Opened instances (see openInstance()) ---
@@ -830,6 +833,49 @@ static std::optional<size_t> pickRoute(const ImVec2& wp) {
     return SchematicInteraction::pickWire(wires, wp, g_schematic.transform.scale);
 }
 
+// The drawn pin driving a wire tree: the one it starts from or, when that's
+// a frame pin, the one the net comes from on the frame's other side.
+static std::pair<const InstanceShape*, const Port*> routeDriver(const SchematicView::NetRoute& route) {
+    int instId = route.srcInstance, portId = route.srcPortId;
+    const InstanceShape* inst = nullptr;
+    const Port* port = nullptr;
+    // Each step crosses one frame's edge: never more than there are nets.
+    for (size_t step = 0; step <= g_schematic.nets.size(); ++step) {
+        InstanceShape* s = g_schematic.findInstanceById(instId);
+        const Port* p = s ? g_schematic.findPortById(*s, portId) : nullptr;
+        if (!p) break;
+        inst = s;
+        port = p;
+        if (!p->framePin) break;
+        const NetWire* from = nullptr;
+        for (const Port& other : s->ports) {
+            if (!other.framePin || other.innerFace == p->innerFace || other.name != p->name ||
+                other.lx != p->lx || other.ly != p->ly) continue;
+            for (const auto& n : g_schematic.nets)
+                if (n.dstInstance == s->id && n.dstPortId == other.id) { from = &n; break; }
+        }
+        if (!from) break;
+        instId = from->srcInstance;
+        portId = from->srcPortId;
+    }
+    return { inst, port };
+}
+
+// That pin by its ids, for focusObject().
+static std::optional<EquipotentialView::FocusTarget> driverTarget(const SchematicView::NetRoute& route) {
+    const Port* port = routeDriver(route).second;
+    if (!port) return std::nullopt;
+    const PortEquiRequest* r = nullptr;
+    if (auto it = g_portEquiByPortId.find(port->id); it != g_portEquiByPortId.end()) r = &it->second;
+    else if (auto bus = g_busTermByPortId.find(port->id); bus != g_busTermByPortId.end()) r = &bus->second;
+    if (!r) return std::nullopt;
+    EquipotentialView::FocusTarget t;
+    for (unsigned id : r->pathIds) t.path.push_back({ id, "" });
+    t.termId = r->termId;
+    t.bit    = r->bit;
+    return t;
+}
+
 static bool clickPin(const ImVec2& wp) {
     auto hit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale);
     if (!hit) return false;
@@ -1434,6 +1480,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         if (!pinHit)
             if (auto wire = pickRoute(wp)) {
                 g_ctxRoute = g_schematic.routes[*wire];
+                g_ctxDriver = driverTarget(*g_ctxRoute);
                 SelectionStore::selectNet(g_ctxRoute->ref);
                 notifyNetSelected(*g_ctxRoute);
             }
@@ -1524,6 +1571,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 g_provider->send(req.dump());
             };
             if (!g_ctxRoute->netName.empty()) ImGui::TextDisabled("%s", g_ctxRoute->netName.c_str());
+            if (ImGui::MenuItem("Go to Driver", nullptr, false, g_ctxDriver.has_value()))
+                EquipotentialView::focusObject(*g_ctxDriver);
             if (ImGui::MenuItem(SourceStore::menuLabel(), nullptr, false, net.has_value()) && g_provider) netRequest("get_sources");
             if (ImGui::MenuItem("Show Properties", nullptr, false, net.has_value()) && g_provider) netRequest("get_properties");
             ImGui::Separator();
@@ -1939,9 +1988,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // order they'd take expanded: orders the bus pin's loads (PlacePin::sub).
     std::map<int, int> bitIndexInMergedPin;
 
-    // An opened instance's pins with nothing outside in view, with Show
-    // Hierarchy: kept out of the placement, then put on the instance's frame
-    // edge, where the box had them (see below).
+    // An opened instance's pins with nothing outside in view, a shape per
+    // bit until groupBusBits() merges a bus's. With Show Hierarchy they're
+    // kept out of the placement, then put on the instance's frame edge,
+    // where the box had them (see below); without, placed as flags.
     std::vector<InstanceShape> edgePins;
     for (auto& [key, mi] : minsts) {
         // An opened instance's pin, alone on its net in view: on its frame's
@@ -1979,12 +2029,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 inst.onFrameEdge = true;
                 inst.w = inst.h = 0.f;
                 p.lx      = p.isInput ? 1.0f : -1.0f;
-                inst.ports.push_back(p);
-                edgePins.push_back(std::move(inst));
-                continue;
             }
             inst.ports.push_back(p);
-            g_schematic.instances.push_back(std::move(inst));
+            edgePins.push_back(std::move(inst));
             continue;
         }
         auto expIt = g_expandedInstances.find(key);
@@ -2250,6 +2297,226 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         auto it = logicalToRenderedPortId.find(pid);
         return it != logicalToRenderedPortId.end() ? it->second : pid;
     };
+    // A net with a graph is wired segment by segment, through pins on the
+    // frames' edges (SchematicLayout::splitNet). The pins are shared by every
+    // net on them: one slot each, by (frame, term, bit).
+    struct FramePinSlot {
+        FramePin pin;
+        int      outerId = 0, innerId = 0;  // its two faces' port ids
+        float    labelW  = 0.f;
+        float    y       = 0.f;
+        bool     placed  = false;
+        std::string base;                    // its name without the bits
+        bool        isBus = false;           // several bits of a bus (see groupBusBits())
+        size_t      bits  = 1;
+        std::vector<std::pair<int, char>> constantBits;  // a bus's, tied outside
+    };
+    std::vector<FramePinSlot> framePins;
+    std::vector<std::optional<NetSegments>> segmentsByEi(equipotentials.size());
+    std::vector<std::vector<size_t>>        slotOfPinByEi(equipotentials.size());  // a net's pin -> slot
+    std::map<size_t, std::vector<std::pair<size_t, size_t>>> innerSegmentsOf;    // slot -> (net, segment)
+    std::map<size_t, std::vector<std::pair<size_t, size_t>>> outerSegmentsOf;    // likewise, its outer face
+    std::map<InstancePath, int> frameIdOf;  // the frames drawn, by module
+    // The bits of a bus on a frame's edge or the sheet's are one pin as long
+    // as they come from one pin and lead to the same ones, on both sides of a
+    // frame's edge: their wires are then one bus wire. Bits going apart keep
+    // pins of their own, or their nets would be drawn as if joined. Each such
+    // pin is where others lead to, so whole buses are split until nothing
+    // changes: `flagGroup` tells which bits of a top-level port stay together
+    // (by (term, bit)), and `framePins` are gathered.
+    std::map<std::pair<unsigned, int>, int> flagGroup;
+    // The bus an opened instance's pin is a bit of: the key of its box's bus
+    // pin, so a bus expanded on the box stays so once it's opened.
+    auto edgeBusKey = [&](const InstanceShape& e) {
+        return BusGroupKey{ g_boundaryPins.at(e.path).owner, stripBusIndex(e.ports[0].name), e.ports[0].isInput };
+    };
+    // Makes one pin of the edge pins of each group.
+    auto mergeEdgePins = [&](const auto& groupOfPin) {
+        std::vector<std::vector<InstanceShape>> groups;
+        std::map<int, size_t> at;
+        for (auto& e : edgePins) {
+            auto [it, added] = at.try_emplace(groupOfPin(e), groups.size());
+            if (added) groups.emplace_back();
+            groups[it->second].push_back(std::move(e));
+        }
+        edgePins.clear();
+        for (auto& members : groups) {
+            InstanceShape inst = members[0];
+            Port& p = inst.ports[0];
+            const BusGroupKey key = edgeBusKey(inst);
+            if (members.size() < 2) {
+                if (g_expandedBuses.count(key) && stripBusIndex(p.name) != p.name)
+                    g_expandedBusGroupByPortId[p.id] = key;
+                edgePins.push_back(std::move(inst));
+                continue;
+            }
+            p.id    = nextPortId++;
+            p.isBus = true;
+            p.open  = false;
+            p.unconnected    = true;
+            p.inlineConstant = 0;
+            std::vector<int> bits;
+            for (size_t i = 0; i < members.size(); ++i) {
+                const Port& bit = members[i].ports[0];
+                const PortEquiRequest& r = g_portEquiByPortId.at(bit.id);
+                const bool nc = g_unconnectedPins.count(pinRequestKey(r)) > 0;
+                bits.push_back(*r.bit);
+                p.unconnected = p.unconnected && nc;
+                if (bit.inlineConstant) p.inlineConstantBits.emplace_back(*r.bit, bit.inlineConstant);
+                else if (!nc) {
+                    p.open = true;
+                    g_busOpenBitsByPortId[p.id].push_back(r);
+                }
+                logicalToRenderedPortId[bit.id]   = p.id;
+                bitIndexInMergedPin[bit.id]       = int(i);
+                pathToInstId[members[i].path]     = inst.id;
+            }
+            labelInlineConstants(p, members.size());
+            p.name    = busLabel(std::get<1>(key), bits);
+            inst.name = p.name;
+            if (!inst.onFrameEdge) inst.w = boundaryFlagWidth(p.name, /*hierPin=*/true);
+            g_busGroupByPortId[p.id] = key;
+            edgePins.push_back(std::move(inst));
+        }
+    };
+    auto groupBusBits = [&] {
+        struct BusItem { int group = 0; std::vector<std::array<int, 4>> ends; };
+        using BusId = std::tuple<int, InstancePath, unsigned, bool>;  // flag/frame, frame, term, side
+        std::vector<BusItem> items(framePins.size());
+        std::map<BusId, int> groupOf;
+        int groups = 0;
+        for (size_t i = 0; i < framePins.size(); ++i) {
+            const FramePin& pin = framePins[i].pin;
+            items[i].group = pin.bit ? groupOf.try_emplace(BusId{ 1, pin.frame, pin.termId, pin.entering }, groups)
+                                           .first->second
+                                     : groups;
+            groups = std::max(groups, items[i].group + 1);
+        }
+        std::map<std::pair<unsigned, int>, size_t> flagItem;
+        auto itemOfFlag = [&](const WireEnd& we) -> int {
+            auto req = g_portEquiByPortId.find(we.portId);
+            if (!we.isTerm || req == g_portEquiByPortId.end() || !req->second.bit) return -1;
+            auto [it, added] = flagItem.try_emplace({ req->second.termId, *req->second.bit }, items.size());
+            if (added) {
+                // (An input's flag drives; one the user expanded is its bits.)
+                BusItem item;
+                const bool expanded = g_expandedBuses.count({ {}, stripBusIndex(we.term), we.drives }) > 0;
+                item.group = expanded ? groups
+                                      : groupOf.try_emplace(BusId{ 0, {}, req->second.termId, we.drives }, groups)
+                                            .first->second;
+                groups = std::max(groups, item.group + 1);
+                items.push_back(std::move(item));
+            }
+            return int(it->second);
+        };
+        // An opened instance's pins with nothing outside, by their paths. A
+        // bus the user expanded is its bits.
+        std::map<InstancePath, size_t> edgeItem;
+        for (const auto& e : edgePins) {
+            BusItem item;
+            const auto req = g_portEquiByPortId.find(e.ports[0].id);
+            const bool bit = req != g_portEquiByPortId.end() && req->second.bit.has_value();
+            item.group = bit && !g_expandedBuses.count(edgeBusKey(e))
+                             ? groupOf.try_emplace(BusId{ 2, g_boundaryPins.at(e.path).owner, req->second.termId,
+                                                          e.ports[0].isInput }, groups).first->second
+                             : groups;
+            groups = std::max(groups, item.group + 1);
+            edgeItem[e.path] = items.size();
+            items.push_back(std::move(item));
+        }
+        // An end, as the others see it: {item or drawn pin, its id, face}.
+        struct End { int item; std::array<int, 3> seen; };
+        auto wire = [&](const End& src, const End& dst) {
+            if (src.item >= 0) items[size_t(src.item)].ends.push_back({ 1, dst.seen[0], dst.seen[1], dst.seen[2] });
+            if (dst.item >= 0) items[size_t(dst.item)].ends.push_back({ 0, src.seen[0], src.seen[1], src.seen[2] });
+        };
+        auto leafEnd = [&](const WireEnd& we) {
+            const auto edge = we.isTerm ? edgeItem.end() : edgeItem.find(we.path);
+            const int item = edge != edgeItem.end() ? int(edge->second) : itemOfFlag(we);
+            return item >= 0 ? End{ item, { 1, item, 0 } } : End{ -1, { 0, renderedPort(we.portId), 0 } };
+        };
+        for (size_t ei = 0; ei < equiEnds.size(); ++ei) {
+            if (segmentsByEi[ei]) {
+                auto endOf = [&](const SegmentEnd& se) {
+                    if (se.pin < 0) return leafEnd(equiEnds[ei][size_t(se.end)]);
+                    const int slot = int(slotOfPinByEi[ei][size_t(se.pin)]);
+                    return End{ slot, { 1, slot, se.inner ? 1 : 0 } };
+                };
+                for (const auto& seg : segmentsByEi[ei]->segments) {
+                    const End src = endOf(seg.source);
+                    for (const auto& r : seg.receivers) wire(src, endOf(r));
+                }
+            } else {
+                for (size_t i = 1; i < equiEnds[ei].size(); ++i)
+                    wire(leafEnd(equiEnds[ei][0]), leafEnd(equiEnds[ei][i]));
+            }
+        }
+        for (size_t count = 0;;) {
+            std::map<std::pair<int, std::vector<std::array<int, 4>>>, int> split;
+            std::vector<int> next;
+            for (const auto& item : items) {
+                auto ends = item.ends;
+                for (auto& e : ends)
+                    if (e[1] == 1) e[2] = items[size_t(e[2])].group;
+                std::sort(ends.begin(), ends.end());
+                ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
+                next.push_back(split.try_emplace({ item.group, std::move(ends) }, int(split.size())).first->second);
+            }
+            for (size_t i = 0; i < items.size(); ++i) items[i].group = next[i];
+            if (split.size() == count) break;
+            count = split.size();
+        }
+        for (const auto& [bit, item] : flagItem) flagGroup[bit] = items[item].group;
+        mergeEdgePins([&](const InstanceShape& e) { return items[edgeItem.at(e.path)].group; });
+
+        std::vector<FramePinSlot> gathered;
+        std::map<int, size_t>     gatheredOf;  // group -> its pin
+        std::vector<size_t>       nowAt(framePins.size());
+        std::vector<std::vector<int>> bitsOf;
+        for (size_t i = 0; i < framePins.size(); ++i) {
+            FramePinSlot& slot = framePins[i];
+            auto [it, added] = gatheredOf.try_emplace(items[i].group, gathered.size());
+            nowAt[i] = it->second;
+            if (added) {
+                slot.base = slot.pin.bit ? stripBusIndex(slot.pin.name) : slot.pin.name;
+                gathered.push_back(slot);
+                bitsOf.emplace_back();
+            }
+            if (!slot.pin.bit) continue;
+            bitsOf[it->second].push_back(*slot.pin.bit);
+            if (slot.pin.inlineConstant)
+                gathered[it->second].constantBits.emplace_back(*slot.pin.bit, slot.pin.inlineConstant);
+        }
+        for (size_t g = 0; g < gathered.size(); ++g) {
+            if (bitsOf[g].size() < 2) continue;
+            FramePinSlot& slot = gathered[g];
+            slot.isBus    = true;
+            slot.bits     = bitsOf[g].size();
+            slot.pin.name = busLabel(slot.base, bitsOf[g]);
+            slot.pin.bit.reset();
+            slot.pin.inlineConstant = 0;
+            slot.labelW   = netLabelWidth(slot.pin.name);
+        }
+        framePins = std::move(gathered);
+        for (auto& slots : slotOfPinByEi)
+            for (size_t& slot : slots) slot = nowAt[slot];
+        for (auto* segmentsOf : { &innerSegmentsOf, &outerSegmentsOf }) {
+            std::map<size_t, std::vector<std::pair<size_t, size_t>>> moved;
+            for (auto& [slot, segments] : *segmentsOf) {
+                auto& to = moved[nowAt[slot]];
+                to.insert(to.end(), segments.begin(), segments.end());
+            }
+            *segmentsOf = std::move(moved);
+        }
+    };
+    // Without frames there are no frame pins to wait for, and the opened
+    // instances' pins are placed among their contents.
+    if (!g_showHierarchy) {
+        groupBusBits();
+        for (auto& e : edgePins) g_schematic.instances.push_back(std::move(e));
+        edgePins.clear();
+    }
+
     // World position of an instance end's (rendered) pin, if it's drawn.
     auto pinWorld = [&](const WireEnd& we) -> std::optional<ImVec2> {
         auto kit = pathToInstId.find(we.path);
@@ -2420,148 +2687,6 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // With Show Hierarchy, wrap the leaves in module frames (which re-lays
     // them out, keeping each one's logic level).
     bool grouped = false;
-    // A net with a graph is wired segment by segment, through pins on the
-    // frames' edges (SchematicLayout::splitNet). The pins are shared by every
-    // net on them: one slot each, by (frame, term, bit).
-    struct FramePinSlot {
-        FramePin pin;
-        int      outerId = 0, innerId = 0;  // its two faces' port ids
-        float    labelW  = 0.f;
-        float    y       = 0.f;
-        bool     placed  = false;
-        std::string base;                    // its name without the bits
-        bool        isBus = false;           // several bits of a bus (see groupBusBits())
-        size_t      bits  = 1;
-        std::vector<std::pair<int, char>> constantBits;  // a bus's, tied outside
-    };
-    std::vector<FramePinSlot> framePins;
-    std::vector<std::optional<NetSegments>> segmentsByEi(equipotentials.size());
-    std::vector<std::vector<size_t>>        slotOfPinByEi(equipotentials.size());  // a net's pin -> slot
-    std::map<size_t, std::vector<std::pair<size_t, size_t>>> innerSegmentsOf;    // slot -> (net, segment)
-    std::map<size_t, std::vector<std::pair<size_t, size_t>>> outerSegmentsOf;    // likewise, its outer face
-    std::map<InstancePath, int> frameIdOf;  // the frames drawn, by module
-    // The bits of a bus on a frame's edge or the sheet's are one pin as long
-    // as they come from one pin and lead to the same ones, on both sides of a
-    // frame's edge: their wires are then one bus wire. Bits going apart keep
-    // pins of their own, or their nets would be drawn as if joined. Each such
-    // pin is where others lead to, so whole buses are split until nothing
-    // changes: `flagGroup` tells which bits of a top-level port stay together
-    // (by (term, bit)), and `framePins` are gathered.
-    std::map<std::pair<unsigned, int>, int> flagGroup;
-    auto groupBusBits = [&] {
-        struct BusItem { int group = 0; std::vector<std::array<int, 4>> ends; };
-        using BusId = std::tuple<int, InstancePath, unsigned, bool>;  // flag/frame, frame, term, side
-        std::vector<BusItem> items(framePins.size());
-        std::map<BusId, int> groupOf;
-        int groups = 0;
-        for (size_t i = 0; i < framePins.size(); ++i) {
-            const FramePin& pin = framePins[i].pin;
-            items[i].group = pin.bit ? groupOf.try_emplace(BusId{ 1, pin.frame, pin.termId, pin.entering }, groups)
-                                           .first->second
-                                     : groups;
-            groups = std::max(groups, items[i].group + 1);
-        }
-        std::map<std::pair<unsigned, int>, size_t> flagItem;
-        auto itemOfFlag = [&](const WireEnd& we) -> int {
-            auto req = g_portEquiByPortId.find(we.portId);
-            if (!we.isTerm || req == g_portEquiByPortId.end() || !req->second.bit) return -1;
-            auto [it, added] = flagItem.try_emplace({ req->second.termId, *req->second.bit }, items.size());
-            if (added) {
-                // (An input's flag drives; one the user expanded is its bits.)
-                BusItem item;
-                const bool expanded = g_expandedBuses.count({ {}, stripBusIndex(we.term), we.drives }) > 0;
-                item.group = expanded ? groups
-                                      : groupOf.try_emplace(BusId{ 0, {}, req->second.termId, we.drives }, groups)
-                                            .first->second;
-                groups = std::max(groups, item.group + 1);
-                items.push_back(std::move(item));
-            }
-            return int(it->second);
-        };
-        // An end, as the others see it: {item or drawn pin, its id, face}.
-        struct End { int item; std::array<int, 3> seen; };
-        auto wire = [&](const End& src, const End& dst) {
-            if (src.item >= 0) items[size_t(src.item)].ends.push_back({ 1, dst.seen[0], dst.seen[1], dst.seen[2] });
-            if (dst.item >= 0) items[size_t(dst.item)].ends.push_back({ 0, src.seen[0], src.seen[1], src.seen[2] });
-        };
-        auto leafEnd = [&](const WireEnd& we) {
-            const int item = itemOfFlag(we);
-            return item >= 0 ? End{ item, { 1, item, 0 } } : End{ -1, { 0, renderedPort(we.portId), 0 } };
-        };
-        for (size_t ei = 0; ei < equiEnds.size(); ++ei) {
-            if (segmentsByEi[ei]) {
-                auto endOf = [&](const SegmentEnd& se) {
-                    if (se.pin < 0) return leafEnd(equiEnds[ei][size_t(se.end)]);
-                    const int slot = int(slotOfPinByEi[ei][size_t(se.pin)]);
-                    return End{ slot, { 1, slot, se.inner ? 1 : 0 } };
-                };
-                for (const auto& seg : segmentsByEi[ei]->segments) {
-                    const End src = endOf(seg.source);
-                    for (const auto& r : seg.receivers) wire(src, endOf(r));
-                }
-            } else {
-                for (size_t i = 1; i < equiEnds[ei].size(); ++i)
-                    wire(leafEnd(equiEnds[ei][0]), leafEnd(equiEnds[ei][i]));
-            }
-        }
-        for (size_t count = 0;;) {
-            std::map<std::pair<int, std::vector<std::array<int, 4>>>, int> split;
-            std::vector<int> next;
-            for (const auto& item : items) {
-                auto ends = item.ends;
-                for (auto& e : ends)
-                    if (e[1] == 1) e[2] = items[size_t(e[2])].group;
-                std::sort(ends.begin(), ends.end());
-                ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
-                next.push_back(split.try_emplace({ item.group, std::move(ends) }, int(split.size())).first->second);
-            }
-            for (size_t i = 0; i < items.size(); ++i) items[i].group = next[i];
-            if (split.size() == count) break;
-            count = split.size();
-        }
-        for (const auto& [bit, item] : flagItem) flagGroup[bit] = items[item].group;
-
-        std::vector<FramePinSlot> gathered;
-        std::map<int, size_t>     gatheredOf;  // group -> its pin
-        std::vector<size_t>       nowAt(framePins.size());
-        std::vector<std::vector<int>> bitsOf;
-        for (size_t i = 0; i < framePins.size(); ++i) {
-            FramePinSlot& slot = framePins[i];
-            auto [it, added] = gatheredOf.try_emplace(items[i].group, gathered.size());
-            nowAt[i] = it->second;
-            if (added) {
-                slot.base = slot.pin.bit ? stripBusIndex(slot.pin.name) : slot.pin.name;
-                gathered.push_back(slot);
-                bitsOf.emplace_back();
-            }
-            if (!slot.pin.bit) continue;
-            bitsOf[it->second].push_back(*slot.pin.bit);
-            if (slot.pin.inlineConstant)
-                gathered[it->second].constantBits.emplace_back(*slot.pin.bit, slot.pin.inlineConstant);
-        }
-        for (size_t g = 0; g < gathered.size(); ++g) {
-            if (bitsOf[g].size() < 2) continue;
-            FramePinSlot& slot = gathered[g];
-            slot.isBus    = true;
-            slot.bits     = bitsOf[g].size();
-            slot.pin.name = busLabel(slot.base, bitsOf[g]);
-            slot.pin.bit.reset();
-            slot.pin.inlineConstant = 0;
-            slot.labelW   = netLabelWidth(slot.pin.name);
-        }
-        framePins = std::move(gathered);
-        for (auto& slots : slotOfPinByEi)
-            for (size_t& slot : slots) slot = nowAt[slot];
-        for (auto* segmentsOf : { &innerSegmentsOf, &outerSegmentsOf }) {
-            std::map<size_t, std::vector<std::pair<size_t, size_t>>> moved;
-            for (auto& [slot, segments] : *segmentsOf) {
-                auto& to = moved[nowAt[slot]];
-                to.insert(to.end(), segments.begin(), segments.end());
-            }
-            *segmentsOf = std::move(moved);
-        }
-    };
-    if (!g_showHierarchy) groupBusBits();
     if (g_showHierarchy) {
         std::map<InstancePath, LeafHier> leafHier;
         std::set<InstancePath> onEdge;
@@ -2861,7 +2986,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         // (No frame to put them on: not drawn.)
         for (auto it = edgePins.begin(); it != edgePins.end();) {
             if (placedEdgePins.count(it->path)) { ++it; continue; }
-            pathToInstId.erase(it->path);
+            std::erase_if(pathToInstId, [&](const auto& at) { return at.second == it->id; });
             it = edgePins.erase(it);
         }
     }
@@ -3469,6 +3594,13 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     ? SchematicNetRef{ srcInst->path, srcPort->name, true }
                     : SchematicNetRef{ srcInst->path, srcPort->name, false };
                 r.selected = SelectionStore::isNetSelected(r.ref);
+                r.srcInstance = srcInst->id;
+                r.srcPortId   = srcPort->id;
+                {
+                    const ImVec2 at = portAnchor(*srcInst, *srcPort);
+                    const bool rightward = (srcPort->lx >= 0.f) != srcPort->innerFace;
+                    r.startAt = ImVec2(at.x + (rightward ? kGrid : -kGrid), at.y);
+                }
                 if (auto v = valueByPortId.find(srcPort->id); v != valueByPortId.end())
                     r.signal = v->second.signal;
                 else if (auto s = signalByPortId.find(srcPort->id); s != signalByPortId.end())
@@ -3794,11 +3926,20 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             const auto& r = g_schematic.routes[*wire];
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             ImGui::BeginTooltip();
-            if (r.ref.port) ImGui::Text("Net of %s  (top-level port)", r.ref.pin.c_str());
-            else if (isConstantSourcePath(r.ref.path))
-                ImGui::Text("Net driven by the constant %s", r.ref.pin.c_str());
-            else            ImGui::Text("Net of %s / %s", displayPath(r.ref.path).c_str(), r.ref.pin.c_str());
+            if (!r.netName.empty()) ImGui::Text("Net %s", r.netName.c_str());
+            if (const auto [inst, port] = routeDriver(r); inst && port) {
+                if (inst->constantValue)
+                    ImGui::Text("Driven by the constant %s", port->name.c_str());
+                else if (inst->modelName == "port" && inst->path.empty())
+                    ImGui::Text("Driven by %s  (top-level port)", port->name.c_str());
+                else if (inst->modelName == "port")
+                    ImGui::Text("Driven by %s  (pin of %s)", port->name.c_str(),
+                                displayPath(pinOwnerPath(*inst)).c_str());
+                else
+                    ImGui::Text("Driven by %s / %s", displayPath(inst->path).c_str(), port->name.c_str());
+            }
             if (!r.selected) ImGui::TextDisabled("Click: select this net");
+            ImGui::TextDisabled("Right-click: Go to Driver");
             ImGui::EndTooltip();
         }
     }

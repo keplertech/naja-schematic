@@ -965,6 +965,150 @@ TEST_F(OpenInstance, ADirectLiteralDrivesTheInsideFromTheInputFlag) {
   }));
 }
 
+namespace {
+// u2's output bus Y[3:0], from one 4-bit register r0 -- `split`: its top
+// bit from another cell, b0.
+nlohmann::json busView(bool split = false) {
+  auto reply = u2View();
+  reply["nets"] = nlohmann::json::array();
+  for (int b = 0; b < 4; ++b) {
+    const bool other = split && b == 3;
+    nlohmann::json out = nlohmann::json::parse(R"({"direction": 1, "child_id": 1, "primitive_type": "unknown",
+      "bit_term_count": 4})");
+    out["path"] = nlohmann::json::array({nlohmann::json::array({"u2", 2, "sub"}),
+                                         nlohmann::json::array({other ? "b0" : "r0", other ? 6 : 5, "REG"})});
+    out["name"] = other ? "O" : "Q";
+    if (!other) out["bit"] = b;
+    nlohmann::json term = nlohmann::json::parse(R"({"name": "Y", "child_id": 21, "direction": 1})");
+    term["bit"] = b;
+    nlohmann::json net;
+    net["terms"]       = nlohmann::json::array({term});
+    net["occurrences"] = nlohmann::json::array({out});
+    reply["nets"].push_back(net);
+  }
+  return reply;
+}
+}  // namespace
+
+// A bus stays one pin when its box is opened, not a pin per bit.
+TEST_F(OpenInstance, ABusWithNothingOutsideIsOnePinOnTheFrame) {
+  showU2();
+  EquipotentialView::openInstance({{2, "u2"}});
+  EquipotentialView::applyInstanceView(busView());
+  frame(3);
+  const InstanceShape* y = flagNamed("Y[3:0]");
+  ASSERT_NE(y, nullptr);
+  EXPECT_TRUE(y->onFrameEdge);
+  EXPECT_TRUE(y->ports[0].isBus && y->ports[0].open);
+  EXPECT_EQ(flagNamed("Y[0]"), nullptr);
+  int wires = 0;
+  for (const auto& n : sv().nets) wires += n.dstInstance == y->id;
+  EXPECT_EQ(wires, 1);
+
+  // A click loads every bit's net outside.
+  moveTo(toScreen(ImVec2(y->x, y->y)));
+  click();
+  const auto reqs = sent("load_equipotential");
+  ASSERT_EQ(reqs.size(), 4u);
+  std::set<int> bits;
+  for (const auto& r : reqs) {
+    EXPECT_EQ(r["path"], nlohmann::json::array({2}));
+    EXPECT_EQ(r["term_id"], 21);
+    bits.insert(r["bit"].get<int>());
+  }
+  EXPECT_EQ(bits, (std::set<int>{0, 1, 2, 3}));
+}
+
+TEST_F(OpenInstance, ADoubleClickSplitsAndMergesABusOnTheFrame) {
+  showU2();
+  EquipotentialView::openInstance({{2, "u2"}});
+  EquipotentialView::applyInstanceView(busView());
+  frame(3);
+  const InstanceShape* y = flagNamed("Y[3:0]");
+  ASSERT_NE(y, nullptr);
+  moveTo(toScreen(ImVec2(y->x, y->y)));
+  doubleClick();
+  frame(2);
+  EXPECT_EQ(flagNamed("Y[3:0]"), nullptr);
+  for (int b = 0; b < 4; ++b) ASSERT_NE(flagNamed("Y[" + std::to_string(b) + "]"), nullptr);
+  frame(60);  // not a triple click
+  const InstanceShape* y1 = flagNamed("Y[1]");
+  moveTo(toScreen(ImVec2(y1->x, y1->y)));
+  doubleClick();
+  frame(2);
+  EXPECT_NE(flagNamed("Y[3:0]"), nullptr);
+  EXPECT_EQ(flagNamed("Y[1]"), nullptr);
+}
+
+// Bits from different pins never share a pin: their nets would look joined.
+TEST_F(OpenInstance, ABusGoingApartIsAPinPerGroupOfBits) {
+  showU2();
+  EquipotentialView::openInstance({{2, "u2"}});
+  EquipotentialView::applyInstanceView(busView(/*split=*/true));
+  frame(3);
+  EXPECT_NE(flagNamed("Y[2:0]"), nullptr);
+  EXPECT_NE(flagNamed("Y[3]"), nullptr);
+}
+
+TEST_F(OpenInstance, WithoutFramesABusIsOneFlag) {
+  NoFrames noFrames;
+  showU2();
+  EquipotentialView::openInstance({{2, "u2"}});
+  EquipotentialView::applyInstanceView(busView());
+  frame(3);
+  const InstanceShape* y = flagNamed("Y[3:0]");
+  ASSERT_NE(y, nullptr);
+  EXPECT_FALSE(y->onFrameEdge);
+  EXPECT_EQ(flagNamed("Y[0]"), nullptr);
+  const InstanceShape* r0 = shape({{2, "u2"}, {5, "r0"}});
+  ASSERT_NE(r0, nullptr);
+  EXPECT_GT(y->x, r0->x + r0->w);
+}
+
+// "Go to Driver" on a wire inside a frame goes through the frame's pin to
+// the pin driving the net outside, and pans to it.
+TEST_F(OpenInstance, GoToDriverFollowsTheNetThroughTheFrame) {
+  showU2();
+  open();
+  const InstanceShape* g0 = shape({{2, "u2"}, {5, "g0"}});
+  ASSERT_NE(g0, nullptr);
+  const SchematicView::NetRoute* inner = nullptr;
+  for (const auto& r : sv().routes)
+    if (r.ref.pin == "A") inner = &r;
+  ASSERT_NE(inner, nullptr);
+  const auto seg = inner->segments.front();
+  moveTo(toScreen(ImVec2((seg.a.x + seg.b.x) * 0.5f, (seg.a.y + seg.b.y) * 0.5f)));
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+  frame();
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+  frame(2);
+  ImGuiWindow* popup = nullptr;
+  for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+    if (w->Active && (w->Flags & ImGuiWindowFlags_Popup)) popup = w;
+  ASSERT_NE(popup, nullptr);
+  const ImGuiID id = popup->GetID("Go to Driver");
+  bool clicked = false;
+  for (float y = popup->Pos.y + 2.f; y < popup->Pos.y + popup->Size.y && !clicked; y += 4.f) {
+    moveTo(ImVec2(popup->Pos.x + popup->Size.x * 0.5f, y));
+    frame();
+    if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame != id) continue;
+    click();
+    clicked = true;
+  }
+  ASSERT_TRUE(clicked);
+  frame(3);
+  const Port* q = pin({{1, "u1"}}, "Q");
+  ASSERT_NE(q, nullptr);
+  EXPECT_EQ(sv().hoveredPortId, q->id);  // stands out for a moment
+  // The ring on a selected net is at the end driving it.
+  const InstanceShape* u1 = shape({{1, "u1"}});
+  for (const auto& r : sv().routes)
+    if (r.srcInstance == u1->id) {
+      EXPECT_FLOAT_EQ(r.startAt.y, portAnchor(*u1, *q).y);
+      EXPECT_GT(r.startAt.x, u1->x + u1->w);
+    }
+}
+
 TEST_F(OpenInstance, TooManyInstancesLeavesTheBox) {
   showU2();
   for (int i = 0; i < 3; ++i) EquipotentialView::zoomOut();
@@ -2171,8 +2315,8 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
   const SchematicNetRef ref = inner->ref;
   const ImVec2 at = wireScreen(sv(), *inner);
 
-  // Clicks the menu's row `row` (0: the net's name, 1: Show Sources,
-  // 2: Show Properties) after a right-click on the wire.
+  // Clicks the menu's row `row` (0: the net's name, 1: Go to Driver,
+  // 2: Show Sources, 3: Show Properties) after a right-click on the wire.
   auto menuRow = [&](int row) {
     moveTo(at);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
@@ -2188,7 +2332,7 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
                   popup->DC.CursorStartPos.y + rowH * (float(row) + 0.5f)));
     click();
   };
-  menuRow(1);
+  menuRow(2);
   EXPECT_TRUE(SelectionStore::isNetSelected(ref));
   EXPECT_FALSE(SelectionStore::hasSelection());  // not the frame
   const auto sources = sent("get_sources");
@@ -2198,7 +2342,7 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
   EXPECT_EQ(sources[0]["net_id"], 1);
   EXPECT_FALSE(sources[0].contains("bit"));
 
-  menuRow(2);
+  menuRow(3);
   const auto props = sent("get_properties");
   ASSERT_EQ(props.size(), 1u);
   EXPECT_EQ(props[0]["kind"], "net");
