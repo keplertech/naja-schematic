@@ -589,6 +589,30 @@ TEST(PartialWire, SolidWhenGapsAreTooSmallToSee) {
   EXPECT_EQ(drawn(r, 2.0f).lines.size(), 10u);
 }
 
+// A box showing only some of its pins has a dashed border, solid once zoomed
+// out so far that its name isn't drawn either.
+TEST_F(FanoutView, PartialBoxSolidBorderOnceNamesAreTooSmallToRead) {
+  // Names are drawn with the frame's font.
+  ImGui::NewFrame();
+  auto dashes = [](PrimitiveType type, float scale) {
+    InstanceShape inst;
+    inst.name = "u1";
+    inst.primitiveType = type;
+    inst.partialInterface = true;
+    SchematicView view;
+    view.transform.scale = scale;
+    LinePainter painter;
+    view.drawInstance(&painter, inst, ImVec2(0.f, 0.f), ImVec2(4000.f, 4000.f));
+    return painter.lines.size();
+  };
+  for (auto type : { PrimitiveType::Unknown, PrimitiveType::Mux }) {
+    EXPECT_GT(dashes(type, 1.0f), 4u);
+    EXPECT_GT(dashes(type, 0.55f), 4u);  // names at 7.15 px
+    EXPECT_EQ(dashes(type, 0.5f), 0u);   // 6.5 px: not drawn
+  }
+  ImGui::EndFrame();
+}
+
 // A square corner cap is drawn where a corner falls on a dash, never in a
 // gap (it would be a stray square between dashes).
 TEST(PartialWire, NoCornerCapInAGap) {
