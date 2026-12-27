@@ -677,7 +677,8 @@ struct InstanceShape {
     float h = 50.0f;  // size in world units
     // When true, only a subset of ports is shown (e.g. only those on the
     // current net).  The renderer draws a dashed border so the user knows
-    // the instance can be expanded to reveal its full interface.
+    // the instance can be expanded to reveal its full interface (solid when
+    // zoomed out until names disappear).
     bool partialInterface = false;
     // Set on a ScanDff box: where its mux and flop are drawn.
     std::optional<ScanMuxGeometry> scanMux;

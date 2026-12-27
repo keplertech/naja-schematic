@@ -281,7 +281,7 @@ void drawNegationBubble(SchematicPainter* dl, ImVec2 tip, float radius, ImU32 fi
 }
 
 // Draws a dashed closed polygon in screen space.
-// dashPx / gapPx are in screen pixels so they stay legible at any zoom.
+// dashPx / gapPx are in screen pixels, whatever the zoom (see dashedBorder()).
 void addDashedPolygon(SchematicPainter* dl, const std::vector<ImVec2>& pts,
                       ImU32 col, float thickness,
                       float dashPx = 6.0f, float gapPx = 4.0f) {
@@ -312,6 +312,13 @@ void addDashedRect(SchematicPainter* dl, ImVec2 rmin, ImVec2 rmax,
                    ImU32 col, float thickness) {
     addDashedPolygon(dl, { rmin, ImVec2(rmax.x, rmin.y), rmax, ImVec2(rmin.x, rmax.y) },
                      col, thickness);
+}
+
+// Whether a box's border is dashed, for the pins it doesn't show. Solid once
+// instance names are too small to draw: dashes keep their size on screen, so
+// on small boxes they'd be all one sees.
+bool dashedBorder(const InstanceShape& inst, float scale) {
+    return inst.partialInterface && labelFontSize(kInstanceLabelBaseSize, scale) > 0.0f;
 }
 } // namespace
 
@@ -720,7 +727,7 @@ static void drawGenericInstance(SchematicPainter* dl, const InstanceShape& inst,
         dl->AddRectFilled(rmin, rmax, fillOf(inst, pal().instanceFill), 0.0f);
         if (inst.blackbox == BlackBoxKind::Unknown) drawUnknownHatch(dl, inst, sv, rmin, rmax);
 
-        if (inst.partialInterface)
+        if (dashedBorder(inst, sv.transform.scale))
             // Dashing alone (not a color) signals "only a
             // subset of the interface is shown" -- same ink as a fully
             // expanded box's solid border, since color stays reserved for
@@ -1011,7 +1018,7 @@ static void drawMuxInstance(SchematicPainter* dl, const InstanceShape& inst,
         rmin, ImVec2(rmax.x, rmin.y + slant), ImVec2(rmax.x, rmax.y - slant), ImVec2(rmin.x, rmax.y),
     };
     dl->AddConvexPolyFilled(pts.data(), int(pts.size()), fillOf(inst, pal().instanceFill));
-    if (inst.partialInterface)
+    if (dashedBorder(inst, sv.transform.scale))
         addDashedPolygon(dl, pts, pal().instanceLine, 1.25f);
     else
         dl->AddPolyline(pts.data(), int(pts.size()), pal().instanceLine, 1.25f, ImDrawFlags_Closed);
@@ -1078,8 +1085,8 @@ static void drawScanDffInstance(SchematicPainter* dl, const InstanceShape& inst,
     // The flop, its border dashed when only some pins are shown.
     const ImVec2 fmin = at(m.flopX, 0.0f), fmax = rmax;
     dl->AddRectFilled(fmin, fmax, fill, 0.0f);
-    if (inst.partialInterface) addDashedRect(dl, fmin, fmax, pal().instanceLine, line);
-    else                       dl->AddRect(fmin, fmax, pal().instanceLine, 0.0f, 0, line);
+    if (dashedBorder(inst, sv.transform.scale)) addDashedRect(dl, fmin, fmax, pal().instanceLine, line);
+    else dl->AddRect(fmin, fmax, pal().instanceLine, 0.0f, 0, line);
     for (const auto& p : inst.ports) {
         if (!p.clock || p.lx >= 0.0f) continue;
         const float y = sv.portWorldPos(inst, p).y - inst.y;
