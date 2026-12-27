@@ -12,24 +12,11 @@
     "url": "https://github.com/keplertech/naja-schematic",
     "directory": "vscode"
   },
-  "engines": {
-    "vscode": "^1.90.0"
-  },
-  "categories": [
-    "Visualization",
-    "Programming Languages"
-  ],
-  "keywords": [
-    "verilog",
-    "systemverilog",
-    "vhdl",
-    "netlist",
-    "schematic"
-  ],
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Visualization", "Programming Languages"],
+  "keywords": ["verilog", "systemverilog", "vhdl", "netlist", "schematic"],
   "main": "./src/extension.js",
-  "extensionKind": [
-    "workspace"
-  ],
+  "extensionKind": ["workspace"],
   "activationEvents": [],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -131,9 +118,7 @@
         },
         "najaSchematic.files": {
           "type": "array",
-          "items": {
-            "type": "string"
-          },
+          "items": { "type": "string" },
           "default": [],
           "scope": "resource",
           "markdownDescription": "The design **Naja: Open Configured Design** loads: source files, or one `.f` file list. Paths here and in the other settings are relative to the workspace folder."
@@ -146,29 +131,21 @@
         },
         "najaSchematic.liberty": {
           "type": "array",
-          "items": {
-            "type": "string"
-          },
+          "items": { "type": "string" },
           "default": [],
           "scope": "resource",
           "markdownDescription": "Liberty files defining the cells the design uses."
         },
         "najaSchematic.defines": {
           "type": "array",
-          "items": {
-            "type": "string"
-          },
+          "items": { "type": "string" },
           "default": [],
           "scope": "resource",
           "markdownDescription": "Preprocessor defines, `NAME` or `NAME=VALUE` (SystemVerilog)."
         },
         "najaSchematic.verilog": {
           "type": "string",
-          "enum": [
-            "auto",
-            "netlist",
-            "rtl"
-          ],
+          "enum": ["auto", "netlist", "rtl"],
           "enumDescriptions": [
             "One .v file is a gate-level netlist or RTL, by what it contains; several, or .v with .sv, are RTL",
             "Always a gate-level netlist",
@@ -192,9 +169,7 @@
         },
         "najaSchematic.sourceRoots": {
           "type": "array",
-          "items": {
-            "type": "string"
-          },
+          "items": { "type": "string" },
           "default": [],
           "scope": "resource",
           "markdownDescription": "Directories to look up relative source file references in."
@@ -207,9 +182,7 @@
         },
         "najaSchematic.extraArgs": {
           "type": "array",
-          "items": {
-            "type": "string"
-          },
+          "items": { "type": "string" },
           "default": [],
           "scope": "resource",
           "markdownDescription": "Further `naja-schematic` command-line arguments, e.g. `--group-by`, `hierarchy`."
