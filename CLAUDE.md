@@ -2103,6 +2103,11 @@ The viewer in an editor tab: plain JavaScript, no build step
 page (`Module.najaSend`/`deliverMessage`, as `widget.js`). The viewer bundle is
 **not** in the extension: it's read from the Python package that answers it
 (`_bundle.bundle_path()`), so viewer and protocol always match.
+The package is always the latest release, in the extension's own venv
+(`src/package.js`: made on the first use, upgraded with pip when a schematic is
+opened with none open, at most hourly; the installed one when offline), never one
+found in the user's environments; only `najaSchematic.pythonPath` overrides
+it, and is never upgraded.
 `src/design.js` turns the `najaSchematic.*` settings into the CLI's arguments:
 keep it in step with `add_design_arguments()`. A `.v` file alone is RTL when it has
 anything naja's gate-level reader can't read (`src/verilog.js`: its scanner's

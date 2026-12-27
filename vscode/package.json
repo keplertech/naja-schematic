@@ -2,7 +2,7 @@
   "name": "naja-schematic",
   "displayName": "Naja Schematic",
   "description": "Browse Verilog, SystemVerilog and VHDL designs as interactive schematics",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "preview": true,
   "publisher": "keplertech",
   "license": "Apache-2.0",
@@ -114,7 +114,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "Python interpreter with the `naja-schematic` package installed. Empty: the interpreter selected in the Python extension, else `python3`, else the extension's own environment."
+          "markdownDescription": "Python interpreter with the `naja-schematic` package installed, used as it is: the extension never upgrades it. Empty (recommended): the extension's own environment, kept at the latest release."
         },
         "najaSchematic.files": {
           "type": "array",

@@ -27,12 +27,14 @@ Ctrl on macOS too; Cmd shortcuts are VSCode's.
 
 The design is loaded by the
 [`naja-schematic`](https://pypi.org/project/naja-schematic/) Python package
-(Python 3.10 or later), looked for in:
+(Python 3.10 or later). The extension offers to install it from PyPI in an
+environment of its own, made with the interpreter selected in the Python
+extension, else `python3`, and keeps it at the latest release: it looks for a new
+one when a schematic is opened with no other open, at most once an hour.
+Offline, the installed one is used.
 
-1. `najaSchematic.pythonPath`, and only there if it's set;
-2. the interpreter selected in the Python extension;
-3. `python3`, then `python`;
-4. this extension's own environment, which it offers to create.
+To use another environment instead, set `najaSchematic.pythonPath`. It's used as
+it is, and upgrading it is up to you.
 
 With a remote (SSH, containers, WSL), all of this happens on the remote machine.
 
