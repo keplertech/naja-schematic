@@ -92,9 +92,12 @@ Run directly, optionally with a netlist to load (dispatched by extension —
 naja's experimental frontend (`LocalSNLProvider::loadVHDL()`,
 `VHDLConstructor::constructFiles()`; the only kind that takes several
 positional files, in any order -- naja resolves the units across them),
-otherwise treated as an SNL directory), `--top <name>` (`.sv`/VHDL only:
+otherwise treated as an SNL directory) or named with the Python command's
+design options (`--verilog`, `--systemverilog`/`--sv`, `--flist`/`-f`,
+`--vhdl`, `--define`/`-D`, and `--open`, a no-op: `DesignArguments.h`, kept in
+step with `add_design_arguments()`; an unknown option is an error), `--top <name>` (SystemVerilog/VHDL only:
 forces the top module/entity instead of inferring it), `--liberty <path>`
-(repeatable, once per file — defines the
+(repeatable, or several `.lib` after one flag — defines the
 primitive cell library, for `.v`, `.sv` and VHDL alike: every loader
 calls `LocalSNLProvider::loadLiberty()` into the fresh DB first, and
 naja binds the design's instances of those cells to them, SystemVerilog
@@ -370,11 +373,10 @@ SystemVerilog, and `--yosys-src` only to `--verilog`.
 `--allow-unknown-designs` (or `--allow_unknown_designs`) maps to the
 loaders' `blackbox_unknown_modules` (see "Unknown cells" under Wire protocol).
 
-Note the flag shapes are *not* symmetric with the native CLI above: the
-server takes `--verilog <path>` (singular) + `--liberty <path>...` (one flag,
-many files after it), while the native standalone takes a positional
-`<design>` + a repeatable `--liberty <path>` (one flag per file) — don't
-assume a reader moving between modes can reuse the same invocation shape.
+The native CLI above takes these design flags too, so one command line
+works with both, except `--xilinx`/`--py-primitives` (Python) and the
+server's own (`--host`, `--port`, `--stdio`, `--review`, ...). It also takes
+plain paths, which the server doesn't.
 
 (`scripts/test_server.py` is a minimal canned-response stub for protocol
 testing without a real netlist backend.)

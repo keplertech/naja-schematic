@@ -8,6 +8,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 
@@ -129,4 +131,20 @@ TEST(DesignLoader, StageLabels) {
   EXPECT_EQ(DesignLoader::stageLabel("elaborate"), "Elaborating");
   EXPECT_EQ(DesignLoader::stageLabel(""), "Starting");
   EXPECT_EQ(DesignLoader::stageLabel("something_new"), "something_new");
+}
+
+TEST(LocalSNLProvider, SystemVerilogTakesAFileListOfAnyNameAndDefines) {
+  const auto dir = std::filesystem::temp_directory_path() / "naja_schematic_flist_test";
+  std::filesystem::create_directories(dir);
+  const auto source = dir / "design.sv", list = dir / "sources.txt";
+  std::ofstream(source) << "`ifdef PICK\nmodule picked(input a, output y); assign y = a; endmodule\n"
+                           "`else\nmodule other(input a, output y); assign y = a; endmodule\n`endif\n";
+  std::ofstream(list) << source.string() << "\n";
+
+  Provider p;
+  EXPECT_TRUE(p.provider.loadSystemVerilog({}, "", {}, false, list.string(), {"PICK=1"}));
+  EXPECT_EQ(p.topName(), "picked");
+  EXPECT_TRUE(p.provider.loadSystemVerilog({}, "", {}, false, list.string()));
+  EXPECT_EQ(p.topName(), "other");
+  std::filesystem::remove_all(dir);
 }

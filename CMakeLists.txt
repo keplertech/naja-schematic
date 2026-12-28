@@ -349,6 +349,7 @@ else()
     src/HeadlessView.cpp
     src/HeadlessExport.cpp
     src/DemoRecorder.cpp
+    src/DesignArguments.cpp
     ${PLATFORM_FILE_DIALOG_SOURCE}
     src/main_native.cpp
   )
@@ -415,6 +416,7 @@ if(NOT EMSCRIPTEN_BUILD)
 
     add_executable(naja-schematic-tests
       src/Console.cpp
+      src/DesignArguments.cpp
       src/AppFont.cpp
       src/UiScale.cpp
       src/Theme.cpp

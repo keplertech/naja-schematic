@@ -57,11 +57,14 @@ class LocalSNLProvider : public INetlistProvider {
     // Flist entries are handed to slang's own "-f" command-file reader.
     // If topModule is non-empty, it is forced as the elaboration root (via
     // slang's "--top") instead of relying on findAndSetTop()'s heuristic.
-    // `allowUnknownDesigns` as for loadVerilog().
+    // `allowUnknownDesigns` as for loadVerilog(). `flist` is one whatever
+    // its name; `defines` are NAME or NAME=VALUE.
     bool loadSystemVerilog(const std::vector<std::string>& sources,
                            const std::string& topModule = "",
                            const std::vector<std::string>& libertyFiles = {},
-                           bool allowUnknownDesigns = false);
+                           bool allowUnknownDesigns = false,
+                           const std::string& flist = "",
+                           const std::vector<std::string>& defines = {});
 
     // Load VHDL (naja's experimental frontend; files in any order). If
     // topEntity is empty, naja infers the unique uninstantiated entity.

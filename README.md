@@ -61,13 +61,16 @@ netlist.load_gate_level_verilog("design.v")
 naja_schematic.show()          # the viewer, in the cell output
 ```
 
-**In a browser**, from a shell (same `pip install`):
+**In a browser**, from a shell. `pip install naja-schematic` installs this
+`naja-schematic` command; the desktop app below is a separate program, not in
+the pip package:
 
 ```bash
 naja-schematic --verilog design.v --liberty cells.lib --open
 ```
 
-**As a desktop app**: [build it](#building-from-source), then:
+**As a desktop app**, `naja-schematic-standalone`: there's no binary to
+download yet, [build it from source](#building-from-source), then:
 
 ```bash
 naja-schematic-standalone design.v --liberty cells.lib
@@ -120,17 +123,20 @@ your own tool).
 
 ## Command-line options
 
-Both the desktop app and the `naja-schematic` browser server take a design
-plus options, in any order. Their flags differ slightly:
+Both the desktop app (built from source) and the `naja-schematic` browser
+server (from `pip install`) take a design plus options, in any order. The
+desktop app also takes the browser server's design options (`--verilog`,
+`--sv`, `--flist`, `--vhdl`, `-D`), so the same command works with either.
+An empty cell below means the option isn't available there:
 
 | Desktop app (`naja-schematic-standalone`) | Browser server (`naja-schematic`) | What it does |
 |---|---|---|
-| `design.v` | `--verilog design.v` | Load a gate-level Verilog netlist |
-| `design.sv --top top` | `--sv a.sv b.sv --top top` | Load SystemVerilog (elaborated with slang) |
-| | `--flist design.f`, `-D NAME=VALUE` | SystemVerilog command file, defines |
-| `a.vhd b.vhd --top top` | `--vhdl a.vhd b.vhd --top top` | Load VHDL, files in any order (naja's experimental frontend) |
+| `design.v` or `--verilog design.v` | `--verilog design.v` | Load a gate-level Verilog netlist |
+| `design.sv --top top` or `--sv a.sv b.sv --top top` | `--sv a.sv b.sv --top top` | Load SystemVerilog (elaborated with slang) |
+| `--flist design.f`, `-D NAME=VALUE` | `--flist design.f`, `-D NAME=VALUE` | SystemVerilog command file, defines |
+| `a.vhd b.vhd --top top` or `--vhdl a.vhd b.vhd --top top` | `--vhdl a.vhd b.vhd --top top` | Load VHDL, files in any order (naja's experimental frontend) |
 | `snl_dir/` | | Load a naja-if (SNL) netlist directory |
-| `--liberty a.lib --liberty b.lib` | `--liberty a.lib b.lib` | Liberty cell libraries, loaded before the design (Verilog, SystemVerilog or VHDL), whose instances of their cells bind to them |
+| `--liberty a.lib b.lib` | `--liberty a.lib b.lib` | Liberty cell libraries, loaded before the design (Verilog, SystemVerilog or VHDL), whose instances of their cells bind to them |
 | | `--py-primitives prims.py` | Primitives defined in Python: a `.py` file or module whose `load(db)` builds them (repeatable) |
 | `--diagnosis report.json` | `--diagnosis report.json` | Show a diagnosis report on the design |
 | `--style styles.json` | `--style styles.json` | Color, widen, fill and label nets, instances and pins (see [Style files](#style-files)) |
@@ -142,7 +148,7 @@ plus options, in any order. Their flags differ slightly:
 | | `--review DIR` alone, `--snapshot ID` | Open the netlist a review thread was written on, stored in the review |
 | `--ui-scale 1.5` | | Make the app's text and spacing bigger (or smaller), for large displays |
 | `--theme dark` | | Start with a color theme: `classic`, `light` or `dark` |
-| | `--open` | Open the viewer in a browser |
+| `--open` (no effect) | `--open` | Open the viewer in a browser |
 | | `--port N`, `--host H` | Where to serve (default `localhost:8081`) |
 
 ### Unknown cells
