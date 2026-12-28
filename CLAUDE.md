@@ -113,11 +113,11 @@ relative source file references in (`--source-root <dir>`, repeatable; see
 files recorded on another machine (`--source-map FROM=TO`, repeatable),
 `--yosys-src` (`.v` only:
 decode Yosys `(* src *)` attributes into source origins; also a checkbox in
-File > Open Verilog...), and `--allow-unknown-designs` (`.v`/`.sv`, also
+File > Open Verilog...), and `--allow-unknown-designs` (`.v`/`.sv`/VHDL, also
 spelled `--allow_unknown_designs`: load an instance of a cell nothing
 defines as an unknown cell instead of failing -- see "Unknown cells" under
 Wire protocol; off by default, also a checkbox in File > Open Verilog/
-SystemVerilog...; a failed load without it logs how to use it) — any
+SystemVerilog/VHDL...; a failed load without it logs how to use it) — any
 order, all optional:
 
 ```bash
@@ -371,7 +371,8 @@ instances of its cells bind to them (as natively).
 `--top` applies to SystemVerilog and VHDL, `--define`/`-D` only to
 SystemVerilog, and `--yosys-src` only to `--verilog`.
 `--allow-unknown-designs` (or `--allow_unknown_designs`) maps to the
-loaders' `blackbox_unknown_modules` (see "Unknown cells" under Wire protocol).
+loaders' `blackbox_unknown_modules`, `blackbox_unknown_components` for VHDL
+(see "Unknown cells" under Wire protocol).
 
 The native CLI above takes these design flags too, so one command line
 works with both, except `--xilinx`/`--py-primitives` (Python) and the
@@ -625,6 +626,8 @@ direction per cell term from the netlist -- `DirectionInference`
 (`src/DirectionInference.h`, which states the rules) and
 `infer_unknown_directions()` in `protocol.py`, computed the first time
 such a pin is sent and dropped on every `load_root` -- never from a name.
+In VHDL it's an instance of a declared component nothing defines, whose pins
+keep the directions the component declares (nothing to infer).
 On the wire, `"direction"` is always the *effective* side, so layout and
 older viewers need nothing new: naja's own, else the inferred one with a
 sparse `"direction_status": "inferred"`, else Inout (right side) with
@@ -1041,7 +1044,7 @@ equipotential occurrences, `instance_resolved`'s `instance`) carry a
 `primitive_type` (`"and"`, `"nand"`, `"or"`, `"nor"`, `"xor"`, `"xnor"`,
 `"inv"`, `"buf"`, `"dff"`, `"scan_dff"`, `"assign"`, `"tie0"`, `"tie1"`, `"mux"`,
 `"add"`, `"sub"`, `"mul"`, `"shl"`, `"shr"`, `"ashr"`, `"divmod"`,
-`"unknown"`) that picks the gate
+`"half_adder"`, `"full_adder"`, `"unknown"`) that picks the gate
 symbol `SchematicView::drawInstance()` draws, and term entries carry
 `"clock": true` on a sequential cell's clock pin (the DFF clock notch).
 Both come from naja's modeling of the cell -- `SNLDesignModeling`'s
@@ -1063,6 +1066,19 @@ boxes with a circled operator glyph (`isOperatorSymbol()`,
 `kOperatorGlyphW`). `protocol.py` uses najaeda's bindings of the same
 checks (`SNLDesign.isAddSub()`, `isSubtract()`, `isMultiply()`,
 `isShift()`, `isShiftRight()`, `isShiftArithmetic()`, `isDivMod()`).
+
+A mux's inputs carry what they do in `"role"`: `"mux_select"`,
+`"mux_data0"`/`"mux_data1"` (passed when the select is 0/1), from the
+cell's function (`SNLDesignModeling::getMuxInputs()`, `muxPinRole()`/
+`mux_pin_role()`) whatever the order of its pins, which Liberty cells
+declare in any. The viewer puts data 0 above data 1, each keeping its row
+when only the other is shown, and the select under the body, its lead rising
+into it (`muxGeometry()`, `InstanceShape::scanMux`). A half or full adder
+cell is recognized from both its functions together
+(`SNLDesignModeling::getAdderCell()`) and drawn as an operator box ("HA",
+"FA"); its complemented sum or carry carries `"inverted": true`, a bubble on
+the box's edge (`drawOutputBubbles()`). Shared cases:
+`tests/data/mux_adder_protocol_cases.json`.
 
 Canonical word-level bitwise gates (`NLDB0::isWordBitwiseGate()` /
 `getWordBitwiseGateType()`, the same methods on `SNLDesign` in Python) are
@@ -1314,7 +1330,7 @@ deduplicated, nothing for an unlabeled or faint wire;
 CLIs: `--title`, `--caption`, `--legend`, `--hide-ui-glyphs`.
 `group_by: "role"` groups sinks by the receiving pin's naja role
 (`fanoutRoleGroup()`: "clock", "reset", "set", "load", "enable", "scan",
-"address", else "data"), read from the sparse `"role"` on term and
+"address", "select" (a mux's), else "data"), read from the sparse `"role"` on term and
 occurrence entries: naja's `SNLDesignModeling::getTermRole()` in snake
 case (`"clock"`, `"async_reset"`, `"enable"`, `"memory_write_enable"`,
 `"async_load"`, ...), sent for every role but DataOutput and Other

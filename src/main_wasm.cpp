@@ -114,7 +114,7 @@ static nlohmann::json loadPageDesign(LocalSNLProvider& provider) {
     else if (!sv.empty())
       provider.loadSystemVerilog(sv, top, liberty, allowUnknown);
     else if (!vhdl.empty())
-      provider.loadVHDL(vhdl, top, liberty);
+      provider.loadVHDL(vhdl, top, liberty, allowUnknown);
     else
       Console::Error("Module.najaDesign names no verilog, systemverilog or vhdl files");
   } catch (const std::exception& e) {

@@ -50,7 +50,7 @@ function designArguments(files, settings, folder) {
     }
     if (settings.top) args.push(`--top=${settings.top}`);
   }
-  if (settings.allowUnknownDesigns && !vhdl.length) args.push("--allow-unknown-designs");
+  if (settings.allowUnknownDesigns) args.push("--allow-unknown-designs");
   for (const root of settings.sourceRoots ?? []) args.push("--source-root", resolve(root));
   return args.concat(settings.extraArgs ?? []);
 }

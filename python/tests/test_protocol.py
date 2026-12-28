@@ -289,10 +289,12 @@ def test_get_primitive_type_uses_naja_modeling_not_names():
 
     output = SimpleNamespace(getDirection=lambda: naja.SNLTerm.Direction.Output)
 
-    def model(name, *true_checks, outputs=1, gate=None):
+    def model(name, *true_checks, outputs=1, gate=None, adder=None):
         return SimpleNamespace(getName=lambda: name,
                                getBitTerms=lambda: [output] * outputs,
                                getInvertedInputGate=lambda: gate,
+                               isPrimitive=lambda: True,
+                               getAdderCell=lambda: adder and {"kind": adder},
                                **{c: (lambda c=c: c in true_checks) for c in checks})
     assert protocol.get_primitive_type(None) == "unknown"
     assert protocol.get_primitive_type(model("x", "isAssign")) == "assign"
@@ -310,6 +312,9 @@ def test_get_primitive_type_uses_naja_modeling_not_names():
     # A multi-output cell never reaches the truth-table checks (naja throws).
     assert protocol.get_primitive_type(model("FA", "isXor", outputs=2)) == "unknown"
     assert protocol.get_primitive_type(model("DFF2", "isSequential", outputs=2)) == "dff"
+    # Unless naja recognizes both its functions together as an adder's.
+    assert protocol.get_primitive_type(model("x", outputs=2, adder="half")) == "half_adder"
+    assert protocol.get_primitive_type(model("x", outputs=2, adder="full")) == "full_adder"
     # A mux at any width: a bus mux is one model with an output per bit.
     assert protocol.get_primitive_type(model("MX2", "isMux")) == "mux"
     assert protocol.get_primitive_type(model("MX2_W4", "isMux", outputs=4)) == "mux"

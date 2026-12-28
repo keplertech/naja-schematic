@@ -159,7 +159,7 @@
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "markdownDescription": "Load an instance of a module nothing defines as an unknown cell instead of failing (Verilog and SystemVerilog)."
+          "markdownDescription": "Load an instance of a module nothing defines as an unknown cell instead of failing (in VHDL, of a component declared but not defined)."
         },
         "najaSchematic.yosysSrc": {
           "type": "boolean",

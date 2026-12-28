@@ -1,0 +1,21 @@
+{
+  "comment": [
+    "Mux pins (\"role\": \"mux_select\" | \"mux_data0\" | \"mux_data1\", from the",
+    "cell's function, whatever the order of its pins) and half/full adder cells,",
+    "their complemented outputs \"inverted\": the same from both backends, run by",
+    "python/tests/test_mux_adder.py and",
+    "tests/provider/LocalSNLProviderProtocolTest.cpp. Same format as",
+    "gate_polarity_protocol_cases.json, the design loaded from mux_adder/."
+  ],
+  "source_root": "mux_adder",
+  "design": {"liberty": ["cells.lib"], "verilog": "top.v", "top": "top"},
+  "cases": [
+    {"name": "every pin on a net says what it does in its mux", "request": {"request": "load_equipotential", "path": [], "term_id": 0}, "expect": [{"response": "equipotential_response", "occurrences": [{"path": [["u0", 0, "M0"]], "name": "P", "primitive_type": "mux", "role": "mux_data0"}, {"path": [["u1", 1, "M1"]], "name": "P", "primitive_type": "mux", "role": "mux_select"}, {"path": [["u2", 2, "HA"]], "name": "P", "primitive_type": "half_adder", "role": "$absent"}, {"path": [["u3", 3, "FA"]], "name": "P", "primitive_type": "full_adder", "role": "$absent"}, {"path": [["u4", 4, "X2"]], "name": "P", "primitive_type": "unknown", "role": "$absent"}]}], "unordered": ["occurrences"]},
+    {"name": "a mux with its select last", "request": {"request": "resolve_instance", "id_path": [0]}, "expect": [{"response": "instance_resolved", "found": true, "instance": {"primitive_type": "mux", "terms": [{"name": "P", "role": "mux_data0", "inverted": "$absent"}, {"name": "Q", "role": "mux_data1", "inverted": "$absent"}, {"name": "R", "role": "mux_select", "inverted": "$absent"}, {"name": "Y", "role": "$absent", "inverted": "$absent"}]}}]},
+    {"name": "a mux with its select first and its data swapped", "request": {"request": "resolve_instance", "id_path": [1]}, "expect": [{"response": "instance_resolved", "found": true, "instance": {"primitive_type": "mux", "terms": [{"name": "P", "role": "mux_select", "inverted": "$absent"}, {"name": "Q", "role": "mux_data1", "inverted": "$absent"}, {"name": "R", "role": "mux_data0", "inverted": "$absent"}, {"name": "Y", "role": "$absent", "inverted": "$absent"}]}}]},
+    {"name": "a half adder", "request": {"request": "resolve_instance", "id_path": [2]}, "expect": [{"response": "instance_resolved", "found": true, "instance": {"primitive_type": "half_adder", "terms": [{"name": "P", "role": "$absent", "inverted": "$absent"}, {"name": "Q", "role": "$absent", "inverted": "$absent"}, {"name": "Y", "role": "$absent", "inverted": "$absent"}, {"name": "Z", "role": "$absent", "inverted": "$absent"}]}}]},
+    {"name": "a full adder, its complemented carry flagged", "request": {"request": "resolve_instance", "id_path": [3]}, "expect": [{"response": "instance_resolved", "found": true, "instance": {"primitive_type": "full_adder", "terms": [{"name": "P", "role": "$absent", "inverted": "$absent"}, {"name": "Q", "role": "$absent", "inverted": "$absent"}, {"name": "R", "role": "$absent", "inverted": "$absent"}, {"name": "Z", "role": "$absent", "inverted": true}, {"name": "Y", "role": "$absent", "inverted": "$absent"}]}}]},
+    {"name": "another cell with two outputs is no adder", "request": {"request": "resolve_instance", "id_path": [4]}, "expect": [{"response": "instance_resolved", "found": true, "instance": {"primitive_type": "unknown", "terms": [{"name": "P", "role": "$absent", "inverted": "$absent"}, {"name": "Q", "role": "$absent", "inverted": "$absent"}, {"name": "Y", "role": "$absent", "inverted": "$absent"}, {"name": "Z", "role": "$absent", "inverted": "$absent"}]}}]},
+    {"name": "a complemented output is flagged on its net too", "request": {"request": "load_equipotential", "path": [3], "term_id": 3}, "expect": [{"response": "equipotential_response", "occurrences": [{"path": [["u3", 3, "FA"]], "name": "Z", "primitive_type": "full_adder", "inverted": true}]}]}
+  ]
+}

@@ -3894,6 +3894,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             else
                 for (const auto& [bit, value] : port->inlineConstantBits)
                     ImGui::Text("[%d] = %s", bit, constantLiteral(value).c_str());
+            if (port->role == "mux_select")     ImGui::TextUnformatted("Mux select");
+            else if (port->role == "mux_data0") ImGui::TextUnformatted("Selected when the select is 0");
+            else if (port->role == "mux_data1") ImGui::TextUnformatted("Selected when the select is 1");
             switch (action) {
                 case PinAction::LoadBus:   ImGui::TextDisabled("Click: add the bus's nets to the view"); break;
                 case PinAction::LoadNet:   ImGui::TextDisabled("Click: add this net to the view"); break;

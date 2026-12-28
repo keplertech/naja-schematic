@@ -227,9 +227,9 @@ static std::string displayChain(const std::vector<SNLInstance*>& chain) {
 // the generic box. protocol.py's get_primitive_type() mirrors this, same as
 // the rest of the wire protocol (see CLAUDE.md).
 // The gate checks are only asked of a cell with exactly one output bit: a
-// multi-output cell (NLDB0's full adder, a multi-output Liberty cell) is
-// never drawn as a gate. Canonical word-level bitwise gates, muxes and other
-// NLDB0 operators are recognized at any width.
+// multi-output cell is never drawn as a gate, but a half or full adder is
+// recognized. Canonical word-level bitwise gates, muxes and other NLDB0
+// operators are recognized at any width.
 static size_t outputBitCount(const SNLDesign* model) {
   size_t count = 0;
   for (auto* term : model->getBitTerms()) {
@@ -251,6 +251,12 @@ static bool hasScanMux(const SNLDesign* model) {
   return scanInput && scanEnable;
 }
 
+// The half or full adder a cell is (both its truth tables together), if any.
+static std::optional<SNLDesignModeling::AdderCell> adderCell(const SNLDesign* model) {
+  if (!model || !model->isPrimitive()) return std::nullopt;
+  return SNLDesignModeling::getAdderCell(model);
+}
+
 static PrimitiveType getPrimitiveType(const SNLDesign* model) {
   if (!model) return PrimitiveType::Unknown;
   if (NLDB0::isAssign(model)) return PrimitiveType::Assign;
@@ -268,6 +274,9 @@ static PrimitiveType getPrimitiveType(const SNLDesign* model) {
     return NLDB0::isEquality(model) ? PrimitiveType::Eq : PrimitiveType::Lt;
   if (NLDB0::isDivMod(model)) return PrimitiveType::DivMod;
   if (SNLDesignModeling::isMux(model)) return PrimitiveType::Mux;
+  if (auto adder = adderCell(model))
+    return adder->kind == SNLDesignModeling::AdderCell::Kind::HalfAdder ? PrimitiveType::HalfAdder
+                                                                       : PrimitiveType::FullAdder;
   if (NLDB0::isWordBitwiseGate(model)) {
     const auto kind = NLDB0::getWordBitwiseGateType(model).getString();
     return kind == "not" ? PrimitiveType::Inv : primitiveTypeFromString(kind);
@@ -428,13 +437,45 @@ static const char* termRoleName(SNLDesignModeling::SNLTermRole role) {
   }
 }
 
+// A mux's input pin as sent in "role": its select, or the data it passes
+// when the select is 0 or 1 -- from the cell's function, whatever the order
+// or names of its pins; nullptr for any other pin. mux_pin_role() in
+// protocol.py.
+static const char* muxPinRole(const SNLBitTerm* term) {
+  const auto* model = term->getDesign();
+  if (!model->isPrimitive() || term->getDirection() != SNLTerm::Direction::Input ||
+      SNLDesignModeling::isSequential(model)) return nullptr;
+  const auto mux = SNLDesignModeling::getMuxInputs(model);
+  if (!mux) return nullptr;
+  if (term == mux->select) return "mux_select";
+  auto in = [&](const std::vector<SNLBitTerm*>& bits) {
+    return std::find(bits.begin(), bits.end(), term) != bits.end();
+  };
+  if (in(mux->data0)) return "mux_data0";
+  if (in(mux->data1)) return "mux_data1";
+  return nullptr;
+}
+static const char* muxPinRole(const SNLInstTerm* term) { return muxPinRole(term->getBitTerm()); }
+
 // Only sent when set, like "clock": a pin naja gives a role other than
 // DataOutput (fanout summaries grouped by role; "data_input" puts a scan
-// flop's data pin on its mux, see scanPinGroup()).
+// flop's data pin on its mux, see scanPinGroup()), else a mux's input.
 template <typename Term>
 static void setTermRole(json& t, const Term* term) {
-  if (const char* role = termRoleName(SNLDesignModeling::getTermRole(term))) t["role"] = role;
+  const char* role = termRoleName(SNLDesignModeling::getTermRole(term));
+  if (!role) role = muxPinRole(term);
+  if (role) t["role"] = role;
   else t.erase("role");
+}
+
+// Whether a pin is drawn with a bubble: an input its gate inverts, or an
+// adder cell's complemented sum or carry. is_inverted_pin() in protocol.py.
+static bool isInvertedPin(const SNLBitTerm* term) {
+  if (SNLDesignModeling::isInvertedInput(term)) return true;
+  if (term->getDirection() != SNLTerm::Direction::Output) return false;
+  const auto adder = adderCell(term->getDesign());
+  return adder && ((adder->sumInverted && term == adder->sum) ||
+                   (adder->carryInverted && term == adder->carry));
 }
 
 // Build a bit-term JSON node (shared by terms and occurrence entries).
@@ -448,8 +489,8 @@ static json bitTermJson(const SNLBitTerm* bt) {
     t["bit"] = static_cast<int>(btb->getBit());
   // Only sent when set: marks a flip-flop's clock pin (see drawDffInstance).
   if (SNLDesignModeling::isClock(bt)) t["clock"] = true;
-  // Only sent when set: a gate input drawn with a bubble (getPrimitiveType()).
-  if (SNLDesignModeling::isInvertedInput(bt)) t["inverted"] = true;
+  // Only sent when set: a pin drawn with a bubble (getPrimitiveType()).
+  if (isInvertedPin(bt)) t["inverted"] = true;
   setTermRole(t, bt);
   return t;
 }
@@ -760,7 +801,7 @@ void LocalSNLProvider::loadLiberty(const std::vector<std::string>& libertyFiles)
   libCtor.construct(paths);
 }
 
-// After a failed Verilog/SystemVerilog load without unknown designs allowed:
+// After a failed Verilog/SystemVerilog/VHDL load without unknown designs allowed:
 // the likeliest cause is a cell nothing defines, so say how to load anyway.
 static bool hintUnknownDesigns(bool loaded, bool allowUnknownDesigns) {
   if (!loaded && !allowUnknownDesigns)
@@ -875,10 +916,11 @@ bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources
 
 bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
                                 const std::string& topEntity,
-                                const std::vector<std::string>& libertyFiles) {
+                                const std::vector<std::string>& libertyFiles,
+                                bool allowUnknownDesigns) {
   Console::Log("LocalSNLProvider: loading VHDL (" + std::to_string(files.size()) + " files, " +
                std::to_string(libertyFiles.size()) + " liberty)");
-  return runLoad("Loading VHDL", [&] {
+  return hintUnknownDesigns(runLoad("Loading VHDL", [&] {
     db_ = freshDB();
     loadLiberty(libertyFiles);
     std::vector<std::filesystem::path> paths(files.begin(), files.end());
@@ -887,6 +929,7 @@ bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
     // diagnostics are logged, so they reach the Log tab.
     VHDLConstructor::ConstructOptions options;
     options.diagnosticsReportPath.reset();
+    options.blackboxUnknownComponents = allowUnknownDesigns;
     VHDLConstructor vhdlCtor(userLib, options);
     vhdlCtor.setProgressCallback(progress_);
     if (auto* top = vhdlCtor.constructFiles(paths, topEntity)) {
@@ -896,7 +939,7 @@ bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
       findAndSetTop();
     }
     Console::Log("LocalSNLProvider: VHDL loaded (" + std::to_string(paths.size()) + " files)");
-  });
+  }), allowUnknownDesigns);
 }
 
 // ---------------------------------------------------------------------------

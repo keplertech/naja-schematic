@@ -31,7 +31,7 @@ test("a missing VHDL entity", () => {
     "RuntimeError: Naja NL error: VHDL constructor: missing entity: leaf in 'm.vhd' at line 3, column 32"],
     ["--vhdl", "m.vhd"]);
   assert.match(text, /: leaf isn't defined\. Select all/);
-  assert.doesNotMatch(text, /allowUnknownDesigns/);  // not for VHDL
+  assert.match(text, /allowUnknownDesigns/);
 });
 
 test("a testbench is hinted at, other errors are given as they are", () => {

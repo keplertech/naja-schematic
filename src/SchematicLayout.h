@@ -115,15 +115,17 @@ struct SymbolGeometry {
     float              w = 0.f, h = 0.f;
     std::vector<float> leftY;   // one per left (input) pin, in order
     std::vector<float> rightY;  // one per right (output/inout) pin, in order
-    std::optional<ScanMuxGeometry> scanMux;  // ScanDff only
+    std::optional<ScanMuxGeometry> scanMux;  // ScanDff, and a Mux with known pins
 };
 
 // Where a scan flop's input pin goes (PrimitiveType::ScanDff), by its naja
 // role: onto the mux ("data_input", "scan_input"), onto the mux's select
 // ("scan_enable"), or straight to the flop (anything else, a pin with no
 // role included: only pins naja marks go on the mux). Never from the pin's
-// name.
-enum class ScanPinGroup { MuxInput, Select, Other };
+// name. A mux's pins (PrimitiveType::Mux) go by the same groups: its data
+// passed at select 0 ("mux_data0": MuxInput) above the data passed at 1
+// ("mux_data1": MuxInput1), and its select ("mux_select").
+enum class ScanPinGroup { MuxInput, MuxInput1, Select, Other };
 ScanPinGroup scanPinGroup(const std::string& role);
 
 // True for the types drawn as a gate symbol rather than a box.
@@ -152,14 +154,17 @@ SymbolGeometry symbolGeometry(PrimitiveType type,
                               const std::vector<ScanPinGroup>& leftGroups = {},
                               bool inputBubbles = false);
 
-// A mux is a box whose right side is narrowed to a trapezoid: its inputs run
-// down from the top (the select pin, last, at the bottom), its outputs are
-// centered on the right. muxSlant() is how far the right edge's ends are
+// A mux is a box whose right side is narrowed to a trapezoid, its outputs
+// centered on the right. With `leftGroups` saying what its pins do, its data
+// inputs run down from the top, the one passed at select 0 above the one
+// passed at 1 (each keeps a row even when not shown, so its place says which
+// it is), and the select pin is below the body, its lead rising into it
+// (`scanMux`); otherwise its inputs run down from the top in order. muxSlant() is how far the right edge's ends are
 // pulled in, top and bottom, for a mux `h` high with `rightPins` outputs --
 // always short of the outermost output, so every pin touches the body.
 float muxSlant(float h, size_t rightPins);
 
-// Word-level operators (add, sub, mul, shifts, divmod) are boxes with room
+// Word-level operators (add, sub, mul, shifts, divmod) and adder cells are boxes with room
 // for their operator glyph between the two columns of pin names.
 bool isOperatorSymbol(PrimitiveType type);
 inline constexpr float kOperatorGlyphW = 2.f * kPinPitch;
@@ -557,7 +562,7 @@ std::string constantLiteral(char value);
 // ---------------------------------------------------------------------------
 // The group a receiving pin falls in with group_by "role", by its naja
 // term role: "clock" (also a pin naja models as a clock with no role set),
-// "reset", "set", "enable", "scan", "address", else "data".
+// "reset", "set", "enable", "scan", "address", "select" (a mux's), else "data".
 std::string fanoutRoleGroup(const Item& receiver);
 
 struct FanoutGroupKey {

@@ -34,9 +34,9 @@ test("a file list, alone or with sources", () => {
   assert.deepEqual(args([abs("/w/a.f"), abs("/w/b.v")]), ["--systemverilog", abs("/w/b.v"), "--flist", abs("/w/a.f")]);
 });
 
-test("VHDL files, with no unknown cells option", () => {
+test("VHDL files", () => {
   assert.deepEqual(args([abs("/w/a.vhd"), abs("/w/b.VHDL")], { top: "t", allowUnknownDesigns: true }),
-    ["--vhdl", abs("/w/a.vhd"), abs("/w/b.VHDL"), "--top=t"]);
+    ["--vhdl", abs("/w/a.vhd"), abs("/w/b.VHDL"), "--top=t", "--allow-unknown-designs"]);
 });
 
 test("extra arguments come last", () => {

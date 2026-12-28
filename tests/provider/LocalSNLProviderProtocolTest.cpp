@@ -401,6 +401,14 @@ class GatePolarityProtocol : public ::testing::Test {
 
 CaseSuite* GatePolarityProtocol::suite_ = nullptr;
 
+class MuxAdderProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("mux_adder_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* MuxAdderProtocol::suite_ = nullptr;
+
 class UnnamedTermProtocol : public ::testing::Test {
  protected:
   static void SetUpTestSuite() { suite_ = new CaseSuite("unnamed_term_protocol_cases.json"); }
@@ -525,6 +533,11 @@ TEST_F(RoleProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 // Gates with inverted inputs, in their Liberty-written form:
 // gate_polarity_protocol_cases.json.
 TEST_F(GatePolarityProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
+// Mux pins and adder cells: mux_adder_protocol_cases.json.
+TEST_F(MuxAdderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
 }
 
@@ -792,6 +805,26 @@ TEST(ProviderLoading, VHDLComponentsBindToLibertyCells) {
   EXPECT_EQ(types["NAND2X1"], "nand");
   EXPECT_EQ(types["INVX1"], "inv");
   EXPECT_EQ(types["DFFX1"], "dff");
+}
+
+// A component nothing defines only loads when asked to, as an unknown cell
+// whose pins are the component's.
+TEST(ProviderLoading, UnboundVHDLComponentsAreUnknownCellsWhenAllowed) {
+  const std::vector<std::string> files{testData("vhdl/unknown_cells.vhd")};
+  {
+    LoadedProvider p;
+    EXPECT_FALSE(p.provider.loadVHDL(files));
+  }
+  LoadedProvider p;
+  ASSERT_TRUE(p.provider.loadVHDL(files, "", {}, /*allowUnknownDesigns=*/true));
+  json reply = p.ask({{"request", "resolve_instance"}, {"id_path", {0}}});
+  ASSERT_TRUE(reply.value("found", false)) << reply;
+  EXPECT_EQ(reply["instance"].value("blackbox", ""), "unknown");
+  const auto& terms = reply["instance"]["terms"];
+  ASSERT_EQ(terms.size(), 3u);
+  EXPECT_EQ(terms[0]["direction"], 0);
+  EXPECT_EQ(terms[1]["direction"], 1);
+  EXPECT_FALSE(terms[1].contains("direction_status"));  // declared, not inferred
 }
 
 // The word-level operators SystemVerilog lowers to are drawn as such, from

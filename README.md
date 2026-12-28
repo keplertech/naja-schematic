@@ -118,7 +118,8 @@ your own tool).
 - **SVG export** of the schematic, from the File menu or headless (no
   browser, no display) from the command line or Python.
 - Loads gate-level Verilog, SystemVerilog, VHDL (experimental), each
-  optionally over Liberty cells, or naja SNL netlists. Muxes are drawn as muxes, and the
+  optionally over Liberty cells, or naja SNL netlists. Muxes are drawn as muxes (data 0 above data 1, the select from
+  below, whatever the order of the cell's pins), half and full adder cells as such, and the
   adders, multipliers and shifters SystemVerilog becomes as operator boxes.
 
 ## Command-line options
@@ -141,7 +142,7 @@ An empty cell below means the option isn't available there:
 | `--diagnosis report.json` | `--diagnosis report.json` | Show a diagnosis report on the design |
 | `--style styles.json` | `--style styles.json` | Color, widen, fill and label nets, instances and pins (see [Style files](#style-files)) |
 | `--yosys-src` | `--yosys-src` | Read Yosys `(* src *)` attributes, so Show Sources leads back to the RTL (Verilog only) |
-| `--allow-unknown-designs` | `--allow-unknown-designs` | Load instances of cells no file defines as [unknown cells](#unknown-cells) instead of failing (Verilog and SystemVerilog) |
+| `--allow-unknown-designs` | `--allow-unknown-designs` | Load instances of cells no file defines as [unknown cells](#unknown-cells) instead of failing |
 | `--source-root dir` | `--source-root dir` | Where to look for relative source paths (repeatable) |
 | `--source-map FROM=TO` | `--source-map FROM=TO` | Rewrite source paths recorded on another machine (repeatable) |
 | | `--review DIR`, `--author NAME` | Read and write review threads in DIR, a directory kept in git with the design ([format](docs/review_format.md)) |
@@ -165,7 +166,9 @@ the output, repeated from the known pins inward. Unknown cells are drawn
 hatched, a pin nothing tells has a `?` after its name, and Properties says
 "Unknown cell" and "Output (inferred)"; traces stop at them, since nothing
 models what they compute. A module the design declares with ports and no
-contents is a black box, drawn as usual with its declared pins.
+contents is a black box, drawn as usual with its declared pins. In VHDL, the
+option loads an instance of a component that is declared but not defined, its
+pins pointing as the component declares them.
 
 Without a design, the desktop app starts empty: use the **File** menu (Open Verilog..., Open SystemVerilog..., Open VHDL..., Open naja-if...). A
 diagnosis report can also be loaded later with **File > Load Diagnosis

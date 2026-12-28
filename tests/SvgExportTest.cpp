@@ -424,6 +424,29 @@ TEST_F(SvgExport, AnInvertedGateInputHasABubble) {
   EXPECT_EQ(circles(bubbled), circles(plain) + 2);
 }
 
+// An adder cell's complemented output has a bubble on its box's edge.
+TEST_F(SvgExport, AnAdderCellsComplementedOutputHasABubble) {
+  auto circles = [&](bool inverted) {
+    EquipotentialView::resetLayout();
+    for (auto* eq : eqs) delete eq;
+    eqs.clear();
+    Equipotential a{ true, {}, {} };
+    a.terms.push_back(BitTerm{ "y", 0, Direction::Output, std::nullopt });
+    auto pin = occ({ { 1, "u1" } }, "FAX1", "CON", 3, Direction::Output, 5);
+    pin.primitiveType = PrimitiveType::FullAdder;
+    pin.term.inverted = inverted;
+    a.occurrences.push_back(pin);
+    add(a);
+    frame(3);
+    const std::string body = groupBody(svg(), "data-id-path=\"1\"");
+    EXPECT_NE(body.find(">FA</text>"), std::string::npos);
+    size_t n = 0;
+    for (size_t p = body.find("<circle"); p != std::string::npos; p = body.find("<circle", p + 1)) ++n;
+    return n;
+  };
+  EXPECT_EQ(circles(true), circles(false) + 2);  // filled and stroked
+}
+
 // The PNG draws the same page: decorations make it larger.
 TEST_F(SvgExport, PngHasTheSameDecorations) {
   scene();

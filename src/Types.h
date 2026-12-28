@@ -86,6 +86,9 @@ enum class PrimitiveType {
   Eq,
   Lt,
   DivMod,  // quotient and remainder
+  // Adder cells, recognized from their sum and carry functions together.
+  HalfAdder,
+  FullAdder,
   // Viewer-side only, never on the wire: a net's structural constant
   // driver (an equipotential's "constant_sources"), drawn as a source tag
   // holding its value -- see SchematicLayout::addConstantSources().
@@ -117,6 +120,8 @@ inline const char* toString(PrimitiveType t) {
     case PrimitiveType::Eq:     return "eq";
     case PrimitiveType::Lt:     return "lt";
     case PrimitiveType::DivMod: return "divmod";
+    case PrimitiveType::HalfAdder: return "half_adder";
+    case PrimitiveType::FullAdder: return "full_adder";
     case PrimitiveType::Constant: return "constant";
     default:                    return "unknown";
   }
@@ -146,6 +151,8 @@ inline PrimitiveType primitiveTypeFromString(const std::string& s) {
   if (s == "eq")     return PrimitiveType::Eq;
   if (s == "lt")     return PrimitiveType::Lt;
   if (s == "divmod") return PrimitiveType::DivMod;
+  if (s == "half_adder") return PrimitiveType::HalfAdder;
+  if (s == "full_adder") return PrimitiveType::FullAdder;
   return PrimitiveType::Unknown;
 }
 
@@ -577,10 +584,12 @@ struct Port {
     // the pin name) -- drawDffInstance() marks it with the clock notch.
     bool clock = false;
     // naja's term role ("scan_input", "scan_enable", "clock", ...; "" for a
-    // data pin): places a scan flop's pins on its mux (scanPinGroup()).
+    // data pin), or a mux's input ("mux_select", "mux_data0", "mux_data1"):
+    // places the pins of a scan flop or a mux (scanPinGroup()).
     std::string role;
-    // A gate input naja models as inverted: drawn with a bubble between its
-    // tick and the gate's body (SchematicView's drawInputBubbles()).
+    // A gate input naja models as inverted, or an adder cell's complemented
+    // output: drawn with a bubble between its tick and the body
+    // (SchematicView's drawInputLeads(), drawOutputBubbles()).
     bool inverted = false;
     // The host found nothing else on this pin's net (EquipotentialView::
     // markUnconnected()): drawn with a no-connect cross, never "open".
@@ -616,7 +625,8 @@ struct Port {
     bool innerFace = false;
 };
 
-// A scan flop's mux (PrimitiveType::ScanDff), as SchematicLayout::
+// A mux's body in its symbol. For a mux (PrimitiveType::Mux) whose select pin
+// is known: the trapezoid, `flopX` unused. For a scan flop (ScanDff), as SchematicLayout::
 // symbolGeometry() lays it out: offsets from the symbol's top-left, world
 // units. The mux's body runs from the left edge to `right`, `top` to
 // `bottom`; a select pin's lead runs along its row to `selectX` and rises
@@ -680,7 +690,8 @@ struct InstanceShape {
     // the instance can be expanded to reveal its full interface (solid when
     // zoomed out until names disappear).
     bool partialInterface = false;
-    // Set on a ScanDff box: where its mux and flop are drawn.
+    // Set on a ScanDff box (where its mux and flop are drawn) and on a Mux
+    // whose pins' roles are known (its body, above the select's row).
     std::optional<ScanMuxGeometry> scanMux;
     // Severity color from DiagnosisStore::instanceColor(), else the trace
     // convergence color when two visible traces go through it, 0 if neither.

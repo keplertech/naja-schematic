@@ -695,6 +695,9 @@ bool isGateSymbol(PrimitiveType type) {
 ScanPinGroup scanPinGroup(const std::string& role) {
     if (role == "scan_enable") return ScanPinGroup::Select;
     if (role == "data_input" || role == "scan_input") return ScanPinGroup::MuxInput;
+    if (role == "mux_select") return ScanPinGroup::Select;
+    if (role == "mux_data0")  return ScanPinGroup::MuxInput;
+    if (role == "mux_data1")  return ScanPinGroup::MuxInput1;
     return ScanPinGroup::Other;
 }
 
@@ -734,6 +737,45 @@ SymbolGeometry scanFlopGeometry(const std::vector<std::string>& leftNames,
     g.scanMux = m;
     return g;
 }
+
+// A mux whose pins' roles are known: data 0, data 1, any other input, then
+// under the body the select.
+SymbolGeometry muxGeometry(const std::vector<std::string>& leftNames,
+                           const std::vector<std::string>& rightNames,
+                           const std::vector<ScanPinGroup>& leftGroups) {
+    SymbolGeometry g;
+    const size_t nR = rightNames.size();
+    auto groupOf = [&](size_t i) { return i < leftGroups.size() ? leftGroups[i] : ScanPinGroup::Other; };
+    std::map<ScanPinGroup, size_t> count;
+    std::vector<std::string> bodyNames, selNames;
+    for (size_t i = 0; i < leftNames.size(); ++i) {
+        ++count[groupOf(i)];
+        (groupOf(i) == ScanPinGroup::Select ? selNames : bodyNames).push_back(leftNames[i]);
+    }
+    const size_t rows0 = std::max<size_t>(1, count[ScanPinGroup::MuxInput]);
+    const size_t rows1 = std::max<size_t>(1, count[ScanPinGroup::MuxInput1]);
+    const size_t bodyRows = std::max(rows0 + rows1 + count[ScanPinGroup::Other], nR);
+    std::map<ScanPinGroup, size_t> next = {
+        { ScanPinGroup::MuxInput, 1 },
+        { ScanPinGroup::MuxInput1, 1 + rows0 },
+        { ScanPinGroup::Other, 1 + rows0 + rows1 },
+        { ScanPinGroup::Select, bodyRows + 2 },
+    };
+    for (size_t i = 0; i < leftNames.size(); ++i)
+        g.leftY.push_back(kPinPitch * float(next[groupOf(i)]++));
+    ScanMuxGeometry m;
+    m.bottom = kPinPitch * float(bodyRows + 1);
+    for (size_t i = 0; i < nR; ++i)
+        g.rightY.push_back(0.5f * m.bottom + kPinPitch * (float(i) - 0.5f * float(nR - 1)));
+    g.h = selNames.empty() ? m.bottom : m.bottom + kPinPitch * float(selNames.size()) + kGrid;
+    // The select's name is right of its riser, in the middle.
+    g.w = snapUp(std::max({ 6.f * kGrid, labelWidth(bodyNames) + labelWidth(rightNames) + 3.f * kGrid,
+                            selNames.empty() ? 0.f : 2.f * (labelWidth(selNames) + kGrid) }), kGrid);
+    m.right   = g.w;
+    m.selectX = 0.5f * g.w;
+    g.scanMux = m;
+    return g;
+}
 } // namespace
 
 SymbolGeometry symbolGeometry(PrimitiveType type,
@@ -742,6 +784,9 @@ SymbolGeometry symbolGeometry(PrimitiveType type,
                               const std::vector<ScanPinGroup>& leftGroups,
                               bool inputBubbles) {
     if (type == PrimitiveType::ScanDff) return scanFlopGeometry(leftNames, rightNames, leftGroups);
+    if (type == PrimitiveType::Mux &&
+        std::any_of(leftGroups.begin(), leftGroups.end(), [](ScanPinGroup p) { return p != ScanPinGroup::Other; }))
+        return muxGeometry(leftNames, rightNames, leftGroups);
     SymbolGeometry g;
     const size_t nL = leftNames.size(), nR = rightNames.size();
     if (isGateSymbol(type) && nR <= 1) {
@@ -788,6 +833,7 @@ bool isOperatorSymbol(PrimitiveType type) {
         case PrimitiveType::Mul:  case PrimitiveType::DivMod:
         case PrimitiveType::Shl:  case PrimitiveType::Shr:
         case PrimitiveType::Ashr:
+        case PrimitiveType::HalfAdder: case PrimitiveType::FullAdder:
             return true;
         default:
             return false;
@@ -2008,6 +2054,7 @@ std::string fanoutRoleGroup(const Item& r) {
     if (role == "enable" || role == "memory_write_enable") return "enable";
     if (role == "scan_input" || role == "scan_enable")     return "scan";
     if (role == "memory_read_address" || role == "memory_write_address") return "address";
+    if (role == "mux_select")                              return "select";
     return "data";
 }
 

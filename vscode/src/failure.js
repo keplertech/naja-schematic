@@ -36,8 +36,6 @@ function explainFailure(lines, args) {
     if (args.includes("--verilog"))
       fix = "Name the Liberty files of its cells in the najaSchematic.liberty setting, " +
         "or turn on najaSchematic.allowUnknownDesigns to draw unknown cells as boxes.";
-    else if (args.includes("--vhdl"))
-      fix = "Select all the design's files in the Explorer, then Open Schematic.";
     else
       fix = "Select all the design's files in the Explorer, then Open Schematic; " +
         "or turn on najaSchematic.allowUnknownDesigns to draw what is missing as boxes.";
