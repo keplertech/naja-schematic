@@ -5,6 +5,7 @@
 #include <climits>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 
@@ -1196,18 +1197,22 @@ Placement layeredPlacement(const std::vector<PlaceNode>& nodes, const std::vecto
     }
 
     // 4. Columns: each as wide as its widest node, then a channel sized for
-    //    the nets crossing it, plus the room the next column's nodes need
-    //    left of them (PlaceNode::left).
-    std::vector<int> crossing(maxLevel + 1, 0);
+    //    the wires crossing it, plus the room the next column's nodes need
+    //    left of them (PlaceNode::left). A wire is a driving pin, as in
+    //    routeNets(): the bits of a merged bus pin are drawn as one, so they
+    //    take one track, not one each.
+    std::vector<std::set<std::pair<int, float>>> crossing(maxLevel + 1);
     for (const auto& net : nets) {
         int lo = INT_MAX, hi = INT_MIN;
+        std::pair<int, float> wire{ INT_MAX, 0.f };  // its first driving pin
         for (const auto* pins : { &net.drivers, &net.receivers })
             for (const auto& p : *pins) {
                 if (p.node < 0 || p.node >= n) continue;
                 lo = std::min(lo, out.level[p.node]);
                 hi = std::max(hi, out.level[p.node]);
+                if (pins == &net.drivers) wire = std::min(wire, { p.node, p.dy });
             }
-        for (int l = std::max(lo, 0); l < hi; ++l) ++crossing[l];
+        for (int l = std::max(lo, 0); l < hi; ++l) crossing[l].insert(wire);
     }
     auto leftRoom = [&](int l) {
         float r = 0.f;
@@ -1218,7 +1223,7 @@ Placement layeredPlacement(const std::vector<PlaceNode>& nodes, const std::vecto
     for (int l = 0; l < maxLevel; ++l) {
         float colW = 0.f;
         for (int v : layers[l]) colW = std::max(colW, nodes[v].w);
-        colX[l + 1] = colX[l] + colW + kChannelMin + kTrackPitch * float(crossing[l]) + leftRoom(l + 1);
+        colX[l + 1] = colX[l] + colW + kChannelMin + kTrackPitch * float(crossing[l].size()) + leftRoom(l + 1);
     }
 
     // 5. Heights: start stacked, then alternate sweeps pulling each column
