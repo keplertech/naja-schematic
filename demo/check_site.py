@@ -275,15 +275,15 @@ def check_waves(browser, base_url: str, design: str, top: str) -> bool:
         if replies("signal_values_response")[-1]["time"] != now:
             raise RuntimeError("the schematic didn't get the cursor's values")
         step = "clicking a wire of the top sheet"
-        page.mouse.click(755, 450)
+        page.mouse.click(779, 450)
         wait_status(r"^Selected hello_tb\.serv_rf_top\.waddr$")
         step = "opening the CPU"
-        page.mouse.click(1114, 209)
+        page.mouse.click(991, 209)
         page.wait_for_timeout(2000)
         if not any(r.get("contents") for r in replies("instance_view_response")):
             raise RuntimeError("it didn't open")
         step = "clicking a wire inside the CPU"
-        page.mouse.click(512, 421)
+        page.mouse.click(880, 326)
         wait_status(r"^Selected hello_tb\.serv_rf_top\.cpu\.")
         ok = not errors
     except Exception as error:  # Playwright's timeouts, or the above
