@@ -377,7 +377,9 @@ loaders' `blackbox_unknown_modules`, `blackbox_unknown_components` for VHDL
 The native CLI above takes these design flags too, so one command line
 works with both, except `--xilinx`/`--py-primitives` (Python) and the
 server's own (`--host`, `--port`, `--stdio`, `--review`, ...). It also takes
-plain paths, which the server doesn't.
+plain paths, which the server doesn't. `--version` prints the same line in
+both (and in `naja-schematic render`): naja-schematic's version, naja's and
+its commit.
 
 (`scripts/test_server.py` is a minimal canned-response stub for protocol
 testing without a real netlist backend.)

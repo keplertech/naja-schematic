@@ -620,13 +620,14 @@ def _pin_of_term(ids, term, bit, text):
 
 
 def build_arg_parser():
-    from .server import add_design_arguments, add_view_arguments
+    from .server import add_design_arguments, add_version_argument, add_view_arguments
 
     parser = argparse.ArgumentParser(
         prog="naja-schematic render",
         description="Draw part of a netlist as an SVG and/or PNG schematic, with no "
                     "browser or display. Exits non-zero, writing nothing, if a target "
                     "doesn't resolve.")
+    add_version_argument(parser)
     parser.add_argument("--svg", metavar="FILE", help="SVG file to write")
     parser.add_argument("--png", metavar="FILE",
                         help="PNG file to write (the same drawing, as an image)")
