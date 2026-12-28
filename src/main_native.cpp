@@ -17,6 +17,7 @@
 #include "NajaLog.h"
 
 #include "AppLogic.h"
+#include "DesignArguments.h"
 #include "Theme.h"
 #include "UiScale.h"
 #include "HeadlessExport.h"
@@ -26,7 +27,9 @@
 #include "ViewOptions.h"
 
 int main(int argc, char* argv[]) {
-  // CLI usage: naja-schematic-standalone [<design>...] [--liberty <path>]... [--diagnosis <path>]
+  // CLI usage: naja-schematic-standalone [<design>...] [--liberty <path>...]... [--diagnosis <path>]
+  //                                     [--verilog <path>] [--systemverilog|--sv <path>...] [--flist|-f <path>]
+  //                                     [--vhdl <path>...] [--define|-D NAME[=VALUE]]...
   //                                     [--style <path>] [--ui-scale S] [--theme classic|light|dark]
   //                                     [--source-root <dir>]... [--source-map FROM=TO]...
   //                                     [--yosys-src] [--allow-unknown-designs] [--top <name>]
@@ -37,9 +40,11 @@ int main(int argc, char* argv[]) {
   //                                     [--export <out.svg>] [--png <out.png> [--scale S]]
   //                                     [--focus <json>] [--trace PIN]... [--equipotential PIN]... [--trace-per-bit]
   // <design> is loaded by extension (.sv/.v/.vhd/.vhdl/otherwise-assumed-SNL-directory);
-  // only VHDL takes several, all .vhd/.vhdl, in any order;
-  // --top (.sv and VHDL) forces the top module/entity instead of inferring it;
-  // --liberty defines the primitive cell library (repeatable, once per file),
+  // only VHDL takes several, all .vhd/.vhdl, in any order. Or it's named with
+  // the Python package's options, --verilog to --define (DesignArguments.h);
+  // its --open is accepted too, and does nothing: there's always a window;
+  // --top (SystemVerilog and VHDL) forces the top module/entity instead of inferring it;
+  // --liberty defines the primitive cell library (repeatable; several .lib files after one),
   // loaded before the design so its instances of those cells bind to them;
   // --diagnosis pre-loads a diagnosis_response-shaped JSON so an external
   // caller (a script, or naja-agent's skill, after an edit-check cycle) can
@@ -76,15 +81,12 @@ int main(int argc, char* argv[]) {
   // --equipotential take).
   auto* provider = new LocalSNLProvider();
 
-  std::vector<std::string> designPaths;
-  std::string top;
+  const std::vector<std::string> args(argv + 1, argv + argc);
+  DesignArguments design;
   std::string diagnosisPath;
   std::string stylePath;
   float uiScaleArg = 0.0f;  // --ui-scale; 0: not given
   std::optional<ThemeId> themeArg;  // --theme
-  std::vector<std::string> libertyPaths;
-  bool yosysSrc = false;
-  bool allowUnknown = false;  // --allow-unknown-designs
   HeadlessExportOptions exportOptions;
   bool exporting = false;
   std::string recordScript;  // --record: a scripted video (DemoRecorder)
@@ -93,6 +95,17 @@ int main(int argc, char* argv[]) {
     std::string error;
     if (arg == "--help" || arg == "-h") {
       std::cout << "Usage: naja-schematic-standalone [design] [options]\n"
+                   "Design: a .v, .sv, .vhd/.vhdl (several allowed) or naja-if path, or one of:\n"
+                   "  --verilog FILE                Gate-level Verilog netlist\n"
+                   "  --systemverilog, --sv FILE... SystemVerilog files\n"
+                   "  --flist, -f FILE              SystemVerilog command file (also with --sv)\n"
+                   "  --vhdl FILE...                VHDL files, in any order\n"
+                   "  --liberty FILE...             Liberty files defining the cells (repeatable)\n"
+                   "  --top NAME                    Top module or entity (SystemVerilog, VHDL)\n"
+                   "  --define, -D NAME[=VALUE]     Preprocessor define (SystemVerilog; repeatable)\n"
+                   "  --yosys-src                   Read Yosys src attributes (Verilog)\n"
+                   "  --allow-unknown-designs       Load undefined cells as unknown cells\n"
+                   "The other options are in the README.\n"
                    "Headless drawing: --export FILE.svg and/or --png FILE.png [--scale S]\n"
                    "  --focus PATH        Draw an instance by JSON path or id_path\n"
                    "  --trace PIN         Draw the pin's fan-in cone (repeatable)\n"
@@ -173,14 +186,6 @@ int main(int argc, char* argv[]) {
       }
     } else if (arg == "--style" && i + 1 < argc) {
       stylePath = argv[++i];
-    } else if (arg == "--liberty" && i + 1 < argc) {
-      libertyPaths.push_back(argv[++i]);
-    } else if (arg == "--top" && i + 1 < argc) {
-      top = argv[++i];
-    } else if (arg == "--yosys-src") {
-      yosysSrc = true;
-    } else if (arg == "--allow-unknown-designs" || arg == "--allow_unknown_designs") {
-      allowUnknown = true;
     } else if (arg == "--source-map" && i + 1 < argc) {
       const std::string map = argv[++i];
       const auto eq = map.find('=');
@@ -191,26 +196,19 @@ int main(int argc, char* argv[]) {
       provider->addSourceMap(map.substr(0, eq), map.substr(eq + 1));
     } else if (arg == "--source-root" && i + 1 < argc) {
       provider->addSourceRoot(argv[++i]);
+    } else if (arg == "--open") {
+      // The Python command's: the window opens anyway.
     } else {
-      designPaths.push_back(arg);
+      std::size_t at = std::size_t(i - 1);  // in args, which has no argv[0]
+      switch (design.take(args, at, error)) {
+        case DesignArguments::Taken::Yes: i = int(at) + 1; break;
+        case DesignArguments::Taken::No: error = "unknown option, or one missing its value: " + arg; [[fallthrough]];
+        case DesignArguments::Taken::Error: std::cerr << error << "\n"; return 1;
+      }
     }
   }
-
-  auto extension = [](const std::string& path) {
-    const auto dot = path.rfind('.');
-    return dot == std::string::npos ? std::string() : path.substr(dot + 1);
-  };
-  auto isVHDL = [&](const std::string& path) {
-    const std::string ext = extension(path);
-    return ext == "vhd" || ext == "vhdl";
-  };
-  const std::string designPath = designPaths.empty() ? "" : designPaths.front();
-  if (designPaths.size() > 1 && !std::all_of(designPaths.begin(), designPaths.end(), isVHDL)) {
-    std::cerr << "only VHDL designs take several files (all .vhd/.vhdl)\n";
-    return 1;
-  }
-  if (!top.empty() && (designPath.empty() || (extension(designPath) != "sv" && !isVHDL(designPath)))) {
-    std::cerr << "--top only applies to .sv and VHDL designs\n";
+  if (std::string error; !design.resolve(error)) {
+    std::cerr << error << "\n";
     return 1;
   }
 
@@ -218,39 +216,31 @@ int main(int argc, char* argv[]) {
   // thread behind the "Loading design" dialog in the window.
   std::function<bool(LocalSNLProvider&)> loadDesign;
   std::string loadTitle;
-  if (!designPath.empty()) {
-    std::string ext = extension(designPath);
-    if (ext != "v" && ext != "sv" && allowUnknown) {
-      std::cerr << "--allow-unknown-designs is only supported for .v and .sv designs\n";
-      return 1;
-    }
-    if (ext == "sv") {
-      if (yosysSrc) {
-        std::cerr << "--yosys-src is only supported for .v designs\n";
-        return 1;
-      }
+  switch (design.kind) {
+    case DesignArguments::Kind::None: break;
+    case DesignArguments::Kind::SystemVerilog:
       loadTitle = "Loading SystemVerilog";
-      loadDesign = [designPath, top, libertyPaths, allowUnknown](LocalSNLProvider& p) {
-        return p.loadSystemVerilog({designPath}, top, libertyPaths, allowUnknown);
+      loadDesign = [design](LocalSNLProvider& p) {
+        return p.loadSystemVerilog(design.files, design.top, design.liberty, design.allowUnknown,
+                                   design.flist, design.defines);
       };
-    } else if (isVHDL(designPath)) {
-      if (yosysSrc) {
-        std::cerr << "--yosys-src is only supported for .v designs, not VHDL\n";
-        return 1;
-      }
+      break;
+    case DesignArguments::Kind::VHDL:
       loadTitle = "Loading VHDL";
-      loadDesign = [designPaths, top, libertyPaths](LocalSNLProvider& p) {
-        return p.loadVHDL(designPaths, top, libertyPaths);
+      loadDesign = [design](LocalSNLProvider& p) {
+        return p.loadVHDL(design.files, design.top, design.liberty);
       };
-    } else if (ext == "v") {
+      break;
+    case DesignArguments::Kind::Verilog:
       loadTitle = "Loading Verilog";
-      loadDesign = [designPath, libertyPaths, yosysSrc, allowUnknown](LocalSNLProvider& p) {
-        return p.loadVerilog({designPath}, libertyPaths, yosysSrc, allowUnknown);
+      loadDesign = [design](LocalSNLProvider& p) {
+        return p.loadVerilog(design.files, design.liberty, design.yosysSrc, design.allowUnknown);
       };
-    } else {
-      loadTitle = "Loading naja-if";  // assume an SNL directory
-      loadDesign = [designPath](LocalSNLProvider& p) { return p.loadSNL(designPath); };
-    }
+      break;
+    case DesignArguments::Kind::SNL:
+      loadTitle = "Loading naja-if";
+      loadDesign = [design](LocalSNLProvider& p) { return p.loadSNL(design.files.front()); };
+      break;
   }
 
   const bool drawRequested = exportOptions.focus || !exportOptions.traces.empty() ||
@@ -260,7 +250,7 @@ int main(int argc, char* argv[]) {
     return 1;
   }
   if (exporting) {
-    if (designPath.empty()) {
+    if (!loadDesign) {
       std::cerr << "--export/--png needs a design to load\n";
       return 1;
     }

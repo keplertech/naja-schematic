@@ -815,7 +815,9 @@ static bool looksLikeFlist(const std::filesystem::path& p) {
 bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources,
                                          const std::string& topModule,
                                          const std::vector<std::string>& libertyFiles,
-                                         bool allowUnknownDesigns) {
+                                         bool allowUnknownDesigns,
+                                         const std::string& flist,
+                                         const std::vector<std::string>& defines) {
   Console::Log("LocalSNLProvider: loading SystemVerilog (" +
                std::to_string(sources.size()) + " source entries, " +
                std::to_string(libertyFiles.size()) + " liberty)");
@@ -847,6 +849,10 @@ bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources
       }
       paths.push_back(p);
     }
+    if (!flist.empty()) {
+      paths.emplace_back("-f");
+      paths.emplace_back(flist);
+    }
 
     auto* userLib = NLLibrary::create(db_, NLName("work"));
     SNLSVConstructor svCtor(userLib);
@@ -856,6 +862,7 @@ bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources
     SNLSVConstructor::ConstructOptions options;
     options.diagnosticsReportPath.reset();
     options.blackboxUnknownModules = allowUnknownDesigns;
+    options.preprocessorDefines = defines;
     svCtor.construct(paths, options);
 
     if (topModule.empty() || !setTopByName(topModule)) {
