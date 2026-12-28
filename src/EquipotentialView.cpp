@@ -314,6 +314,14 @@ void EquipotentialView::focusObject(const FocusTarget& target) {
     g_focus = PendingFocus{target};
 }
 
+void EquipotentialView::focusShown(const FocusTarget& target) {
+    if (target.termId && findFocusPin(target)) { focusObject(target); return; }
+    // Not drawn as such (inside a closed box, gathered in a fanout summary, a
+    // module's pin): the innermost thing around it that is.
+    for (InstancePath path = target.path; !path.empty(); path.pop_back())
+        if (findFocusShape(path)) { focusObject({path, std::nullopt, std::nullopt}); return; }
+}
+
 void EquipotentialView::markUnconnected(const std::vector<unsigned>& pathIds, unsigned termId,
                                         std::optional<int> bit) {
     const auto key = SchematicInteraction::pinRequestKey(pathIds, termId, bit);
@@ -1277,23 +1285,6 @@ void EquipotentialView::applyInstanceView(const json& reply) {
 // Color helpers
 // ---------------------------------------------------------------------------
 namespace {
-// A pin's direction as text: a driver (top-level input, instance output),
-// a receiver, an inout, in the theme's colors.
-ImColor topTermColor(Direction d) {
-    switch (d) {
-        case Direction::Input:  return ImColor(theme().driverText);
-        case Direction::Output: return ImColor(theme().receiverText);
-        default:                return ImColor(theme().inoutText);
-    }
-}
-ImColor occTermColor(Direction d) {
-    switch (d) {
-        case Direction::Input:  return ImColor(theme().receiverText);
-        case Direction::Output: return ImColor(theme().driverText);
-        default:                return ImColor(theme().inoutText);
-    }
-}
-
 // Faint gray for a net that only hidden traces keep in the view.
 constexpr ImU32 kFaintWireColor = IM_COL32(150, 150, 150, 55);
 
@@ -4060,65 +4051,4 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         g_schematic.holdView();
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();
-}
-
-// ---------------------------------------------------------------------------
-// renderTable
-// ---------------------------------------------------------------------------
-void EquipotentialView::renderTable(const std::vector<Equipotential*>& equipotentials) {
-    if (!ImGui::BeginTable("eq_table", 3,
-        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
-        return;
-
-    ImGui::TableSetupColumn("Element",   ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Hierarchy", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Direction", ImGuiTableColumnFlags_WidthFixed, 70);
-    ImGui::TableHeadersRow();
-
-    for (size_t i = 0; i < equipotentials.size(); ++i) {
-        const Equipotential* eq = equipotentials[i];
-        if (!eq) continue;
-        if (i > 0) {
-            ImGui::TableNextRow();
-            for (int c = 0; c < 3; ++c) { ImGui::TableSetColumnIndex(c); ImGui::Separator(); }
-        }
-        for (const auto& t : eq->terms) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::Text("%s", t.getString().c_str());
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("(top)");
-            ImGui::TableSetColumnIndex(2);
-            auto c = topTermColor(t.direction);
-            ImGui::PushStyleColor(ImGuiCol_Text,
-                ImVec4(c.Value.x, c.Value.y, c.Value.z, c.Value.w));
-            ImGui::Text("%s", toString(t.direction));
-            ImGui::PopStyleColor();
-        }
-        for (const auto& occ : eq->occurrences) {
-            std::string label = displayPath(occ.path) + "/" + occ.term.getString();
-            // The modules enclosing the instance, outermost first, each with
-            // its model name when the provider sent one.
-            std::string context;
-            for (size_t k = 0; k + 1 < occ.path.size(); ++k) {
-                if (k) context += " > ";
-                context += displayName(occ.path[k]);
-                if (k < occ.pathModels.size() && !occ.pathModels[k].empty())
-                    context += " (" + occ.pathModels[k] + ")";
-            }
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::Text("%s", label.c_str());
-            ImGui::TableSetColumnIndex(1);
-            if (context.empty()) ImGui::TextDisabled("(top)");
-            else                 ImGui::Text("%s", context.c_str());
-            ImGui::TableSetColumnIndex(2);
-            auto c = occTermColor(occ.term.direction);
-            ImGui::PushStyleColor(ImGuiCol_Text,
-                ImVec4(c.Value.x, c.Value.y, c.Value.z, c.Value.w));
-            ImGui::Text("%s", toString(occ.term.direction));
-            ImGui::PopStyleColor();
-        }
-    }
-    ImGui::EndTable();
 }

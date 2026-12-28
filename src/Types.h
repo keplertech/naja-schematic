@@ -467,6 +467,13 @@ struct Equipotential {
   // into a fuller net already shown doesn't reach that net's other readers,
   // so a gate counts as reached by a trace only through these.
   std::map<int, std::set<InstancePath>> traceInstances;
+  // Tells this net from any other the viewer ever received (an address may be
+  // reused): what EquipotentialTreeView keeps its trees by.
+  std::uint64_t serial = nextSerial();
+  static std::uint64_t nextSerial() {
+    static std::uint64_t last = 0;
+    return ++last;
+  }
 };
 
 // True when every endpoint (top-level term or instance pin) of `candidate` is

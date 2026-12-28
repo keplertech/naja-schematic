@@ -20,6 +20,7 @@ using json = nlohmann::json;
 #include "GUIData.h"
 #include "Types.h"
 #include "Console.h"
+#include "EquipotentialTreeView.h"
 #include "EquipotentialView.h"
 #include "PngWriter.h"
 #include "ViewOptions.h"
@@ -163,6 +164,8 @@ static void renderShortcutsWindow(bool& open) {
     {"Click a frame's + glyph",      "Open the module reached from inside it: all its contents in its frame"},
     {"Click a review badge",         "Open its thread in the Review tab"},
     {"Right-click",                  "Context menu of the pin, wire (its net) or box under it: trace, go to driver, sources, properties, comment, open/close, fit, clear"},
+    {"Click an Equipotential tab row", "Select its instance; on a net, open or close it"},
+    {"Double-click an Equipotential tab row", "Go to its pin or instance in the tree and the schematic"},
     {"Right-click a tree, pin or net row", "Its menu; Add Comment... starts a review thread (with --review)"},
     {"Tree's Show menu (top right)", "Check Pins / Nets to list them in the tree; uncheck Primitives for modules only"},
   };
@@ -824,7 +827,13 @@ bool appFrame(AppState& state) {
             const auto& eqs = state.guiData->equipotentials_;
             size_t n = std::min(state.tableEquipotentialCount, eqs.size());
             std::vector<Equipotential*> lastEquip(eqs.end() - n, eqs.end());
-            EquipotentialView::renderTable(lastEquip);
+            if (auto go = EquipotentialTreeView::render(lastEquip)) {
+              std::optional<NetlistTree::RevealLeaf> leaf;
+              if (go->termId)
+                leaf = NetlistTree::RevealLeaf{NetlistTree::RevealLeaf::Kind::Term, *go->termId, go->bit};
+              if (state.guiData->netlist_) state.guiData->netlist_->reveal(go->path, leaf);
+              EquipotentialView::focusShown(*go);
+            }
             ImGui::EndTabItem();
           }
           if (ImGui::BeginTabItem("Traces")) {

@@ -43,7 +43,6 @@ class EquipotentialView {
     };
 
     static void renderSchematic(const std::vector<Equipotential*>& equipotentials);
-    static void renderTable(const std::vector<Equipotential*>& equipotentials);
     static void zoomIn();
     static void zoomOut();
     static void fitView();
@@ -120,6 +119,9 @@ class EquipotentialView {
     // without a bit, maybe a whole bus: its instance); then pans to it once
     // it arrives.
     static void focusObject(const FocusTarget& target);
+    // The same for something on a net already shown, never adding anything:
+    // when it isn't drawn itself, pans to the innermost box or frame around it.
+    static void focusShown(const FocusTarget& target);
     // True once for an instance_resolved that focusObject() asked for: the
     // instance is added to the view rather than replacing it.
     static bool takeAddOnResolve(const InstancePath& path);

@@ -2919,6 +2919,23 @@ TEST_F(SchematicClicks, FocusingAShownInstancePansToIt) {
   EXPECT_TRUE(provider.sent.empty());
 }
 
+TEST_F(SchematicClicks, FocusingSomethingOnAShownNetNeverAddsToTheView) {
+  showFirstNet();
+  auto& t = const_cast<SchematicView&>(sv()).transform;
+  t.offset = ImVec2(t.offset.x + 5000.f, t.offset.y);
+  frame();
+  // A pin inside u1, drawn as a box: u1 is what there is to show.
+  EquipotentialView::focusShown({{{1, "u1"}, {7, "g"}}, 70u, std::nullopt});
+  frame(3);
+  EXPECT_TRUE(onCanvas(boxCenterScreen({{1, "u1"}})));
+  // Nothing drawn around it: the view stays.
+  const ImVec2 before = t.offset;
+  EquipotentialView::focusShown({{{8, "u8"}}, std::nullopt, std::nullopt});
+  frame(3);
+  EXPECT_EQ(t.offset.x, before.x);
+  EXPECT_TRUE(provider.sent.empty());
+}
+
 TEST_F(SchematicClicks, FocusingAPinNotShownAddsItsNetThenPansToIt) {
   showFirstNet();
   EquipotentialView::focusObject({{{3, "u3"}}, 30u, 2});

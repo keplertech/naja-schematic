@@ -79,6 +79,8 @@ set(CORE_SOURCES
   src/GUIData.cpp
   src/NetlistTree.cpp
   src/EquipotentialView.cpp
+  src/EquipotentialTree.cpp
+  src/EquipotentialTreeView.cpp
   src/SchematicLayout.cpp
   src/ExpressionGroups.cpp
   src/SchematicInteraction.cpp
@@ -443,6 +445,8 @@ if(NOT EMSCRIPTEN_BUILD)
       src/ExpressionGroups.cpp
       src/SchematicInteraction.cpp
       src/EquipotentialView.cpp
+      src/EquipotentialTree.cpp
+      src/EquipotentialTreeView.cpp
       src/SchematicView.cpp
       src/SvgPainter.cpp
       src/RasterPainter.cpp
