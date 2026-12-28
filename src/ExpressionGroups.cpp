@@ -47,6 +47,7 @@ bool isExpressionOperator(PrimitiveType type) {
         case PrimitiveType::Add: case PrimitiveType::Sub:  case PrimitiveType::Mul:
         case PrimitiveType::Shl: case PrimitiveType::Shr:  case PrimitiveType::Ashr:
         case PrimitiveType::Eq:  case PrimitiveType::Lt:   case PrimitiveType::DivMod:
+        case PrimitiveType::HalfAdder: case PrimitiveType::FullAdder:
             return true;
         default:
             return false;

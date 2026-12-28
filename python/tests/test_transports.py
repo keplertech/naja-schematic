@@ -111,6 +111,25 @@ def test_cli_loads_design(flag, files, top, tmp_path):
     assert run.stdout.strip().splitlines()[-1] == top
 
 
+def test_cli_loads_unbound_vhdl_components_when_allowed(tmp_path):
+    data = Path(__file__).parents[2] / "tests" / "data"
+    argv = ["--vhdl", str(data / "vhdl" / "unknown_cells.vhd")]
+    script = (
+        "import sys\n"
+        "from naja_schematic import protocol, server\n"
+        "args = server.build_arg_parser().parse_args(sys.argv[1:])\n"
+        "for i in server.load_design(args).getInstances():\n"
+        "    print(i.getName(), protocol.blackbox_kind(i.getModel()))\n")
+
+    def run(*more):
+        return subprocess.run([sys.executable, "-c", script, *argv, *more], cwd=tmp_path,
+                              capture_output=True, text=True)
+    assert run().returncode != 0
+    allowed = run("--allow-unknown-designs")
+    assert allowed.returncode == 0, allowed.stderr
+    assert allowed.stdout.strip().splitlines()[-1] == "u unknown"
+
+
 @pytest.mark.parametrize("flag, design", [
     ("--sv", "sv/liberty_cells.sv"),
     ("--vhdl", "vhdl/liberty_cells.vhd"),   # components in lower case

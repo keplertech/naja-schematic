@@ -352,6 +352,7 @@ bool appFrame(AppState& state) {
   static bool vrlYosysSrc         = false;
   static bool vrlAllowUnknown     = false;
   static bool svAllowUnknown      = false;
+  static bool vhdlAllowUnknown    = false;
   static char svFilesBuf[8192]    = {};
   static char svTopBuf[256]       = {};
   static bool vhdlDialogOpen      = false;
@@ -657,11 +658,13 @@ bool appFrame(AppState& state) {
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##vhdltop", vhdlTopBuf, sizeof(vhdlTopBuf));
     ImGui::TextDisabled("naja's VHDL frontend is experimental (bit/bit_vector subset).");
+    allowUnknownCheckbox("##vhdl", vhdlAllowUnknown);
     ImGui::Spacing();
     if (ImGui::Button("Open", ImVec2(buttonWidth(),0)) && vhdlFilesBuf[0]) {
       startDesignLoad(state, "Loading VHDL",
-                      [files = splitLines(vhdlFilesBuf), top = std::string(vhdlTopBuf)](LocalSNLProvider& p) {
-                        return p.loadVHDL(files, top);
+                      [files = splitLines(vhdlFilesBuf), top = std::string(vhdlTopBuf),
+                       allowUnknown = vhdlAllowUnknown](LocalSNLProvider& p) {
+                        return p.loadVHDL(files, top, {}, allowUnknown);
                       });
       ImGui::CloseCurrentPopup();
     }

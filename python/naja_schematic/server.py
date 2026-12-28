@@ -602,7 +602,7 @@ def add_view_arguments(parser):
     group.add_argument("--group-by", choices=FANOUT_GROUP_BY,
                        help="How gathered sinks are grouped: by cell model (default), by "
                             "the module holding them, by the receiving pin's naja role "
-                            "(clock, reset, set, enable, scan, address, else data), or by "
+                            "(clock, reset, set, enable, scan, address, select, else data), or by "
                             "the receiving pin's name (pin; clock pins together)")
     group.add_argument("--no-convergence-outline", dest="convergence_outline",
                        action="store_false", default=None,
@@ -710,7 +710,7 @@ def add_design_arguments(parser):
                         dest="allow_unknown_designs", action="store_true",
                         help="Load an instance of a module nothing defines as an unknown cell "
                              "(pin directions inferred from the netlist) instead of failing "
-                             "(--verilog and SystemVerilog)")
+                             "(for VHDL: a component declared but not defined)")
     parser.add_argument("--liberty", nargs="*",
                         help="Liberty files defining the primitive cells, loaded before the "
                              "design (any kind), whose instances of them bind to them")
@@ -864,6 +864,7 @@ def load_design(args):
         log.info("Loading VHDL: %s", ", ".join(args.vhdl))
         db.loadVHDL(args.vhdl, top=args.top,
                     diagnostics_report_path="naja_vhdl_diagnostics.log" if reports else None,
+                    blackbox_unknown_components=bool(args.allow_unknown_designs),
                     progress=LoadProgress("VHDL"))
     elif is_sv:
         sv_files = args.systemverilog or []

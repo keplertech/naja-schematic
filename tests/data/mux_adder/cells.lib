@@ -1,0 +1,34 @@
+/* Muxes with their pins in any order, and half/full adder cells. */
+library(mux_adder_cells) {
+  cell(M0) {
+    pin(P) { direction : input; }
+    pin(Q) { direction : input; }
+    pin(R) { direction : input; }
+    pin(Y) { direction : output; function : "(P*!R)+(Q*R)"; }
+  }
+  cell(M1) {
+    pin(P) { direction : input; }
+    pin(Q) { direction : input; }
+    pin(R) { direction : input; }
+    pin(Y) { direction : output; function : "(R*!P)+(Q*P)"; }
+  }
+  cell(HA) {
+    pin(P) { direction : input; }
+    pin(Q) { direction : input; }
+    pin(Y) { direction : output; function : "P^Q"; }
+    pin(Z) { direction : output; function : "P*Q"; }
+  }
+  cell(FA) {
+    pin(P) { direction : input; }
+    pin(Q) { direction : input; }
+    pin(R) { direction : input; }
+    pin(Z) { direction : output; function : "!((P*Q)+(R*(P+Q)))"; }
+    pin(Y) { direction : output; function : "P^Q^R"; }
+  }
+  cell(X2) {
+    pin(P) { direction : input; }
+    pin(Q) { direction : input; }
+    pin(Y) { direction : output; function : "P*Q"; }
+    pin(Z) { direction : output; function : "P+Q"; }
+  }
+}

@@ -490,13 +490,15 @@ static void drawPorts(SchematicPainter* dl, const InstanceShape& inst,
         ImVec2 lblPos;
         // A clock pin's name starts past drawDffInstance()'s notch.
         float notch = p.clock ? 7.0f * sv.transform.scale : 0.0f;
-        // On a scan flop, a select pin's name is right of its riser, and a
-        // pin going past the mux has its name in the flop.
+        // On a mux or a scan flop, a select pin's name is right of its
+        // riser, and on a scan flop a pin going past the mux has its name in
+        // the flop.
         if (namesInside && isLeft && inst.scanMux) {
             const auto group = SchematicLayout::scanPinGroup(p.role);
             if (group == SchematicLayout::ScanPinGroup::Select)
                 notch += inst.scanMux->selectX * sv.transform.scale;
-            else if (group == SchematicLayout::ScanPinGroup::Other)
+            else if (group == SchematicLayout::ScanPinGroup::Other &&
+                     inst.primitiveType == PrimitiveType::ScanDff)
                 notch += inst.scanMux->flopX * sv.transform.scale;
         }
         if (namesInside)
@@ -1004,7 +1006,8 @@ static void drawDffInstance(SchematicPainter* dl, const InstanceShape& inst,
 // ---------------------------------------------------------------------------
 // Mux — a trapezoid: full height on the input side, its right edge pulled
 // in by SchematicLayout::muxSlant() top and bottom, short of the centered
-// outputs (see symbolGeometry()). Pin names inside, as in a box.
+// outputs (see symbolGeometry()). Pin names inside, as in a box. The select
+// pin is under the body (InstanceShape::scanMux), its lead rising into it.
 // ---------------------------------------------------------------------------
 static void drawMuxInstance(SchematicPainter* dl, const InstanceShape& inst,
                             const SchematicView& sv,
@@ -1013,10 +1016,25 @@ static void drawMuxInstance(SchematicPainter* dl, const InstanceShape& inst,
     sv.worldRectToScreen(inst.x, inst.y, inst.w, inst.h, canvasPos, canvasSize, rmin, rmax);
     size_t rightPins = 0;
     for (const auto& p : inst.ports) if (p.lx >= 0.0f) ++rightPins;
-    const float slant = SchematicLayout::muxSlant(inst.h, rightPins) * sv.transform.scale;
+    const float s = sv.transform.scale;
+    const float bodyH = inst.scanMux ? inst.scanMux->bottom : inst.h;
+    const float worldSlant = SchematicLayout::muxSlant(bodyH, rightPins);
+    const float slant = worldSlant * s, bottom = rmin.y + bodyH * s;
     std::vector<ImVec2> pts = {
-        rmin, ImVec2(rmax.x, rmin.y + slant), ImVec2(rmax.x, rmax.y - slant), ImVec2(rmin.x, rmax.y),
+        rmin, ImVec2(rmax.x, rmin.y + slant), ImVec2(rmax.x, bottom - slant), ImVec2(rmin.x, bottom),
     };
+    if (inst.scanMux) {
+        const float x = rmin.x + inst.scanMux->selectX * s;
+        // Where the body's slanted bottom edge is at the riser.
+        const float yb = bottom - slant * (inst.scanMux->selectX / inst.scanMux->right);
+        for (const auto& p : inst.ports) {
+            if (p.lx >= 0.0f || SchematicLayout::scanPinGroup(p.role) != SchematicLayout::ScanPinGroup::Select)
+                continue;
+            const ImVec2 at = sv.worldToScreen(sv.portWorldPos(inst, p), canvasPos, canvasSize);
+            dl->AddLine(at, ImVec2(x, at.y), pal().instanceLine, 1.25f);
+            dl->AddLine(ImVec2(x, at.y), ImVec2(x, yb), pal().instanceLine, 1.25f);
+        }
+    }
     dl->AddConvexPolyFilled(pts.data(), int(pts.size()), fillOf(inst, pal().instanceFill));
     if (dashedBorder(inst, sv.transform.scale))
         addDashedPolygon(dl, pts, pal().instanceLine, 1.25f);
@@ -1105,7 +1123,7 @@ static void drawScanDffInstance(SchematicPainter* dl, const InstanceShape& inst,
 }
 
 // ---------------------------------------------------------------------------
-// Word-level operator (add, sub, mul, shifts, divmod) — a box, with its
+// Word-level operator (add, sub, mul, shifts, divmod) or adder cell — a box, with its
 // operator in a circle between the two columns of pin names, in the room
 // symbolGeometry() left for it (kOperatorGlyphW).
 // ---------------------------------------------------------------------------
@@ -1120,14 +1138,27 @@ static const char* operatorGlyph(PrimitiveType type) {
         case PrimitiveType::Shr:    return ">>";
         case PrimitiveType::Ashr:   return ">>>";
         case PrimitiveType::DivMod: return "/%";
+        case PrimitiveType::HalfAdder: return "HA";
+        case PrimitiveType::FullAdder: return "FA";
         default:                    return "";
     }
+}
+
+// A bubble on each complemented output of a box (an adder cell's), between
+// its edge and the tick's end.
+static void drawOutputBubbles(SchematicPainter* dl, const InstanceShape& inst, const SchematicView& sv,
+                              const ImVec2& canvasPos, const ImVec2& canvasSize) {
+    for (const auto& p : inst.ports)
+        if (p.lx >= 0.0f && p.inverted)
+            drawNegationBubble(dl, sv.worldToScreen(sv.portWorldPos(inst, p), canvasPos, canvasSize),
+                               kBubbleR * sv.transform.scale, fillOf(inst, pal().instanceFill));
 }
 
 static void drawOperatorInstance(SchematicPainter* dl, const InstanceShape& inst,
                                  const SchematicView& sv,
                                  const ImVec2& canvasPos, const ImVec2& canvasSize) {
     drawGenericInstance(dl, inst, sv, canvasPos, canvasSize);
+    drawOutputBubbles(dl, inst, sv, canvasPos, canvasSize);
     float fontSize = labelFontSize(kInstanceLabelBaseSize, sv.transform.scale);
     if (fontSize <= 0.0f) return;
     ImVec2 rmin, rmax;
@@ -1509,6 +1540,7 @@ void SchematicView::drawInstance(SchematicPainter* dl, const InstanceShape& inst
         case PrimitiveType::Mul:  case PrimitiveType::DivMod:
         case PrimitiveType::Shl:  case PrimitiveType::Shr:
         case PrimitiveType::Ashr:
+        case PrimitiveType::HalfAdder: case PrimitiveType::FullAdder:
             drawOperatorInstance(dl, inst, *this, canvasPos, canvasSize);
             break;
         default:

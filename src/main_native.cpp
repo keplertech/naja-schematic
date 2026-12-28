@@ -60,7 +60,7 @@ int main(int argc, char* argv[]) {
   // on nets, instances and pins; see StyleStore.h), kept in --export too;
   // --yosys-src (.v only) decodes Yosys (* src *) attributes into source
   // origins, so Show Sources leads from a gate back to its RTL;
-  // --allow-unknown-designs (.v and .sv) loads an instance of a cell no file
+  // --allow-unknown-designs (.v, .sv and VHDL) loads an instance of a cell no file
   // defines as an unknown cell (pin directions inferred from the netlist,
   // see DirectionInference.h) instead of failing the load;
   // --source-map FROM=TO (repeatable) rewrites source paths recorded on
@@ -228,7 +228,7 @@ int main(int argc, char* argv[]) {
     case DesignArguments::Kind::VHDL:
       loadTitle = "Loading VHDL";
       loadDesign = [design](LocalSNLProvider& p) {
-        return p.loadVHDL(design.files, design.top, design.liberty);
+        return p.loadVHDL(design.files, design.top, design.liberty, design.allowUnknown);
       };
       break;
     case DesignArguments::Kind::Verilog:

@@ -73,6 +73,12 @@ TEST(DesignArguments, LibertyFilesDontTakeTheDesignAfterThem) {
   EXPECT_EQ(p.design.files, (Strings{"d.v"}));
 }
 
+TEST(DesignArguments, UnknownDesignsAreAllowedInVHDL) {
+  const auto p = parse({"a.vhd", "--allow-unknown-designs"});
+  EXPECT_EQ(p.error, "");
+  EXPECT_TRUE(p.design.allowUnknown);
+}
+
 TEST(DesignArguments, OtherOptionsAreLeft) {
   EXPECT_EQ(parse({"d.v", "--legend", "--trace"}).others, (Strings{"--legend", "--trace"}));
 }
@@ -82,6 +88,6 @@ TEST(DesignArguments, WhatDoesntFitIsRefused) {
          {"d.v", "--sv", "a.sv"}, {"--verilog", "d.v", "--vhdl", "a.vhd"},
          {"--top"}, {"--top", "--sv", "a.sv"}, {"--top", "t"}, {"d.v", "--top", "t"},
          {"d.v", "-D", "A"}, {"a.vhd", "-D", "A"}, {"d.sv", "--yosys-src"},
-         {"a.vhd", "--allow-unknown-designs"}, {"snl", "--allow-unknown-designs"}})
+         {"snl", "--allow-unknown-designs"}})
     EXPECT_NE(parse(args).error, "") << ::testing::PrintToString(args);
 }

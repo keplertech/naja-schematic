@@ -371,6 +371,28 @@ TEST(Symbols, MuxInputsRunDownFromTheTopAndItsOutputIsCentered) {
   EXPECT_EQ(g.rightY, (std::vector<float>{0.5f * g.h}));
 }
 
+// With its pins' roles known: data 0 above data 1 whatever their order, the
+// select under the body, rising into it.
+TEST(Symbols, MuxPinsArePlacedByWhatTheyDo) {
+  using G = ScanPinGroup;
+  EXPECT_EQ(scanPinGroup("mux_select"), G::Select);
+  auto g = symbolGeometry(PrimitiveType::Mux, {"S", "B", "A"}, {"Y"}, {G::Select, G::MuxInput1, G::MuxInput});
+  ASSERT_TRUE(g.scanMux);
+  EXPECT_EQ(g.leftY, (std::vector<float>{80.f, 40.f, 20.f}));
+  EXPECT_LT(g.scanMux->bottom, g.leftY[0]);
+  EXPECT_GT(g.h, g.leftY[0]);
+  EXPECT_EQ(g.rightY, (std::vector<float>{0.5f * g.scanMux->bottom}));
+  EXPECT_TRUE(onGrid(g.w) && onGrid(g.h));
+  // Data 1 alone keeps its place.
+  auto one = symbolGeometry(PrimitiveType::Mux, {"B"}, {"Y"}, {G::MuxInput1});
+  EXPECT_EQ(one.leftY, (std::vector<float>{40.f}));
+  // A bus mux, its bits expanded.
+  auto bus = symbolGeometry(PrimitiveType::Mux, {"A1", "A0", "B1", "B0", "S"}, {"Y1", "Y0"},
+                            {G::MuxInput, G::MuxInput, G::MuxInput1, G::MuxInput1, G::Select});
+  EXPECT_EQ(bus.leftY, (std::vector<float>{20.f, 40.f, 60.f, 80.f, 120.f}));
+  for (float y : bus.rightY) EXPECT_TRUE(onGrid(y));
+}
+
 TEST(Symbols, MuxSlantStopsShortOfItsOutermostOutput) {
   for (size_t nL = 1; nL <= 6; ++nL)
     for (size_t nR = 1; nR <= nL; ++nR) {
@@ -388,7 +410,7 @@ TEST(Symbols, MuxSlantStopsShortOfItsOutermostOutput) {
 TEST(Symbols, OperatorBoxHasRoomForItsGlyph) {
   for (auto type : {PrimitiveType::Add, PrimitiveType::Sub, PrimitiveType::Mul,
                     PrimitiveType::Shl, PrimitiveType::Shr, PrimitiveType::Ashr,
-                    PrimitiveType::DivMod}) {
+                    PrimitiveType::DivMod, PrimitiveType::HalfAdder, PrimitiveType::FullAdder}) {
     EXPECT_TRUE(isOperatorSymbol(type));
     EXPECT_FALSE(isGateSymbol(type));
     auto op  = symbolGeometry(type, {"A", "B"}, {"Y"});

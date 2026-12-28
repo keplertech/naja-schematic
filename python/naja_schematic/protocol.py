@@ -39,7 +39,9 @@ log = logging.getLogger("naja_schematic")
 # form.
 # 0.8.9: word-level bitwise RTL lowering and comparisons, also used by the
 # C++ viewer (thirdparty/naja).
-MIN_NAJAEDA_VERSION = (0, 8, 9)  # keep in step with pyproject.toml
+# 0.8.14: mux inputs in any pin order (SNLDesign.getMuxInputs), adder cells
+# (getAdderCell), unbound VHDL components as black boxes.
+MIN_NAJAEDA_VERSION = (0, 8, 14)  # keep in step with pyproject.toml
 
 
 def check_najaeda_version():
@@ -87,9 +89,9 @@ def has_visible_primitive_instances(design):
 # "unknown" and draws as the generic box. LocalSNLProvider.cpp's
 # getPrimitiveType() mirrors this, same as the rest of the wire protocol.
 # The gate checks are only asked of a cell with exactly one output bit: a
-# multi-output cell (NLDB0's full adder, a multi-output Liberty cell) is
-# never drawn as a gate. Canonical word-level bitwise gates, muxes and other
-# NLDB0 operators are recognized at any width.
+# multi-output cell is never drawn as a gate, but a half or full adder is
+# recognized. Canonical word-level bitwise gates, muxes and other NLDB0
+# operators are recognized at any width.
 _SINGLE_INPUT_CHECKS = (
     ("isConst0", "tie0"),
     ("isConst1", "tie1"),
@@ -126,6 +128,9 @@ def get_primitive_type(model):
         return "divmod"
     if model.isMux():
         return "mux"
+    adder = adder_cell(model)
+    if adder is not None:
+        return "half_adder" if adder["kind"] == "half" else "full_adder"
     if model.isWordBitwiseGate():
         kind = model.getWordBitwiseGateType()
         return "inv" if kind == "not" else kind
@@ -148,6 +153,43 @@ def get_primitive_type(model):
         if getattr(model, check)():
             return ptype
     return "unknown"
+
+def adder_cell(model):
+    # The half or full adder a cell is (both its truth tables together,
+    # SNLDesign.getAdderCell()), or None. adderCell() in LocalSNLProvider.cpp.
+    return model.getAdderCell() if model.isPrimitive() else None
+
+def mux_pin_role(term):
+    # A mux's input pin as sent in "role": its select, or the data it passes
+    # when the select is 0 or 1 -- from the cell's function, whatever the
+    # order or names of its pins; None for any other pin. muxPinRole() in
+    # LocalSNLProvider.cpp.
+    model = term.getDesign()
+    if (not model.isPrimitive() or term.getDirection() != naja.SNLTerm.Direction.Input
+            or model.isSequential()):
+        return None
+    mux = model.getMuxInputs()
+    if mux is None:
+        return None
+    select, data0, data1 = mux
+    if term == select:
+        return "mux_select"
+    if term in data0:
+        return "mux_data0"
+    return "mux_data1" if term in data1 else None
+
+def is_inverted_pin(term):
+    # Whether a pin is drawn with a bubble: an input its gate inverts, or an
+    # adder cell's complemented sum or carry. isInvertedPin() in
+    # LocalSNLProvider.cpp.
+    if term.isInvertedInput():
+        return True
+    if term.getDirection() != naja.SNLTerm.Direction.Output:
+        return False
+    adder = adder_cell(term.getDesign())
+    return adder is not None and (
+        (adder["sum_inverted"] and term == adder["sum"])
+        or (adder["carry_inverted"] and term == adder["carry"]))
 
 def has_scan_mux(model):
     # A sequential cell with a scan input and a scan enable (naja's term
@@ -193,13 +235,13 @@ def term_role(term):
 def with_clock(entry, term, inst_term=None):
     # Only sent when set: "clock" marks a flip-flop's clock pin (see
     # drawDffInstance), "role" a pin naja gives a role other than
-    # DataOutput (fanout summaries grouped by role; a scan flop's mux),
-    # "inverted" a gate input drawn with a bubble (get_primitive_type()).
+    # DataOutput (fanout summaries grouped by role; a scan flop's mux) or a
+    # mux's input (mux_pin_role()), "inverted" a pin drawn with a bubble.
     if term.isClock():
         entry["clock"] = True
-    if term.isInvertedInput():
+    if is_inverted_pin(term):
         entry["inverted"] = True
-    role = term_role(inst_term if inst_term is not None else term)
+    role = term_role(inst_term if inst_term is not None else term) or mux_pin_role(term)
     if role is not None:
         entry["role"] = role
     return entry

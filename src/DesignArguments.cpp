@@ -114,8 +114,8 @@ bool DesignArguments::resolve(std::string& error) {
     error = "--define only applies to SystemVerilog designs";
   else if (yosysSrc && (kind == Kind::SystemVerilog || kind == Kind::VHDL))
     error = "--yosys-src only applies to Verilog netlists";
-  else if (allowUnknown && (kind == Kind::VHDL || kind == Kind::SNL))
-    error = "--allow-unknown-designs only applies to Verilog and SystemVerilog designs";
+  else if (allowUnknown && kind == Kind::SNL)
+    error = "--allow-unknown-designs only applies to Verilog, SystemVerilog and VHDL designs";
   else
     return true;
   return false;
