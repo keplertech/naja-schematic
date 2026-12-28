@@ -126,7 +126,8 @@ naja-schematic --sv top.sv --top top --diagnosis report.json --open
 serves the viewer page and its WebSocket on `http://localhost:8081/` and
 opens it in a browser. `--stdio` speaks the same protocol as JSON lines on
 stdin/stdout instead, for a host (e.g. an editor extension) that relays
-messages itself. `naja-schematic --help` lists every option.
+messages itself. `naja-schematic --help` lists every option, and `--version`
+prints the versions of naja-schematic and naja.
 
 `--py-primitives prims.py` (repeatable) loads primitives defined in
 Python before the design: a `.py` file, or an importable module, whose

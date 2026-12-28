@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from naja_schematic import server
+from naja_schematic import __version__, protocol, server
 
 DIAGNOSIS = [{"kind": "instance", "path": ["u_sub"], "severity": "warning",
               "message": "check me", "source": "test"}]
@@ -109,6 +109,17 @@ def test_cli_loads_design(flag, files, top, tmp_path):
                          capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip().splitlines()[-1] == top
+
+
+@pytest.mark.parametrize("command", [[], ["render"]])
+def test_cli_prints_its_version(command, capsys):
+    # With no design, which every other use of the command needs.
+    with pytest.raises(SystemExit) as stop:
+        server.main([*command, "--version"])
+    assert stop.value.code == 0
+    info = protocol.server_info()
+    assert capsys.readouterr().out == (
+        f"naja-schematic {__version__} (naja {info['naja']} {info['naja_git']})\n")
 
 
 def test_cli_loads_unbound_vhdl_components_when_allowed(tmp_path):

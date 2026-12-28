@@ -644,12 +644,23 @@ def _source_map(value):
     return (prefix, replacement)
 
 
+def add_version_argument(parser):
+    """--version: this package and the naja it runs on (as About > Server;
+    the desktop app prints the same line)."""
+    info = protocol.server_info()
+    parser.add_argument("--version", action="version",
+                        version=f"naja-schematic {info['version']} "
+                                f"(naja {info['naja']} {info['naja_git']})",
+                        help="Print the versions of naja-schematic and naja, and exit")
+
+
 def build_arg_parser():
     parser = argparse.ArgumentParser(
         prog="naja-schematic",
         description="Serve a netlist to the naja-schematic viewer (browser page "
                     "+ WebSocket, or stdio). `naja-schematic render --help`: draw it "
                     "to SVG instead, with no browser.")
+    add_version_argument(parser)
     parser.add_argument("--host", default="localhost",
                         help="Interface to listen on (default: localhost)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT,

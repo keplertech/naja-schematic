@@ -15,6 +15,7 @@
 #include <string>
 
 #include "NajaLog.h"
+#include "NajaVersion.h"
 
 #include "AppLogic.h"
 #include "DesignArguments.h"
@@ -105,6 +106,7 @@ int main(int argc, char* argv[]) {
                    "  --define, -D NAME[=VALUE]     Preprocessor define (SystemVerilog; repeatable)\n"
                    "  --yosys-src                   Read Yosys src attributes (Verilog)\n"
                    "  --allow-unknown-designs       Load undefined cells as unknown cells\n"
+                   "  --version                     Print the versions of naja-schematic and naja\n"
                    "The other options are in the README.\n"
                    "Headless drawing: --export FILE.svg and/or --png FILE.png [--scale S]\n"
                    "  --focus PATH        Draw an instance by JSON path or id_path\n"
@@ -114,6 +116,11 @@ int main(int argc, char* argv[]) {
                    "  PIN: TERM or INST:TERM, optionally with [BIT] or [FIRST:LAST].\n"
                    "       JSON: {\"path\":[\"u1\"],\"terminal\":\"D\",\"bits\":[3,1]}\n"
                    "       Use bit for one index or omit both selectors for a whole bus.\n";
+      return 0;
+    } else if (arg == "--version") {
+      // The same line as the Python command (add_version_argument()).
+      std::cout << "naja-schematic " << NAJA_SCHEMATIC_VERSION_STRING << " (naja "
+                << naja::NAJA_VERSION << " " << naja::NAJA_GIT_HASH << ")\n";
       return 0;
     } else if (arg == "--export" && i + 1 < argc) {
       exportOptions.outPath = argv[++i];

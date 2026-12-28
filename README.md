@@ -172,7 +172,9 @@ pins pointing as the component declares them.
 
 Without a design, the desktop app starts empty: use the **File** menu (Open Verilog..., Open SystemVerilog..., Open VHDL..., Open naja-if...). A
 diagnosis report can also be loaded later with **File > Load Diagnosis
-JSON...**. `naja-schematic --help` lists every server option.
+JSON...**. `naja-schematic --help` lists every server option, and
+`--version` prints the versions of naja-schematic and naja (the desktop app
+takes it too): add that line to a bug report.
 
 On a large or high-resolution display, **View > Text Size** makes the
 app's text (menus, panels, dialogs) larger or smaller, in both the desktop
