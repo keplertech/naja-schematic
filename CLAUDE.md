@@ -1037,9 +1037,9 @@ the height that aligned its pins. Frames are
 `SchematicView::instances` and drawn before the nets
 (`SchematicView::render()`); the leaves stay top-level shapes, so wiring and
 hit-testing are unchanged. Right-clicking a frame offers Show Properties and
-"Zoom to Module". The bottom "Equipotential" table lists every net of the
-last trace (not just the last net) with a "Hierarchy" column giving each
-occurrence's enclosing modules.
+"Zoom to Module". The bottom "Equipotential" tab lists every net of the
+last trace (not just the last net), each as a tree of the modules it goes
+through (`EquipotentialTree` under Core modules).
 
 Instance entries (the `models` of `instances_response`/`primitives_response`,
 equipotential occurrences, `instance_resolved`'s `instance`) carry a
@@ -1876,6 +1876,18 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
 the net back through frame pins (`routeDriver()`). Its listener (installed in `AppLogic.cpp`) reports
   each instance change to the host. `NetlistTree` reveals selections made outside it by comparing
   `revision()`. Cleared on every fresh `root_response`/`root_loaded`.
+- **`EquipotentialTree`** / **`EquipotentialTreeView`** — the "Equipotential"
+  tab: `build()` turns one `Equipotential` into its modules (nested by
+  instance path, from the `graph`, else from the pins' paths), each with the
+  net's local names, the module's own pins it crosses and the pins it
+  reaches, drivers first; the view draws them, the first net open, keeping
+  built trees by `Equipotential::serial`. A click selects the instance
+  (`Origin::Equipotential`: its properties don't take the panel,
+  `AppState::quietProperties`), a double-click goes to the object:
+  `NetlistTree::reveal()` and `EquipotentialView::focusShown()`, which never
+  adds to the view -- a pin that isn't drawn pans to the innermost box or
+  frame around it. Readers are "listed" ones: a trace's nets hold only
+  those it came through. `tests/EquipotentialTreeTest.cpp`.
 - **`SchematicLayout`** — the schematic's pure geometry, split out of
   `EquipotentialView` so it's unit-testable without ImGui frames or a
   provider (`tests/SchematicLayoutTest.cpp`). It follows the classic

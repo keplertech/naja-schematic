@@ -87,7 +87,7 @@ struct Theme {
     const char* label;  // for the View > Theme menu
     bool        lightPanels;  // ImGui's light style, else its dark one
     SchematicPalette schematic;
-    // Pin rows in the tree and the Equipotential table: a driver (a
+    // Pin rows in the tree and the Equipotential tab: a driver (a
     // top-level input, an instance output), a receiver, an inout.
     ImU32  driverText, receiverText, inoutText;
     // The schematic's scroll sliders.

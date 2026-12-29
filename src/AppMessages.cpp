@@ -157,6 +157,8 @@ void setupProvider(AppState& state) {
     props["request"] = "get_properties";
     props["kind"]    = "instance";
     writePath(props, path);
+    // Before sending: natively the reply comes at once.
+    if (SelectionStore::origin() == SelectionStore::Origin::Equipotential) ++state.quietProperties;
     state.provider->send(props.dump());
   });
 
@@ -217,6 +219,7 @@ void setupProvider(AppState& state) {
       StyleStore::clear();
       SignalValueStore::clear(); // captured values also name the old design
       PropertiesStore::clear(); // stale properties reference the old design
+      state.quietProperties = 0;
       SourceStore::clear();     // so do source references
       SelectionStore::clear();  // so does a stale selection
       SearchStore::clear();     // so do search results
@@ -436,7 +439,9 @@ void setupProvider(AppState& state) {
       std::string subject = j.value("subject", std::string(""));
       Console::Log("Properties received: " + std::to_string(data.properties.size()) + " item(s)");
       PropertiesStore::setProperties(subject, std::move(data.properties));
-      state.focusPropertiesTab = !state.reviewTabShown;
+      const bool quiet = state.quietProperties > 0;
+      if (quiet) --state.quietProperties;
+      state.focusPropertiesTab = !quiet && !state.reviewTabShown;
     } else if (resp == "diagnosis_response") {
       std::vector<DiagnosisItem> items;
       if (j.contains("items") && j["items"].is_array()) {

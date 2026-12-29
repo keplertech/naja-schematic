@@ -35,8 +35,11 @@ struct AppState {
   // instance, whose properties_response then doesn't take the panel away
   // from the thread being read.
   bool              reviewTabShown     {false};
+  // The properties_response still due for instances selected in the
+  // Equipotential tab, which stays shown (a double-click there needs it).
+  int               quietProperties    {0};
   // How many of the most recently added equipotentials the bottom
-  // "Equipotential" table lists: 1 after a single load_equipotential, every
+  // "Equipotential" tab lists: 1 after a single load_equipotential, every
   // net of the cone after a trace_driver_response.
   size_t            tableEquipotentialCount {1};
   // Set by a host's export_svg push (notebook Schematic.export_svg()):

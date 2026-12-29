@@ -9,15 +9,15 @@
 // the top design), or one net of the schematic (a SchematicNetRef), never
 // both: selecting one drops the other.
 //
-// An instance is selected by a click on it in the tree or the schematic, or
-// by a host's focus_instance push; it's drawn highlighted in both, and
-// reported to the host (instance_selected) through the change listener
+// An instance is selected by a click on it in the tree, the schematic or
+// the Equipotential tab, or by a host's focus_instance push; it's drawn
+// highlighted in the tree and the schematic, and reported to the host (instance_selected) through the change listener
 // AppLogic installs. A net is selected by a click on its wires in the
 // schematic and drawn highlighted there; it isn't reported to the host (the
 // schematic's wire trees aren't netlist objects the protocol can name).
 class SelectionStore {
   public:
-    enum class Origin { Tree, Schematic, Host };
+    enum class Origin { Tree, Schematic, Host, Equipotential };
 
     // Selects `path` and notifies the listener. Selecting what is already
     // selected does nothing (no notification).
