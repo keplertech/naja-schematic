@@ -64,7 +64,8 @@ EM_JS(char*, naja_page_design, (), {
   return design ? stringToNewUTF8(JSON.stringify(design)) : 0;
 });
 
-// The viewer's notifications (instance_selected, net_selected), to
+// The viewer's notifications (instance_selected, net_selected,
+// value_format_selected), to
 // Module.najaOnNotification(json) when the page sets it.
 EM_JS(void, naja_on_notification, (const char* msg), {
   if (typeof Module['najaOnNotification'] === 'function')

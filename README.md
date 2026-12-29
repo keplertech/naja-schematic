@@ -384,7 +384,7 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Click an opened instance's frame `-` glyph | Close it: its box again, its `+` where the `-` was |
 | Click a frame's `+` glyph (a module reached from inside it) | Open it: all its contents in its frame, as opening its box from the top would draw them |
 | Click a review badge (numbered disc) | Open its thread in the Review tab |
-| Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: go to its driver, its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
+| Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: go to its driver, how its captured value is written (*Show Value As*: hexadecimal, binary, decimal, ASCII), its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
 | Click a row of the **Equipotential** tab | Select its instance (on a net's row: open or close it) |
 | Double-click a row of the **Equipotential** tab | Go to its pin or instance, in the design tree and the schematic |
 

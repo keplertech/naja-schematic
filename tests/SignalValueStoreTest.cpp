@@ -22,8 +22,8 @@ Equipotential net(int bit = 3) {
 }
 class SignalValueStoreTest : public ::testing::Test {
  protected:
-  void SetUp() override { SignalValueStore::clear(); }
-  void TearDown() override { SignalValueStore::clear(); }
+  void SetUp() override { SignalValueStore::clear(); SignalValueStore::clearFormats(); }
+  void TearDown() override { SetUp(); }
   void set(const json& items) {
     std::string error;
     ASSERT_TRUE(SignalValueStore::setResponse(snapshot(items), &error)) << error;
@@ -153,4 +153,60 @@ TEST_F(SignalValueStoreTest, TextOfSeveralBitsIsHex) {
   EXPECT_EQ(SignalValueStore::text("1000011111"), "0x21f");
   EXPECT_EQ(SignalValueStore::text("1X0100001"), "0x1x1");
   EXPECT_EQ(SignalValueStore::text("ZZZZ??11"), "0xz?");
+}
+
+TEST_F(SignalValueStoreTest, TextInOtherFormats) {
+  using F = ValueFormat;
+  auto text = [](const std::string& bits, F format) { return SignalValueStore::text(bits, format); };
+  EXPECT_EQ(text("1010", F::Binary), "0b1010");
+  EXPECT_EQ(text("1XZ?", F::Binary), "0b1xz?");
+  EXPECT_EQ(text("11111010", F::Unsigned), "250");
+  EXPECT_EQ(text("11111010", F::Signed), "-6");
+  EXPECT_EQ(text("01111010", F::Signed), "122");
+  EXPECT_EQ(text("10000000", F::Signed), "-128");
+  EXPECT_EQ(text("0000", F::Unsigned), "0");
+  EXPECT_EQ(text("0000", F::Signed), "0");
+  EXPECT_EQ(text(std::string(128, '1'), F::Unsigned), "340282366920938463463374607431768211455");
+  EXPECT_EQ(text("1" + std::string(127, '0'), F::Signed), "-170141183460469231731687303715884105728");
+  EXPECT_EQ(text("01001000" "01101001" "00000000" "11111111", F::Ascii), "\"Hi..\"");
+  EXPECT_EQ(text("1001000", F::Ascii), "\"H\"") << "a partial byte is zero-extended";
+  EXPECT_EQ(text("1001001000", F::Ascii), "\".H\"");
+  for (F format : kValueFormats) EXPECT_EQ(text("1", format), "1");
+  for (F format : {F::Unsigned, F::Signed, F::Ascii})
+    EXPECT_EQ(text("0100100X", format), "0x4x") << "which bits are unknown only shows in hex";
+}
+
+TEST_F(SignalValueStoreTest, NoValueNeedsMoreThanItsRoom) {
+  for (ValueFormat format : kValueFormats)
+    for (size_t width = 1; width <= 200; ++width)
+      for (const std::string& bits : {std::string(width, '1'), std::string(width, 'X'), std::string(width, '0'),
+                                      "1" + std::string(width - 1, '0')})
+        EXPECT_LE(SignalValueStore::text(bits, format).size(), SignalValueStore::textRoom(width, format))
+            << SignalValueStore::name(format) << " " << bits;
+}
+
+TEST_F(SignalValueStoreTest, AFormatIsTheUsersThenTheHosts) {
+  json q{{"path", {"u1"}}, {"net", "q"}, {"msb", 3}, {"lsb", 0}, {"value", "1010"}, {"format", "signed"}};
+  set(json::array({q, {{"path", json::array()}, {"net", "out"}, {"msb", 3}, {"lsb", 0}, {"value", "1010"}}}));
+  // A net inside u1, going out: captured under both names.
+  Equipotential net{true, {}, {}};
+  net.terms.push_back(BitTerm{"o[3]", 1, Direction::Output, 3});
+  net.terms.back().net = "out[3]";
+  net.terms.back().netBit = 3;
+  const auto names = SignalValueStore::names(net, {{4, "u1"}}, "q[3]");
+  ASSERT_EQ(names, (std::vector<SignalValueStore::Signal>{{{"u1"}, "q"}, {{}, "out"}}));
+  EXPECT_EQ(SignalValueStore::format(names), ValueFormat::Signed);
+  EXPECT_EQ(SignalValueStore::format({names[1]}), ValueFormat::Hex);
+
+  SignalValueStore::chooseFormat({names[1]}, ValueFormat::Ascii);
+  EXPECT_EQ(SignalValueStore::format(names), ValueFormat::Ascii) << "chosen under its other name";
+  SignalValueStore::clear();
+  set(json::array({q}));
+  EXPECT_EQ(SignalValueStore::format(names), ValueFormat::Ascii) << "a reload keeps it";
+  SignalValueStore::chooseFormat(names, ValueFormat::Hex);
+  EXPECT_EQ(SignalValueStore::format(names), ValueFormat::Hex) << "over the host's";
+
+  std::string error;
+  q["format"] = "octal";
+  EXPECT_FALSE(SignalValueStore::setResponse(snapshot(json::array({q})), &error));
 }

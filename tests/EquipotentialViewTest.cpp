@@ -3824,7 +3824,69 @@ TEST_F(SchematicClicks, ACapturedBusReadsAsOneValueAndNewValuesMoveNothing) {
   EXPECT_EQ(notes[0]["net_id"], 7);
   EXPECT_FALSE(notes[0].contains("bit"));
   EXPECT_EQ(notes[0]["signal"], (nlohmann::json{{"path", nlohmann::json::array()}, {"net", "data"}}));
+
+  // Show Value As > ASCII, in the wire's menu.
+  auto clickItem = [&](const char* label) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.OpenPopupStack.empty()) return false;
+    ImGuiWindow* menu = g.OpenPopupStack.back().Window;
+    if (!menu) return false;
+    const ImGuiID id = menu->GetID(label);
+    for (float y = menu->Pos.y + 2.f; y < menu->Pos.y + menu->Size.y; y += 4.f) {
+      moveTo(ImVec2(menu->Pos.x + 30.f, y));
+      frame();
+      if (g.HoveredIdPreviousFrame != id) continue;
+      click();
+      frame(2);
+      return true;
+    }
+    return false;
+  };
+  auto openMenu = [&] {
+    moveTo(wireScreen(sv(), sv().routes[0]));
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    frame(2);
+  };
+  openMenu();
+  ASSERT_TRUE(clickItem("Show Value As"));
+  ASSERT_TRUE(clickItem("ASCII"));
+  const auto chosen = sent("value_format_selected");
+  ASSERT_EQ(chosen.size(), 1u);
+  EXPECT_EQ(chosen[0]["format"], "ascii");
+  EXPECT_EQ(chosen[0]["signals"],
+            nlohmann::json::array({{{"path", nlohmann::json::array()}, {"net", "data"}}}));
+  sample("01001000");
+  EXPECT_EQ(sv().routes[0].labelText, "\"H\"");
+  const float asciiX = shape({{2, "u2"}})->x;
+  sample("0100100X");
+  EXPECT_EQ(sv().routes[0].labelText, "0x4x");
+  EXPECT_EQ(shape({{2, "u2"}})->x, asciiX) << "hex for unknown bits has its room too";
+  EXPECT_NE(sv().exportSvg().find("0x4x"), std::string::npos);
+  sample("01001000");
+  EXPECT_NE(sv().exportSvg().find("&quot;H&quot;"), std::string::npos);
+
   SignalValueStore::clear();
+  SignalValueStore::clearFormats();
+}
+
+TEST_F(SchematicClicks, AWireWithNoCapturedBusOffersNoValueFormat) {
+  showFirstNet();
+  moveTo(wireScreen(sv(), sv().routes[0]));
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+  frame();
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+  frame(2);
+  ImGuiContext& g = *ImGui::GetCurrentContext();
+  ASSERT_FALSE(g.OpenPopupStack.empty());
+  ImGuiWindow* menu = g.OpenPopupStack.back().Window;
+  const ImGuiID id = menu->GetID("Show Value As");
+  for (float y = menu->Pos.y + 2.f; y < menu->Pos.y + menu->Size.y; y += 4.f) {
+    moveTo(ImVec2(menu->Pos.x + 30.f, y));
+    frame();
+    EXPECT_NE(g.HoveredIdPreviousFrame, id);
+  }
 }
 
 

@@ -153,6 +153,50 @@ carries are ignored, so a host can send every signal it has. `reference`,
 `label` and `changed` don't apply to these items. A label from a style or a pin
 item takes precedence.
 
+### Value formats
+
+Right-click a wire that shows a value of several bits, then **Show Value As**:
+
+| Menu | `format` | 8 bits holding `11111010` |
+| --- | --- | --- |
+| Hexadecimal (default) | `hex` | `0xfa` |
+| Binary | `binary` | `0b11111010` |
+| Unsigned Decimal | `unsigned` | `250` |
+| Signed Decimal | `signed` | `-6` (two's complement) |
+| ASCII | `ascii` | `"."` |
+
+ASCII writes a byte per character, most significant first, `.` for an
+unprintable one. Bytes are counted from the lsb; a width that isn't a multiple
+of 8 has its first byte zero-extended. Decimal and ASCII can't say which bits
+are unknown, so a value with any `x`, `z` or missing bit is written in hex
+until they're all known: `0x` tells the two apart. A single bit is always
+itself. Exports show the chosen format.
+
+A format belongs to the net, under every name it's captured by: it stays when
+its bus is split and merged again, or its module opened. The viewer keeps the
+choices while it's open, through new samples and design reloads, but **saves
+nothing itself**: it tells its host, which can.
+
+```json
+{"request": "value_format_selected", "format": "ascii",
+ "signals": [{"path": [], "net": "o_dat"}, {"path": ["cpu"], "net": "o_wdata"}]}
+```
+
+`signals` are the names the net is captured under, as in the items. There's no
+reply. To bring a saved choice back (or to set a format of its own), the host
+sends `"format"` with the net's item:
+
+```json
+{"path": ["cpu"], "net": "o_wdata", "msb": 7, "lsb": 0, "value": "01001000",
+ "format": "ascii"}
+```
+
+A choice made in the menu wins over the item's `format`, for as long as the
+viewer is open. Signals are named, not numbered, so saved formats still apply
+after the design is loaded again or edited, as long as the names remain. The
+live demo's waveform page (`demo/waves/waves.js`) keeps them in the browser's
+storage. Pin items have no `format`: the Python API sends those, a bit each.
+
 Every valid response replaces the complete snapshot atomically. An empty
 `items` array clears annotations. Malformed responses leave the previous
 snapshot intact. The native store validates addresses structurally; the host

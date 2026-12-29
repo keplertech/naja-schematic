@@ -276,6 +276,11 @@ def test_instance_selected_is_a_notification(top):
     assert handle_request({"request": "instance_selected", "path": ["u_sub"]}) == []
 
 
+def test_value_format_selected_is_a_notification(top):
+    assert handle_request({"request": "value_format_selected", "format": "ascii",
+                           "signals": [{"path": ["u_sub"], "net": "d"}]}) == []
+
+
 def test_focus_instance_message():
     assert protocol.focus_instance(["u_sub", "u_and"]) == {
         "response": "focus_instance", "path": ["u_sub", "u_and"]}

@@ -121,7 +121,7 @@ class LocalSNLProvider : public INetlistProvider {
     // from the page around the in-browser viewer (Module.deliverMessage).
     void push(const std::string& message) { if (msgCb_) msgCb_(message); }
     // Called with each notification of the viewer's (instance_selected,
-    // net_selected), which nothing here answers.
+    // net_selected, value_format_selected), which nothing here answers.
     void on_notification(std::function<void(const std::string&)> callback) { notificationCb_ = std::move(callback); }
 
   private:
