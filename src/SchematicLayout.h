@@ -180,7 +180,7 @@ inline constexpr float kOperatorGlyphW = 2.f * kPinPitch;
 //      wire crossings (first-seen order breaks ties, so adding a net mostly
 //      appends to the drawing);
 //   4. levels become columns, with a routing channel between neighbors that
-//      grows with the number of nets crossing it;
+//      grows with the number of wires crossing it (a merged bus is one);
 //   5. each column is placed vertically by isotonic regression towards the
 //      heights that put an instance's pins level with the pins they connect
 //      to (straight wires), keeping the column order and spacing.

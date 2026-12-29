@@ -547,6 +547,25 @@ TEST(LayeredPlacement, AChannelWidensWithTheNetsCrossingIt) {
   EXPECT_GT(many.pos[3].x, one.pos[3].x);
 }
 
+TEST(LayeredPlacement, AMergedBusTakesOneTrackHoweverWideItIs) {
+  // 1000 bits between two merged bus pins are drawn as one wire: the
+  // channel is as wide as for a single net.
+  std::vector<PlaceNode> nodes(2, {kBoxW, kBoxH});
+  std::vector<PlaceNet> bus, expanded;
+  for (int bit = 0; bit < 1000; ++bit) {
+    PlaceNet n = link(0, {1});
+    n.drivers[0].sub = n.receivers[0].sub = float(bit);
+    bus.push_back(n);
+  }
+  auto one = layeredPlacement(nodes, {link(0, {1})});
+  EXPECT_EQ(layeredPlacement(nodes, bus).pos[1].x, one.pos[1].x);
+
+  // Expanded, each bit has its own pin, wire and track.
+  for (int bit = 0; bit < 8; ++bit)
+    expanded.push_back(link(0, {1}, 10.f * float(bit), 10.f * float(bit)));
+  EXPECT_EQ(layeredPlacement(nodes, expanded).pos[1].x, one.pos[1].x + 7.f * kTrackPitch);
+}
+
 TEST(LayeredPlacement, ALargerRandomGraphHasNoOverlapsAndIsDeterministic) {
   std::vector<PlaceNode> nodes;
   std::vector<PlaceNet> nets;
