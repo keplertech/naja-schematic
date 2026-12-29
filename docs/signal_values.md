@@ -149,7 +149,12 @@ across the hierarchy: a merged bus wire reads as one hexadecimal value next to
 its driver pin (`0x0a`; a digit with an unknown bit reads `x`, `z` or `?`), a
 bit as itself. No name is drawn with it, and the room it takes doesn't depend
 on the value, so a new sample never moves the drawing. Nets nothing shown
-carries are ignored, so a host can send every signal it has. `reference`,
+carries are ignored, so a host can send every signal it has: nets shown
+later (an instance opened, a pin clicked) then have their values at once.
+A pin on a module frame's edge shows its net's value next to its name, inside
+the frame, so an opened module reads on its own. Zoomed out until pin rows
+nearly touch, values are no longer drawn; a wire's tooltip always gives its
+value and the selected time. `reference`,
 `label` and `changed` don't apply to these items. A label from a style or a pin
 item takes precedence.
 

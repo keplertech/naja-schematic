@@ -4021,6 +4021,87 @@ TEST_F(TopDownBottomUp, AnOpenedInstanceKeepsItsFramePins) {
   EXPECT_EQ(flagNamed("Y"), nullptr);  // its net outside is in: no open pin left
 }
 
+// Captured values at an opened instance's pins, next to their names: both on
+// its frame pins and on a pin with nothing outside in view.
+TEST_F(TopDownBottomUp, AnOpenedInstancesPinsShowTheirCapturedValues) {
+  auto sample = [&](const char* a, const char* y) {
+    std::string error;
+    ASSERT_TRUE(SignalValueStore::setResponse({{"time", "5"}, {"unit", "ns"},
+        {"items", {{{"path", {"u2"}}, {"net", "a"}, {"value", a}},
+                   {{"path", {"u2"}}, {"net", "y"}, {"value", y}}}}}, &error)) << error;
+    frame(3);
+  };
+  sample("1", "0");
+  Equipotential sheet = topSheetNetIntoU2().get<Equipotential>();
+  sheet.found = true;
+  add(sheet);
+  EquipotentialView::openInstance({{2, "u2"}});
+  EquipotentialView::applyInstanceView(u2ViewWithNets());
+  frame(3);
+  auto framePin = [&](const std::string& name) -> const Port* {
+    const InstanceShape* fr = frameU2();
+    if (fr)
+      for (const auto& p : fr->ports)
+        if (p.framePin && !p.innerFace && p.name == name) return &p;
+    return nullptr;
+  };
+  ASSERT_NE(framePin("A"), nullptr);
+  EXPECT_EQ(framePin("A")->edgeValue, "1");
+  const InstanceShape* y = flagNamed("Y");
+  ASSERT_NE(y, nullptr);
+  EXPECT_EQ(y->ports[0].edgeValue, "0");
+
+  // The wire inside, from the frame pin, is u2's net a.
+  const SchematicView::NetRoute* inside = nullptr;
+  for (const auto& r : sv().routes)
+    if (r.netName == "a") inside = &r;
+  ASSERT_NE(inside, nullptr);
+  EXPECT_EQ(inside->valueText, "1");
+  ASSERT_TRUE(inside->signal);
+  EXPECT_EQ(*inside->signal, (SignalValueStore::Signal{{"u2"}, "a"}));
+
+  // Both nets in: Y is a frame pin too. A new sample moves nothing.
+  add(netOutOfU2().get<Equipotential>());
+  frame(3);
+  ASSERT_NE(framePin("Y"), nullptr);
+  EXPECT_EQ(framePin("Y")->edgeValue, "0");
+  const float x = shape({{3, "u3"}})->x;
+  sample("X", "1");
+  EXPECT_EQ(framePin("A")->edgeValue, "X");
+  EXPECT_EQ(framePin("Y")->edgeValue, "1");
+  EXPECT_EQ(shape({{3, "u3"}})->x, x);
+
+  SignalValueStore::clear();
+  frame(3);
+  EXPECT_EQ(framePin("A")->edgeValue, "");
+  EXPECT_EQ(framePin("A")->edgeValueW, 0.f);
+}
+
+// A bus merged on the frame's edge reads as one value.
+TEST_F(OpenInstance, ACapturedBusOnTheFramesEdgeReadsAsOneValue) {
+  showU2();
+  nlohmann::json view = busView();
+  for (auto& net : view["nets"])
+    for (auto& term : net["terms"]) {
+      if (!term.contains("bit")) continue;
+      term["net"]     = "y[" + std::to_string(term["bit"].get<int>()) + "]";
+      term["net_id"]  = 4;
+      term["net_bit"] = term["bit"];
+    }
+  std::string error;
+  ASSERT_TRUE(SignalValueStore::setResponse({{"time", "5"}, {"unit", "ns"},
+      {"items", {{{"path", nlohmann::json::array({"u2"})}, {"net", "y"}, {"msb", 3}, {"lsb", 0},
+                  {"value", "1010"}}}}}, &error)) << error;
+  EquipotentialView::openInstance({{2, "u2"}});
+  EquipotentialView::applyInstanceView(view);
+  frame(3);
+  const InstanceShape* y = flagNamed("Y[3:0]");
+  ASSERT_NE(y, nullptr);
+  EXPECT_EQ(y->ports[0].edgeValue, "0xa");
+  EXPECT_NE(sv().exportSvg().find("0xa"), std::string::npos);
+  SignalValueStore::clear();
+}
+
 TEST_F(TopDownBottomUp, AFrameReachedFromInsideOpensWithItsPlus) {
   const std::string svg = fromInside();
   EXPECT_NE(svg, "");
