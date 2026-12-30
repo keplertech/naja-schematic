@@ -59,6 +59,9 @@ For RTL:
 }
 ```
 
+For VHDL, `najaSchematic.generics` sets generics of the top entity, e.g.
+`["WIDTH=16", "RESET_ACTIVE=true"]`.
+
 With `"najaSchematic.yosysSrc": true`, Go to Source leads from a Yosys netlist's
 gates to their RTL, and Show in Schematic from the RTL to the gates; list the directories its relative paths start from in
 `najaSchematic.sourceRoots`.

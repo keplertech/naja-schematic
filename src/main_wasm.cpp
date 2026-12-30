@@ -84,8 +84,8 @@ static std::vector<std::string> stringList(const nlohmann::json& j, const char* 
 
 // The design the page names, its files already in the module's file system
 // (see wasm_files_pre.js): {"verilog": path, "systemverilog": [paths],
-// "vhdl": [paths], "liberty": [paths], "top": name, "allow_unknown_designs":
-// bool}, one design kind, as the native command line takes them, plus what
+// "vhdl": [paths], "liberty": [paths], "top": name, "generics":
+// ["NAME=VALUE"] (VHDL), "allow_unknown_designs": bool}, one design kind, as the native command line takes them, plus what
 // to draw first (see showPageStart()). Loaded before the first frame: a page
 // has nothing to show until it's there, and the browser has no thread to
 // load it on. Returns the page's object (null if none or unreadable).
@@ -115,7 +115,7 @@ static nlohmann::json loadPageDesign(LocalSNLProvider& provider) {
     else if (!sv.empty())
       provider.loadSystemVerilog(sv, top, liberty, allowUnknown);
     else if (!vhdl.empty())
-      provider.loadVHDL(vhdl, top, liberty, allowUnknown);
+      provider.loadVHDL(vhdl, top, liberty, allowUnknown, stringList(design, "generics"));
     else
       Console::Error("Module.najaDesign names no verilog, systemverilog or vhdl files");
   } catch (const std::exception& e) {

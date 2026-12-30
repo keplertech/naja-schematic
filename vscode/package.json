@@ -143,6 +143,13 @@
           "scope": "resource",
           "markdownDescription": "Preprocessor defines, `NAME` or `NAME=VALUE` (SystemVerilog)."
         },
+        "najaSchematic.generics": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Generics of the top entity, `NAME=VALUE` (VHDL). The value is a VHDL expression (`16`, `true`, `x\"00FF\"`) or, for a string generic, plain text."
+        },
         "najaSchematic.verilog": {
           "type": "string",
           "enum": ["auto", "netlist", "rtl"],

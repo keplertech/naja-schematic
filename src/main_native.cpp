@@ -31,6 +31,7 @@ int main(int argc, char* argv[]) {
   // CLI usage: naja-schematic-standalone [<design>...] [--liberty <path>...]... [--diagnosis <path>]
   //                                     [--verilog <path>] [--systemverilog|--sv <path>...] [--flist|-f <path>]
   //                                     [--vhdl <path>...] [--define|-D NAME[=VALUE]]...
+  //                                     [--generic NAME=VALUE]...
   //                                     [--style <path>] [--ui-scale S] [--theme classic|light|dark]
   //                                     [--source-root <dir>]... [--source-map FROM=TO]...
   //                                     [--yosys-src] [--allow-unknown-designs] [--top <name>]
@@ -45,6 +46,7 @@ int main(int argc, char* argv[]) {
   // the Python package's options, --verilog to --define (DesignArguments.h);
   // its --open is accepted too, and does nothing: there's always a window;
   // --top (SystemVerilog and VHDL) forces the top module/entity instead of inferring it;
+  // --generic (VHDL, repeatable) sets a generic of the top entity;
   // --liberty defines the primitive cell library (repeatable; several .lib files after one),
   // loaded before the design so its instances of those cells bind to them;
   // --diagnosis pre-loads a diagnosis_response-shaped JSON so an external
@@ -104,6 +106,7 @@ int main(int argc, char* argv[]) {
                    "  --liberty FILE...             Liberty files defining the cells (repeatable)\n"
                    "  --top NAME                    Top module or entity (SystemVerilog, VHDL)\n"
                    "  --define, -D NAME[=VALUE]     Preprocessor define (SystemVerilog; repeatable)\n"
+                   "  --generic NAME=VALUE          Generic of the top entity (VHDL; repeatable)\n"
                    "  --yosys-src                   Read Yosys src attributes (Verilog)\n"
                    "  --allow-unknown-designs       Load undefined cells as unknown cells\n"
                    "  --version                     Print the versions of naja-schematic and naja\n"
@@ -235,7 +238,8 @@ int main(int argc, char* argv[]) {
     case DesignArguments::Kind::VHDL:
       loadTitle = "Loading VHDL";
       loadDesign = [design](LocalSNLProvider& p) {
-        return p.loadVHDL(design.files, design.top, design.liberty, design.allowUnknown);
+        return p.loadVHDL(design.files, design.top, design.liberty, design.allowUnknown,
+                          design.generics);
       };
       break;
     case DesignArguments::Kind::Verilog:

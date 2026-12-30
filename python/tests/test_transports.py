@@ -83,6 +83,11 @@ def test_websocket_server_serves_page_and_protocol(top, tmp_path, monkeypatch):
     ["--vhdl", "a.vhd", "--yosys-src"],
     ["--vhdl", "a.vhd", "-D", "X"],
     ["--verilog", "b.v", "--top", "t"],
+    ["--verilog", "b.v", "--generic", "N=1"],
+    ["--sv", "b.sv", "--generic", "N=1"],
+    ["--vhdl", "a.vhd", "--generic", "N"],
+    ["--vhdl", "a.vhd", "--generic", "=1"],
+    ["--vhdl", "a.vhd", "--generic", "N=1", "--generic", "N=2"],
 ])
 def test_cli_rejects_flags_that_do_not_apply(argv, capsys):
     with pytest.raises(SystemExit) as e:
@@ -120,6 +125,27 @@ def test_cli_prints_its_version(command, capsys):
     info = protocol.server_info()
     assert capsys.readouterr().out == (
         f"naja-schematic {__version__} (naja {info['naja']} {info['naja_git']})\n")
+
+
+def test_cli_sets_vhdl_generics(tmp_path):
+    data = Path(__file__).parents[2] / "tests" / "data"
+    argv = ["--vhdl", str(data / "vhdl" / "generics.vhd"), "--top", "generics"]
+    script = (
+        "import sys\n"
+        "from naja_schematic import server\n"
+        "top = server.load_design(server.build_arg_parser().parse_args(sys.argv[1:]))\n"
+        "print(top.getTerm('y').getWidth(), top.getParameter('inverted').getValue(),\n"
+        "      top.getParameter('title').getValue())\n")
+
+    def run(*generics):
+        flags = [f for g in generics for f in ("--generic", g)]
+        return subprocess.run([sys.executable, "-c", script, *argv, *flags], cwd=tmp_path,
+                              capture_output=True, text=True)
+    done = run("WIDTH=5", "inverted=true", "title=two words")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().splitlines()[-1] == '5 true "two words"'
+    for bad in ((), ("width=0",), ("width=2", "WIDTH=3"), ("width=2", "depth=1")):
+        assert run(*bad).returncode != 0, bad
 
 
 def test_cli_loads_unbound_vhdl_components_when_allowed(tmp_path):

@@ -94,9 +94,11 @@ naja's experimental frontend (`LocalSNLProvider::loadVHDL()`,
 positional files, in any order -- naja resolves the units across them),
 otherwise treated as an SNL directory) or named with the Python command's
 design options (`--verilog`, `--systemverilog`/`--sv`, `--flist`/`-f`,
-`--vhdl`, `--define`/`-D`, and `--open`, a no-op: `DesignArguments.h`, kept in
+`--vhdl`, `--define`/`-D`, `--generic`, and `--open`, a no-op: `DesignArguments.h`, kept in
 step with `add_design_arguments()`; an unknown option is an error), `--top <name>` (SystemVerilog/VHDL only:
-forces the top module/entity instead of inferring it), `--liberty <path>`
+forces the top module/entity instead of inferring it), `--generic NAME=VALUE`
+(VHDL only, repeatable: a generic of the top entity, passed as written to
+naja, which checks it; also in File > Open VHDL...), `--liberty <path>`
 (repeatable, or several `.lib` after one flag — defines the
 primitive cell library, for `.v`, `.sv` and VHDL alike: every loader
 calls `LocalSNLProvider::loadLiberty()` into the fresh DB first, and
@@ -263,7 +265,7 @@ The page names the design before the script loads: `Module.najaFiles`
 (in-memory file system path -> URL, fetched before `main()` by
 `src/wasm_files_pre.js`) and `Module.najaDesign`
 (`{"verilog"|"systemverilog"|"vhdl": paths, "liberty": [paths], "top",
-"allow_unknown_designs", "yosys_src", "trace", "equipotential"}`,
+"generics": ["NAME=VALUE"], "allow_unknown_designs", "yosys_src", "trace", "equipotential"}`,
 `loadPageDesign()` in `main_wasm.cpp`), loaded synchronously before the
 first frame (no `DesignLoader`: no threads in a page without cross-origin
 isolation). `trace`/`equipotential` are the first view, drawn instead of
@@ -369,7 +371,8 @@ primitives built in Python, like kepler-formal's `py_tech_files`. Allowed with e
 `--liberty` is loaded before any design kind, so SystemVerilog and VHDL
 instances of its cells bind to them (as natively).
 `--top` applies to SystemVerilog and VHDL, `--define`/`-D` only to
-SystemVerilog, and `--yosys-src` only to `--verilog`.
+SystemVerilog, `--generic` only to VHDL (`loadVHDL(generics=)`), and
+`--yosys-src` only to `--verilog`.
 `--allow-unknown-designs` (or `--allow_unknown_designs`) maps to the
 loaders' `blackbox_unknown_modules`, `blackbox_unknown_components` for VHDL
 (see "Unknown cells" under Wire protocol).

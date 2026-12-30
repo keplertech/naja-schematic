@@ -22,6 +22,7 @@ struct DesignArguments {
 
   std::vector<std::string> liberty;
   std::vector<std::string> defines;  // NAME or NAME=VALUE
+  std::vector<std::string> generics; // NAME=VALUE, the VHDL top entity's
   std::string              top;
   bool                     yosysSrc     = false;
   bool                     allowUnknown = false;

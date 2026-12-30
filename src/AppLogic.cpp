@@ -361,6 +361,7 @@ bool appFrame(AppState& state) {
   static bool vhdlDialogOpen      = false;
   static char vhdlFilesBuf[8192]  = {};
   static char vhdlTopBuf[256]     = {};
+  static char vhdlGenericsBuf[2048] = {};
 #endif
 
   handleShortcuts(state);
@@ -375,7 +376,7 @@ bool appFrame(AppState& state) {
 #endif
       if (ImGui::MenuItem("Open Verilog...",        "", false, canOpen)) { vrlDialogOpen = true; vrlFilesBuf[0] = '\0'; vrlLibertyBuf[0] = '\0'; }
       if (ImGui::MenuItem("Open SystemVerilog...",  "", false, canOpen)) { svDialogOpen  = true; svFilesBuf[0]  = '\0'; svTopBuf[0] = '\0'; }
-      if (ImGui::MenuItem("Open VHDL...",           "", false, canOpen)) { vhdlDialogOpen = true; vhdlFilesBuf[0] = '\0'; vhdlTopBuf[0] = '\0'; }
+      if (ImGui::MenuItem("Open VHDL...",           "", false, canOpen)) { vhdlDialogOpen = true; vhdlFilesBuf[0] = '\0'; vhdlTopBuf[0] = '\0'; vhdlGenericsBuf[0] = '\0'; }
       ImGui::Separator();
       // Diagnosis UI temporarily hidden — see DiagnosisStore.cpp kDiagnosisUIHidden.
       // if (ImGui::MenuItem("Load Diagnosis JSON...", "")) {
@@ -660,14 +661,19 @@ bool appFrame(AppState& state) {
     ImGui::Text("Top entity (optional -- else the unique uninstantiated one):");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##vhdltop", vhdlTopBuf, sizeof(vhdlTopBuf));
+    ImGui::Spacing();
+    ImGui::Text("Generics of the top entity (optional, one NAME=VALUE per line):");
+    ImGui::InputTextMultiline("##vhdlgenerics", vhdlGenericsBuf, sizeof(vhdlGenericsBuf),
+                              ImVec2(-1, linesHeight(3)));
     ImGui::TextDisabled("naja's VHDL frontend is experimental (bit/bit_vector subset).");
     allowUnknownCheckbox("##vhdl", vhdlAllowUnknown);
     ImGui::Spacing();
     if (ImGui::Button("Open", ImVec2(buttonWidth(),0)) && vhdlFilesBuf[0]) {
       startDesignLoad(state, "Loading VHDL",
                       [files = splitLines(vhdlFilesBuf), top = std::string(vhdlTopBuf),
-                       allowUnknown = vhdlAllowUnknown](LocalSNLProvider& p) {
-                        return p.loadVHDL(files, top, {}, allowUnknown);
+                       allowUnknown = vhdlAllowUnknown,
+                       generics = splitLines(vhdlGenericsBuf)](LocalSNLProvider& p) {
+                        return p.loadVHDL(files, top, {}, allowUnknown, generics);
                       });
       ImGui::CloseCurrentPopup();
     }

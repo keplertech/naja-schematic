@@ -775,6 +775,27 @@ TEST(ProviderLoading, VHDLTopEntityCanBeForced) {
   EXPECT_EQ(p.ask({{"request", "load_root"}})["root"]["name"], "leaf");
 }
 
+TEST(ProviderLoading, VHDLTopGenericsAreSet) {
+  const std::vector<std::string> files{testData("vhdl/generics.vhd")};
+  LoadedProvider p;
+  ASSERT_TRUE(p.provider.loadVHDL(files, "generics", {}, false,
+                                  {"WIDTH=5", "inverted=true", "title=two words"}));
+  json root = p.ask({{"request", "load_root"}})["root"];
+  EXPECT_EQ(root["name"], "generics");
+  json terms = p.ask({{"request", "load_terms"}, {"design_ref", root["design_ref"]}})["children"];
+  ASSERT_EQ(terms.size(), 2u);
+  EXPECT_EQ(terms[0]["msb"], 4);
+  EXPECT_FALSE(p.primitiveTypes(root["design_ref"]).empty());  // inverted: the not
+
+  // Refused, whether by us or by naja.
+  for (const std::vector<std::string>& bad : std::vector<std::vector<std::string>>{
+         {}, {"width"}, {"width=0"}, {"width=2", "width=3"}, {"width=2", "WIDTH=3"},
+         {"width=2", "depth=1"}}) {
+    LoadedProvider q;
+    EXPECT_FALSE(q.provider.loadVHDL(files, "generics", {}, false, bad)) << json(bad);
+  }
+}
+
 TEST(ProviderLoading, BadVHDLLeavesNoDesign) {
   LoadedProvider p;
   p.provider.loadVHDL({testData("vhdl/missing.vhd")});

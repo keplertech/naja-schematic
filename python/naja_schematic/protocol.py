@@ -41,7 +41,8 @@ log = logging.getLogger("naja_schematic")
 # C++ viewer (thirdparty/naja).
 # 0.8.14: mux inputs in any pin order (SNLDesign.getMuxInputs), adder cells
 # (getAdderCell), unbound VHDL components as black boxes.
-MIN_NAJAEDA_VERSION = (0, 8, 14)  # keep in step with pyproject.toml
+# 0.8.15: generics of the VHDL top entity (NLDB.loadVHDL(generics=)).
+MIN_NAJAEDA_VERSION = (0, 8, 15)  # keep in step with pyproject.toml
 
 
 def check_najaeda_version():

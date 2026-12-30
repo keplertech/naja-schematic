@@ -79,6 +79,13 @@ TEST(DesignArguments, UnknownDesignsAreAllowedInVHDL) {
   EXPECT_TRUE(p.design.allowUnknown);
 }
 
+TEST(DesignArguments, GenericsOfAVHDLTop) {
+  const auto p = parse({"--vhdl", "a.vhd", "--generic", "WIDTH=16", "--generic", "TITLE=a = b", "--generic", "TAG="});
+  EXPECT_EQ(p.error, "");
+  EXPECT_EQ(p.design.files, (Strings{"a.vhd"}));
+  EXPECT_EQ(p.design.generics, (Strings{"WIDTH=16", "TITLE=a = b", "TAG="}));
+}
+
 TEST(DesignArguments, OtherOptionsAreLeft) {
   EXPECT_EQ(parse({"d.v", "--legend", "--trace"}).others, (Strings{"--legend", "--trace"}));
 }
@@ -88,6 +95,7 @@ TEST(DesignArguments, WhatDoesntFitIsRefused) {
          {"d.v", "--sv", "a.sv"}, {"--verilog", "d.v", "--vhdl", "a.vhd"},
          {"--top"}, {"--top", "--sv", "a.sv"}, {"--top", "t"}, {"d.v", "--top", "t"},
          {"d.v", "-D", "A"}, {"a.vhd", "-D", "A"}, {"d.sv", "--yosys-src"},
-         {"snl", "--allow-unknown-designs"}})
+         {"snl", "--allow-unknown-designs"}, {"d.sv", "--generic", "N=1"}, {"d.v", "--generic", "N=1"},
+         {"a.vhd", "--generic"}, {"a.vhd", "--generic", "N"}, {"a.vhd", "--generic", "=1"}})
     EXPECT_NE(parse(args).error, "") << ::testing::PrintToString(args);
 }

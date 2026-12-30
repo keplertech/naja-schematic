@@ -49,7 +49,7 @@ DesignArguments::Taken DesignArguments::take(const std::vector<std::string>& arg
   const bool sv = arg == "--systemverilog" || arg == "--sv";
   const bool define = arg == "--define" || arg == "-D";
   const bool list = arg == "--flist" || arg == "-f";
-  if (!sv && !define && !list && arg != "--verilog" && arg != "--vhdl" && arg != "--liberty" &&
+  if (!sv && !define && !list && arg != "--generic" && arg != "--verilog" && arg != "--vhdl" && arg != "--liberty" &&
       arg != "--top")
     return Taken::No;
   if (i + 1 >= args.size() || isOption(args[i + 1])) {
@@ -59,6 +59,13 @@ DesignArguments::Taken DesignArguments::take(const std::vector<std::string>& arg
   const std::string value = args[++i];
   if (define) {
     defines.push_back(value);
+  } else if (arg == "--generic") {
+    const auto eq = value.find('=');
+    if (eq == std::string::npos || eq == 0) {
+      error = "--generic expects NAME=VALUE, got " + value;
+      return Taken::Error;
+    }
+    generics.push_back(value);
   } else if (list) {
     flist = value;
   } else if (arg == "--top") {
@@ -112,6 +119,8 @@ bool DesignArguments::resolve(std::string& error) {
     error = "--top only applies to SystemVerilog and VHDL designs";
   else if (!defines.empty() && kind != Kind::SystemVerilog)
     error = "--define only applies to SystemVerilog designs";
+  else if (!generics.empty() && kind != Kind::VHDL)
+    error = "--generic only applies to VHDL designs";
   else if (yosysSrc && (kind == Kind::SystemVerilog || kind == Kind::VHDL))
     error = "--yosys-src only applies to Verilog netlists";
   else if (allowUnknown && kind == Kind::SNL)

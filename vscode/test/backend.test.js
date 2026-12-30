@@ -48,6 +48,7 @@ const designs = {
     { allowUnknownDesigns: true, yosysSrc: true, sourceRoots: ["sources"],
       extraArgs: ["--max-sinks", "8"] }],
   VHDL: [["vhdl/top.vhd", "vhdl/leaf.vhd"], {}],
+  "VHDL with generics": [["vhdl/generics.vhd"], { top: "generics", generics: ["WIDTH=4", "title=two words"] }],
 };
 for (const [kind, [names, settings]] of Object.entries(designs)) {
   test(`${kind} is loaded and answers`, needsNaja, async (t) => {

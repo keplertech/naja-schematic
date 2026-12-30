@@ -8,8 +8,8 @@ const { registerSourceDocuments, showInSchematic } = require("./editor");
 const { installPackage, updatePackage, venvPython } = require("./package");
 const { SchematicView } = require("./view");
 
-const SETTINGS = ["files", "top", "liberty", "defines", "verilog", "allowUnknownDesigns",
-                  "yosysSrc", "sourceRoots", "workingDirectory", "extraArgs", "pythonPath"];
+const SETTINGS = ["files", "top", "liberty", "defines", "generics", "verilog",
+                  "allowUnknownDesigns", "yosysSrc", "sourceRoots", "workingDirectory", "extraArgs", "pythonPath"];
 
 let context, log;
 const views = new Set();  // the one last used at the end
