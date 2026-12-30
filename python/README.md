@@ -11,6 +11,9 @@ najaeda netlist.
 pip install naja-schematic
 ```
 
+In VSCode, the [Naja Schematic extension](https://marketplace.visualstudio.com/items?itemName=keplertech.naja-schematic)
+opens designs in an editor tab and installs this package by itself.
+
 Mouse and keyboard controls are listed in the
 [main README](https://github.com/keplertech/naja-schematic#controls) and in
 the viewer under **Help > Keyboard Shortcuts**.

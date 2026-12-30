@@ -2179,7 +2179,8 @@ lines (`showInSchematic()`) asks each open view, the last used first
 (`SchematicView.find()`: a `find_source` of the extension's own, whose reply
 goes on to the viewer, which draws it, unless it's empty: VSCode says so). With `--stdio`,
 `load_design()` writes no diagnostics files (it runs in the user's workspace).
-Tests (`vscode/README.md`, "Development"): `node --test` units, and suites in
+`README.md` is the Marketplace page: for users only, its images by absolute URL.
+Tests (`vscode/DEVELOPMENT.md`): `node --test` units, and suites in
 real VSCode windows on the files the `.vsix` holds (`test/integration/`:
 opening/reloading, mouse and keys through Playwright, going to sources, installing the package,
 the Python extension's interpreter), all run by `.github/workflows/vscode.yml`
