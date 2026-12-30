@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <set>
 
 #include "Types.h"
 
@@ -27,7 +28,15 @@ class SelectionStore {
     // `net` names one wire tree: the net inside one module. With `whole`,
     // the selection is its complete equipotential, every wire tree of it
     // across the hierarchy, `net` being the one it was selected from.
-    static void selectNet(const SchematicNetRef& net, bool whole = false);
+    // `nets` are the nets the tree draws (each bit's, for a bus), by ids:
+    // what the selection goes by, so it stays on the net when the pin its
+    // wires start from changes (an instance opened or closed, a bus split).
+    static void selectNet(const SchematicNetRef& net, bool whole = false, std::set<NetAddress> nets = {});
+    // The selected nets, by ids. Of a whole net, also every other net of its
+    // equipotential seen so far (addSelectedNets()), so it stays selected as
+    // long as any part of it is drawn. Empty when the host names no nets.
+    static const std::set<NetAddress>& selectedNets();
+    static void addSelectedNets(const std::vector<NetAddress>& nets);
     // Drops the selection without notifying (a new design was loaded).
     static void clear();
 

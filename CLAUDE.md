@@ -1884,7 +1884,11 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   clicking its wires in the schematic (`SchematicInteraction::pickWire`,
   tried after pins and before box bodies): the net in that module, or with
   Ctrl (`isWholeNet()`) every wire tree of the same equipotentials across
-  the hierarchy (`NetRoute::equis`). It's drawn with a halo
+  the hierarchy (`NetRoute::equis`). What's kept is the nets' ids
+  (`selectedNets()`; for a whole net, all of its equipotential's seen so
+  far), not the pin the wire started from, so opening or closing instances
+  and splitting buses keep the selection (`markSelectedRoutes()`; tests
+  `NetSelection.*`). It's drawn with a halo
   (`NetRoute::selected`), a ring marking its driving end
 (`NetRoute::startAt`); a wire's menu offers Go to Driver, which follows
 the net back through frame pins (`routeDriver()`). Its listener (installed in `AppLogic.cpp`) reports

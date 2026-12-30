@@ -778,6 +778,7 @@ struct NetAddress {
     std::optional<int> bit;
 
     friend bool operator==(const NetAddress&, const NetAddress&) = default;
+    friend auto operator<=>(const NetAddress&, const NetAddress&) = default;
 };
 
 struct NetWire {

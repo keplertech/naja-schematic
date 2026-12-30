@@ -88,6 +88,8 @@ public:
         bool        driverMark = false;
         // The shown equipotentials it's part of (NetWire::equis).
         std::vector<int> equis;
+        // Every net it draws, by ids: one, or each bit's of a bus.
+        std::vector<NetAddress> nets;
         // The pin it starts from (its driver, or a frame pin on the way
         // from it): as drawn this frame, and just past its tick, where a
         // selected net's driver mark goes.

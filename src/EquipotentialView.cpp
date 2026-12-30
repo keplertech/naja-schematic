@@ -851,8 +851,67 @@ static void notifyNetSelected(const SchematicView::NetRoute& route, bool whole) 
 // Selects the net of a wire tree: in its own module, or (`whole`) all of its
 // equipotential across the hierarchy.
 static void selectRoute(const SchematicView::NetRoute& route, bool whole) {
-    SelectionStore::selectNet(route.ref, whole);
+    SelectionStore::selectNet(route.ref, whole, { route.nets.begin(), route.nets.end() });
     notifyNetSelected(route, whole);
+}
+
+// Every net an equipotential is made of, by ids: its graph's nodes or, with
+// no graph (all its pins at one level), its pins' nets.
+static std::vector<NetAddress> netsOf(const Equipotential& eq) {
+    std::vector<NetAddress> nets;
+    if (eq.graph) {
+        for (const auto& node : eq.graph->nodes)
+            if (node.netId) nets.push_back({ node.path, *node.netId, node.bit });
+        return nets;
+    }
+    for (const auto& t : eq.terms)
+        if (t.net) nets.push_back({ {}, t.netId, t.netBit });
+    for (const auto& o : eq.occurrences)
+        if (o.term.net && !o.path.empty())
+            nets.push_back({ InstancePath(o.path.begin(), o.path.end() - 1), o.term.netId, o.term.netBit });
+    return nets;
+}
+
+// Marks the selected net's wire trees among the ones drawn (`shown`: what
+// NetRoute::equis indexes). By ids, so the selection stays on the net
+// whatever pin its wires start from now.
+static void markSelectedRoutes(const std::vector<Equipotential*>& shown) {
+    if (!SelectionStore::hasNetSelection()) return;
+    auto& routes = g_schematic.routes;
+    if (SelectionStore::selectedNets().empty()) {  // no ids: by the pin it starts from
+        for (auto& r : routes) r.selected = r.driverMark = SelectionStore::isNetSelected(r.ref);
+        return;
+    }
+    auto anySelected = [](const std::vector<NetAddress>& nets) {
+        const auto& selected = SelectionStore::selectedNets();
+        return std::any_of(nets.begin(), nets.end(), [&](const NetAddress& n) { return selected.count(n) != 0; });
+    };
+    if (!SelectionStore::isWholeNet()) {
+        for (auto& r : routes) r.selected = r.driverMark = anySelected(r.nets);
+        return;
+    }
+    // Every shown equipotential holding a selected net, whose other nets are
+    // then selected too (they may be all that's left of it later); again
+    // until none is added, as two shown ones may be parts of one net.
+    std::vector<std::vector<NetAddress>> nets(shown.size());
+    for (size_t ei = 0; ei < shown.size(); ++ei)
+        if (shown[ei]) nets[ei] = netsOf(*shown[ei]);
+    std::vector<bool> selected(shown.size(), false);
+    for (bool added = true; added;) {
+        added = false;
+        for (size_t ei = 0; ei < shown.size(); ++ei) {
+            if (selected[ei] || !anySelected(nets[ei])) continue;
+            selected[ei] = added = true;
+            SelectionStore::addSelectedNets(nets[ei]);
+        }
+    }
+    for (auto& r : routes) {
+        r.selected = std::any_of(r.equis.begin(), r.equis.end(), [&](int ei) { return selected[size_t(ei)]; });
+        // Ringed where it's driven, not where it goes on from a frame pin.
+        auto* src = g_schematic.findInstanceById(r.srcInstance);
+        const Port* pin = src ? g_schematic.findPortById(*src, r.srcPortId) : nullptr;
+        r.driverMark = r.selected && pin && !pin->framePin;
+    }
 }
 
 // The routed wire tree under world point `wp`, as an index in
@@ -1714,7 +1773,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // sub-instances nested inside its box; otherwise a pin runs its click
     // action (see clickPin), a wire selects its net and a box body its
     // instance. With Ctrl (or Cmd) held, a wire selects its net across the
-    // whole hierarchy instead. The glyph is checked first since it's a small,
+    // whole hierarchy instead, before any pin: pins have no such click, and
+    // cover most of a short wire. The glyph is checked first since it's a small,
     // distinct hotspot (top-center of the box) that never overlaps a pin.
     // Only the first click of a double-click counts, so a double-click
     // doesn't act twice (e.g. load a bus's nets, then load the bit its
@@ -1734,13 +1794,15 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (toggle->hierExpanded) closeInstance(path);
             else                      openInstance(path);
         }
-        if (badgeHit || glyphHit || clickPin(wp)) {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool whole = io.KeyCtrl || io.KeySuper;
+        const auto wire = badgeHit || glyphHit ? std::nullopt : pickRoute(wp);
+        if (badgeHit || glyphHit || (!(whole && wire) && clickPin(wp))) {
             // handled
-        } else if (auto wire = pickRoute(wp)) {
+        } else if (wire) {
             // On a wire (routes avoid boxes, but cross module frames): select
             // its net.
-            const ImGuiIO& io = ImGui::GetIO();
-            selectRoute(g_schematic.routes[*wire], io.KeyCtrl || io.KeySuper);
+            selectRoute(g_schematic.routes[*wire], whole);
         } else {
             // On a box body: select that instance (or module frame). Reverse
             // scan so the innermost box under the cursor wins.
@@ -3747,7 +3809,6 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 r.ref     = srcInst->modelName == "port"
                     ? SchematicNetRef{ srcInst->path, srcPort->name, true }
                     : SchematicNetRef{ srcInst->path, srcPort->name, false };
-                r.selected = r.driverMark = SelectionStore::isNetSelected(r.ref);
                 r.srcInstance = srcInst->id;
                 r.srcPortId   = srcPort->id;
                 {
@@ -3794,23 +3855,12 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             n.routed = true;
             routeBitNets[it->second].insert(routeBitNets[it->second].end(), n.bitNets.begin(), n.bitNets.end());
         }
-        // Selected across the hierarchy: every tree of the equipotentials
-        // the selected one is part of.
-        if (SelectionStore::isWholeNet()) {
-            auto& routes = g_schematic.routes;
-            auto from = std::find_if(routes.begin(), routes.end(), [](const auto& r) { return r.selected; });
-            if (from != routes.end()) {
-                const std::vector<int> equis = from->equis;
-                for (auto& r : routes) {
-                    r.selected = std::any_of(r.equis.begin(), r.equis.end(), [&](int ei) {
-                        return std::find(equis.begin(), equis.end(), ei) != equis.end();
-                    });
-                    auto* src = g_schematic.findInstanceById(r.srcInstance);
-                    const Port* pin = src ? g_schematic.findPortById(*src, r.srcPortId) : nullptr;
-                    r.driverMark = r.selected && pin && !pin->framePin;
-                }
+        for (size_t i = 0; i < g_schematic.routes.size(); ++i)
+            for (const auto& [name, net] : routeBitNets[i]) {
+                auto& nets = g_schematic.routes[i].nets;
+                if (net && std::find(nets.begin(), nets.end(), *net) == nets.end()) nets.push_back(*net);
             }
-        }
+        markSelectedRoutes(equipotentials);
         // A tree of several bits' wires (a bus pin's bits going to separate
         // pins) is named by all of them, as a merged bus wire is.
         for (size_t i = 0; i < g_schematic.routes.size(); ++i) {
