@@ -82,6 +82,12 @@ public:
         // (SelectionStore): drawn over a selection-colored halo.
         SchematicNetRef ref;
         bool        selected = false;
+        // Selected, and starting at the end driving the selection: ringed.
+        // Of a net selected across the hierarchy, only the tree starting at
+        // its driver, not those going on from a frame pin.
+        bool        driverMark = false;
+        // The shown equipotentials it's part of (NetWire::equis).
+        std::vector<int> equis;
         // The pin it starts from (its driver, or a frame pin on the way
         // from it): as drawn this frame, and just past its tick, where a
         // selected net's driver mark goes.
@@ -138,6 +144,8 @@ public:
 
     // Interaction + view helpers
     void handleInteraction(const ImVec2& canvasPos, const ImVec2& canvasSize);
+    // A mouse drag is panning the canvas.
+    bool panning() const { return panning_; }
     void requestFit(bool resetInteraction = false);
     // Fits if asked to, and again when the canvas is resized, until the user
     // moves the view (pan, zoom, holdView()).
@@ -229,6 +237,7 @@ private:
 
     bool needsFit_ = true;
     bool hasUserInteraction_ = false;
+    bool panning_ = false;
     bool hasFitRect_ = false;
     ImVec2 fitRectMin_{}, fitRectMax_{};
     // The last fit: the canvas's size (then, or when last resized), whether

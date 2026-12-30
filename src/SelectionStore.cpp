@@ -5,6 +5,7 @@ InstancePath             g_selected;
 bool                     g_hasSelection = false;
 SchematicNetRef          g_selectedNet;
 bool                     g_hasNetSelection = false;
+bool                     g_wholeNet     = false;
 SelectionStore::Origin   g_origin       = SelectionStore::Origin::Tree;
 unsigned                 g_revision     = 0;
 std::function<void(const InstancePath&)> g_listener;
@@ -21,8 +22,9 @@ void SelectionStore::select(const InstancePath& path, Origin origin) {
   if (g_listener) g_listener(path);
 }
 
-void SelectionStore::selectNet(const SchematicNetRef& net) {
-  if (g_hasNetSelection && g_selectedNet == net) return;
+void SelectionStore::selectNet(const SchematicNetRef& net, bool whole) {
+  if (g_hasNetSelection && g_selectedNet == net && g_wholeNet == whole) return;
+  g_wholeNet        = whole;
   g_selectedNet     = net;
   g_hasNetSelection = true;
   g_selected.clear();
@@ -50,6 +52,7 @@ const SchematicNetRef& SelectionStore::selectedNet() { return g_selectedNet; }
 bool SelectionStore::isNetSelected(const SchematicNetRef& net) {
   return g_hasNetSelection && g_selectedNet == net;
 }
+bool SelectionStore::isWholeNet() { return g_hasNetSelection && g_wholeNet; }
 SelectionStore::Origin SelectionStore::origin() { return g_origin; }
 unsigned SelectionStore::revision() { return g_revision; }
 

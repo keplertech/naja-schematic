@@ -24,7 +24,10 @@ class SelectionStore {
     static void select(const InstancePath& path, Origin origin);
     // Selects a net in the schematic, dropping any instance selection
     // (without notifying the listener).
-    static void selectNet(const SchematicNetRef& net);
+    // `net` names one wire tree: the net inside one module. With `whole`,
+    // the selection is its complete equipotential, every wire tree of it
+    // across the hierarchy, `net` being the one it was selected from.
+    static void selectNet(const SchematicNetRef& net, bool whole = false);
     // Drops the selection without notifying (a new design was loaded).
     static void clear();
 
@@ -36,6 +39,7 @@ class SelectionStore {
     static bool hasNetSelection();
     static const SchematicNetRef& selectedNet();
     static bool isNetSelected(const SchematicNetRef& net);
+    static bool isWholeNet();
     static Origin origin();
     // Bumped on every change, so a view can react once to a new selection
     // (e.g. the tree revealing one made in the schematic).

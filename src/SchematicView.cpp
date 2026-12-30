@@ -1751,7 +1751,7 @@ void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,
             dl->AddCircleFilled(worldToScreen(j, canvasPos, canvasSize), route.isBus ? dotR * 1.5f : dotR, colorAt(j));
 
     // The selected net's driving end: a ring on the wire, by the pin.
-    if (route.selected) {
+    if (route.driverMark) {
         const float r = std::max(5.0f, kDriverMarkBaseR * transform.scale);
         const ImVec2 at = worldToScreen(route.startAt, canvasPos, canvasSize);
         dl->AddCircleFilled(at, r, pal().selection);
@@ -2166,13 +2166,23 @@ void SchematicView::handleInteraction(const ImVec2& canvasPos, const ImVec2& can
     ImGuiIO& io = ImGui::GetIO();
     const bool allowKeyboard = ImGui::IsItemHovered() || ImGui::IsItemActive();
 
-    // Middle mouse drag to pan (also allow right mouse drag)
-    if (ImGui::IsItemActive() && (ImGui::IsMouseDragging(ImGuiMouseButton_Middle) || ImGui::IsMouseDragging(ImGuiMouseButton_Right))) {
-        ImVec2 delta = io.MouseDelta;
-        transform.offset.x -= delta.x / transform.scale;
-        transform.offset.y -= delta.y / transform.scale;
-        hasUserInteraction_ = true;
-    }
+    // Drag with any button to pan, from anywhere on the canvas: clicks act
+    // on release, and only when the mouse wasn't dragged (EquipotentialView).
+    bool dragging = false;
+    if (ImGui::IsItemActive())
+        for (ImGuiMouseButton b : { ImGuiMouseButton_Left, ImGuiMouseButton_Middle, ImGuiMouseButton_Right }) {
+            if (!ImGui::IsMouseDragging(b)) continue;
+            // The first frame past the drag threshold catches up with the
+            // cursor, so what was grabbed stays under it.
+            const ImVec2 delta = panning_ ? io.MouseDelta : ImGui::GetMouseDragDelta(b);
+            transform.offset.x -= delta.x / transform.scale;
+            transform.offset.y -= delta.y / transform.scale;
+            hasUserInteraction_ = true;
+            dragging = true;
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            break;
+        }
+    panning_ = dragging;
 
     // Zoom with wheel when hovered
     if (ImGui::IsItemHovered()) {

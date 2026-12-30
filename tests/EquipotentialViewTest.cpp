@@ -2316,7 +2316,7 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
   const ImVec2 at = wireScreen(sv(), *inner);
 
   // Clicks the menu's row `row` (0: the net's name, 1: Go to Driver,
-  // 2: Show Sources, 3: Show Properties) after a right-click on the wire.
+  // 2: Select Across Hierarchy, 3: Show Sources, 4: Show Properties) after a right-click on the wire.
   auto menuRow = [&](int row) {
     moveTo(at);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
@@ -2332,7 +2332,7 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
                   popup->DC.CursorStartPos.y + rowH * (float(row) + 0.5f)));
     click();
   };
-  menuRow(2);
+  menuRow(3);
   EXPECT_TRUE(SelectionStore::isNetSelected(ref));
   EXPECT_FALSE(SelectionStore::hasSelection());  // not the frame
   const auto sources = sent("get_sources");
@@ -2342,12 +2342,96 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
   EXPECT_EQ(sources[0]["net_id"], 1);
   EXPECT_FALSE(sources[0].contains("bit"));
 
-  menuRow(3);
+  menuRow(4);
   const auto props = sent("get_properties");
   ASSERT_EQ(props.size(), 1u);
   EXPECT_EQ(props[0]["kind"], "net");
   EXPECT_EQ(props[0]["id_path"], nlohmann::json::array({4}));
   EXPECT_EQ(props[0]["net_id"], 1);
+
+  // Across the hierarchy, and back to the module's net.
+  menuRow(2);
+  EXPECT_TRUE(SelectionStore::isWholeNet());
+  frame();
+  for (const auto& r : sv().routes) EXPECT_TRUE(r.selected);
+  menuRow(2);
+  EXPECT_FALSE(SelectionStore::isWholeNet());
+  EXPECT_TRUE(SelectionStore::isNetSelected(ref));
+}
+
+TEST_F(SchematicClicks, CtrlClickSelectsANetAcrossTheHierarchy) {
+  Equipotential e = portIntoFrame();
+  add(e);
+  Equipotential other{true, {}, {}};
+  other.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  other.occurrences.push_back(occ("u2", 2, "A", 20, Direction::Input, 2));
+  add(other);
+  frame(3);
+  ASSERT_EQ(sv().routes.size(), 3u);
+  auto inC = [&]() -> const SchematicView::NetRoute& {
+    for (const auto& r : sv().routes)
+      if (r.net && !r.net->path.empty()) return r;
+    ADD_FAILURE();
+    return sv().routes[0];
+  };
+  auto selected = [&] {
+    return std::count_if(sv().routes.begin(), sv().routes.end(), [](const auto& r) { return r.selected; });
+  };
+  moveTo(wireScreen(sv(), inC()));
+  click();
+  frame();
+  EXPECT_EQ(selected(), 1);  // the net inside c only
+  EXPECT_TRUE(inC().selected && inC().driverMark);
+  EXPECT_FALSE(sent("net_selected").back().contains("equipotential"));
+
+  frame(30);  // no double-click
+  // Cmd on macOS, where ImGui swaps the two (and Ctrl+click right-clicks).
+  const ImGuiKey mod = ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+  ImGui::GetIO().AddKeyEvent(mod, true);
+  frame();
+  click();
+  ImGui::GetIO().AddKeyEvent(mod, false);
+  frame();
+  EXPECT_TRUE(SelectionStore::isWholeNet());
+  EXPECT_EQ(selected(), 2);  // on both sides of c's frame, not the other net
+  EXPECT_TRUE(inC().selected);
+  // Ringed at its driver only, the port t.
+  for (const auto& r : sv().routes) EXPECT_EQ(r.driverMark, r.ref.port) << r.ref.pin;
+  EXPECT_EQ(sent("net_selected").back()["equipotential"], true);
+}
+
+// A drag with any button pans by exactly what the mouse moved, and is never
+// a click: no pin's net is loaded, nothing is selected, no menu opens.
+TEST_F(SchematicClicks, DraggingWithAnyButtonPansAndIsNotAClick) {
+  showFirstNet();
+  expandU2();
+  for (ImGuiMouseButton b : {ImGuiMouseButton_Left, ImGuiMouseButton_Right, ImGuiMouseButton_Middle})
+    for (bool onPin : {true, false}) {
+      const ImVec2 at = onPin ? pinScreen({{2, "u2"}}, "B") : boxCenterScreen({{2, "u2"}});
+      moveTo(at);
+      const ImVec2 before = sv().transform.offset;
+      ImGui::GetIO().AddMouseButtonEvent(b, true);
+      frame();
+      for (int i = 1; i <= 5; ++i) moveTo(ImVec2(at.x + 4.f * i, at.y - 3.f * i));
+      EXPECT_TRUE(sv().panning());
+      ImGui::GetIO().AddMouseButtonEvent(b, false);
+      frame(2);
+      EXPECT_FALSE(sv().panning());
+      EXPECT_NEAR((before.x - sv().transform.offset.x) * sv().transform.scale, 20.f, 0.1f) << b;
+      EXPECT_NEAR((before.y - sv().transform.offset.y) * sv().transform.scale, -15.f, 0.1f) << b;
+      EXPECT_TRUE(ImGui::GetCurrentContext()->OpenPopupStack.empty()) << b;
+    }
+  EXPECT_TRUE(sent("load_equipotential").empty());
+  EXPECT_FALSE(SelectionStore::hasSelection());
+
+  // A click still acts, once its button is released.
+  moveTo(pinScreen({{2, "u2"}}, "B"));
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  frame();
+  EXPECT_TRUE(sent("load_equipotential").empty());
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  frame();
+  EXPECT_EQ(sent("load_equipotential").size(), 1u);
 }
 
 TEST_F(SchematicClicks, SelectingAnInstanceDropsTheNetSelectionAndBack) {
