@@ -630,6 +630,11 @@ struct Port {
     // the inner one (its wire goes into the frame), which isn't drawn.
     bool framePin  = false;
     bool innerFace = false;
+    // The captured value (SignalValueStore) of the net at a pin on a frame's
+    // edge -- a frame pin's outer face, or an opened instance's pin -- drawn
+    // next to its name, and the world width kept for it, whatever the value.
+    std::string edgeValue;
+    float       edgeValueW = 0.0f;
 };
 
 // A mux's body in its symbol. For a mux (PrimitiveType::Mux) whose select pin

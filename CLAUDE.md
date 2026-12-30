@@ -1297,6 +1297,13 @@ it (`docs/signal_values.md`): the name it's captured under, which may be
 another of the net's names. Hosts only log it (`protocol.py`); the in-browser
 viewer hands it to the page.
 
+**Show Value As** (a wire's menu, on a captured value of several bits) sets
+its format, per net (`ValueFormat` in `SignalValueStore`, keyed by the
+signal's names, never by ids). The viewer saves nothing: it sends the
+notification `{"request":"value_format_selected","format":"ascii",
+"signals":[{"path","net"}, ...]}`, and a host that keeps it sends it back as
+`"format"` on the net's item (`demo/waves/waves.js` does, in localStorage).
+
 `export_png` is its PNG twin, `{"response":"export_png","scale":3}`,
 answered by `{"request":"png_exported","png":"<base64 PNG>"}` (`""`:
 nothing drawn, or over `SchematicView::kMaxPngPixels`). render.py

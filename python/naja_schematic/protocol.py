@@ -1539,6 +1539,14 @@ def _handle_net_selected(u, request):
     return []
 
 
+def _handle_value_format_selected(u, request):
+    # A notification too: how the user wants a captured value written
+    # ("format"), and the "signals" it goes by ("path", "net"). See
+    # docs/signal_values.md.
+    log.info("Viewer selected value format: %s", request.get("format", ""))
+    return []
+
+
 def _handle_instance_selected(u, request):
     # A notification, not a request: the viewer reports the instance the
     # user selected, by "path" (names) and "id_path". The notebook widget
@@ -2178,6 +2186,7 @@ _HANDLERS = {
     "load_instance_view": _handle_load_instance_view,
     "instance_selected": _handle_instance_selected,
     "net_selected": _handle_net_selected,
+    "value_format_selected": _handle_value_format_selected,
 }
 # Those that look for source files, so take the SourcePaths too.
 _SOURCE_FILE_HANDLERS = {

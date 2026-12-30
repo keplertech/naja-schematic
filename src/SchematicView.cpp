@@ -530,17 +530,25 @@ float boundaryFlagWidth(const std::string& name, bool hierPin) {
 
 float boundaryFlagHeight() { return 2.0f * kBoundaryPortHalfHBase; }
 
+// The width of the label of a pin on a frame's edge: its name, then its
+// captured value if it has one.
+static float edgeLabelWidth(const Port& p) {
+    using namespace SchematicLayout;
+    return 2.0f * kNetLabelGap + netLabelWidth(p.label.empty() ? p.name : p.label) +
+           (p.edgeValueW > 0.0f ? kNetLabelGap + p.edgeValueW : 0.0f);
+}
+
 SchematicLayout::RouteRect framePinLabelRect(const InstanceShape& frame, const Port& p) {
     using namespace SchematicLayout;
     const ImVec2 at = portAnchor(frame, p);
-    const float  w  = 2.0f * kNetLabelGap + netLabelWidth(p.label.empty() ? p.name : p.label);
+    const float  w  = edgeLabelWidth(p);
     const float  y1 = at.y - kNetLabelLift, y0 = y1 - kNetLabelH;
     return p.lx < 0.0f ? RouteRect{ at.x, y0, at.x + w, y1 } : RouteRect{ at.x - w, y0, at.x, y1 };
 }
 
 SchematicLayout::RouteRect edgePinLabelRect(const InstanceShape& pin, const Port& p) {
     using namespace SchematicLayout;
-    const float w  = 2.0f * kNetLabelGap + netLabelWidth(p.label.empty() ? p.name : p.label);
+    const float w  = edgeLabelWidth(p);
     const float y1 = pin.y - kNetLabelLift, y0 = y1 - kNetLabelH;
     return p.lx >= 0.0f ? RouteRect{ pin.x, y0, pin.x + w, y1 } : RouteRect{ pin.x - w, y0, pin.x, y1 };
 }
@@ -1371,6 +1379,34 @@ static void drawPortBrackets(SchematicPainter* dl, const SchematicView& sv,
 // nested frames read as progressively darker layers. Label at the top-left
 // corner, clear of the leaf boxes laid out below it.
 // ---------------------------------------------------------------------------
+// The font size of a captured value (0: hidden). It's what the reader came
+// for: it stays readable further out than names do, down to where the pin
+// rows would touch.
+static float valueFontSize(float scale) {
+    const float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, scale);
+    return scale * SchematicLayout::kPinPitch >= kMinValueFontSize ? std::max(fontSize, kMinValueFontSize) : fontSize;
+}
+
+// The label of a pin on a frame's edge, in `rect` (framePinLabelRect(),
+// edgePinLabelRect()): its name from the edge on, then its captured value.
+// Zoomed out to where names are hidden, the value takes the name's place.
+static void drawEdgePinLabel(SchematicPainter* dl, const Port& p, const SchematicLayout::RouteRect& rect, bool onLeft,
+                             const SchematicView& sv, const ImVec2& canvasPos, const ImVec2& canvasSize) {
+    ImFont* font = ImGui::GetFont();
+    const float gap = SchematicLayout::kNetLabelGap * sv.transform.scale;
+    const ImVec2 bottom = sv.worldToScreen(ImVec2(onLeft ? rect.x0 : rect.x1, rect.y1), canvasPos, canvasSize);
+    float x = onLeft ? bottom.x + gap : bottom.x - gap;
+    auto add = [&](const std::string& text, float fontSize, ImU32 color) {
+        if (text.empty() || fontSize <= 0.0f) return;
+        const ImVec2 size = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str());
+        dl->AddText(font, fontSize, ImVec2(onLeft ? x : x - size.x, bottom.y - size.y), color, text.c_str());
+        x += onLeft ? size.x + gap : -size.x - gap;
+    };
+    add(p.label.empty() ? p.name : p.label, labelFontSize(SchematicLayout::kNetLabelFontSize, sv.transform.scale),
+        pal().pinLabel);
+    add(p.edgeValue, valueFontSize(sv.transform.scale), pal().valueText);
+}
+
 static void drawHierGroupInstance(SchematicPainter* dl, const InstanceShape& inst,
                                   const SchematicView& sv,
                                   const ImVec2& canvasPos, const ImVec2& canvasSize) {
@@ -1400,22 +1436,13 @@ static void drawHierGroupInstance(SchematicPainter* dl, const InstanceShape& ins
 
     // Its pins (Port::framePin): a marker on the edge where the net crosses
     // it, the pin's name inside, above the wire.
-    const float labelSize = labelFontSize(SchematicLayout::kNetLabelFontSize, sv.transform.scale);
     for (const auto& p : inst.ports) {
         if (!p.framePin || p.innerFace) continue;
         const ImVec2 at = sv.worldToScreen(portAnchor(inst, p), canvasPos, canvasSize);
         const float r = std::max(2.0f, 4.0f * sv.transform.scale);
         drawHierPinMarker(dl, at, r, p.direction == Direction::Inout, /*hollow=*/false,
                           hierPinColor(p, sv), std::max(1.0f, 1.0f * sv.transform.scale));
-        if (labelSize <= 0.0f) continue;
-        const std::string& name = p.label.empty() ? p.name : p.label;
-        const SchematicLayout::RouteRect rect = framePinLabelRect(inst, p);
-        ImFont* font = ImGui::GetFont();
-        const ImVec2 size = font->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, name.c_str());
-        const float gap = SchematicLayout::kNetLabelGap * sv.transform.scale;
-        const ImVec2 bottom = sv.worldToScreen(ImVec2(p.lx < 0.0f ? rect.x0 : rect.x1, rect.y1), canvasPos, canvasSize);
-        const float x = p.lx < 0.0f ? bottom.x + gap : bottom.x - gap - size.x;
-        dl->AddText(font, labelSize, ImVec2(x, bottom.y - size.y), pal().pinLabel, name.c_str());
+        drawEdgePinLabel(dl, p, framePinLabelRect(inst, p), p.lx < 0.0f, sv, canvasPos, canvasSize);
     }
 }
 
@@ -1448,16 +1475,7 @@ static void drawFrameEdgePin(SchematicPainter* dl, const InstanceShape& inst, co
         dl->AddLine(ImVec2(c.x - cr, c.y - cr), ImVec2(c.x + cr, c.y + cr), color, line);
         dl->AddLine(ImVec2(c.x - cr, c.y + cr), ImVec2(c.x + cr, c.y - cr), color, line);
     }
-    const float labelSize = labelFontSize(SchematicLayout::kNetLabelFontSize, sv.transform.scale);
-    if (labelSize <= 0.0f) return;
-    const std::string& name = p.label.empty() ? p.name : p.label;
-    const SchematicLayout::RouteRect rect = edgePinLabelRect(inst, p);
-    ImFont* font = ImGui::GetFont();
-    const ImVec2 size = font->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, name.c_str());
-    const float gap = SchematicLayout::kNetLabelGap * sv.transform.scale;
-    const ImVec2 bottom = sv.worldToScreen(ImVec2(p.lx >= 0.0f ? rect.x0 : rect.x1, rect.y1), canvasPos, canvasSize);
-    const float x = p.lx >= 0.0f ? bottom.x + gap : bottom.x - gap - size.x;
-    dl->AddText(font, labelSize, ImVec2(x, bottom.y - size.y), pal().pinLabel, name.c_str());
+    drawEdgePinLabel(dl, p, edgePinLabelRect(inst, p), p.lx >= 0.0f, sv, canvasPos, canvasSize);
 }
 
 // ---------------------------------------------------------------------------
@@ -1645,12 +1663,8 @@ static constexpr float kDriverMarkBaseR = 5.0f;
 
 // The font size of a route's label placed by its driver pin (0: hidden).
 static float placedLabelFontSize(const SchematicView::NetRoute& route, float scale) {
-    float fontSize = labelFontSize(SchematicLayout::kNetLabelFontSize, scale);
-    // A captured value is what the reader came for: it stays readable
-    // further out than names do, down to where the pin rows would touch.
-    if (route.signal.has_value() && scale * SchematicLayout::kPinPitch >= kMinValueFontSize)
-        fontSize = std::max(fontSize, kMinValueFontSize);
-    return fontSize;
+    return route.signal.has_value() ? valueFontSize(scale)
+                                    : labelFontSize(SchematicLayout::kNetLabelFontSize, scale);
 }
 
 void SchematicView::drawRoute(SchematicPainter* dl, const NetRoute& route,

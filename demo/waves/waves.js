@@ -2,7 +2,8 @@
 // viewer (surfer.html), linked both ways. The waveform cursor's time puts
 // every captured net's value on the schematic (signal_values_response, by
 // net); a wire clicked in the schematic shows its signal in the waveforms
-// (net_selected).
+// (net_selected). The format chosen for a value in the schematic
+// (value_format_selected) is kept in this browser, per design.
 import {readVcd} from './vcd.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,12 +16,30 @@ let trace = null, time = 0;
 let viewer = null;       // the viewer's Module, once its design is loaded
 let wavesReady = false;
 
+// The formats chosen for values, by signal: the viewer names the signals, the
+// page saves them, and sends each with its signal's values.
+const FORMATS_KEY = `naja-value-formats-${id}`;
+const signalKey = (s) => JSON.stringify([s.path, s.net]);
+let formats = {};
+try { formats = JSON.parse(localStorage.getItem(FORMATS_KEY)) || {}; } catch (e) { /* none, or no storage */ }
+
+function onFormatSelected(note) {
+  for (const signal of note.signals) {
+    if (note.format === 'hex') delete formats[signalKey(signal)];  // the default
+    else formats[signalKey(signal)] = note.format;
+  }
+  try { localStorage.setItem(FORMATS_KEY, JSON.stringify(formats)); } catch (e) { /* private mode */ }
+}
+
 function showValues() {
   $('time').textContent = `${time} ${design.waves.unit}`;
   if (!viewer || !trace) return;
   viewer.deliverMessage(JSON.stringify({
     response: 'signal_values_response', time: String(time), unit: design.waves.unit,
-    items: trace.itemsAt(time)
+    items: trace.itemsAt(time).map((item) => {
+      const format = formats[signalKey(item)];
+      return format ? {...item, format} : item;
+    })
   }));
 }
 
@@ -44,6 +63,7 @@ window.najaViewerStarting = (module) => {
   module.najaOnNotification = (json) => {
     const note = JSON.parse(json);
     if (note.request === 'net_selected') onNetSelected(note);
+    if (note.request === 'value_format_selected') onFormatSelected(note);
   };
   const chained = module.najaOnMessage;
   module.najaOnMessage = (json) => {

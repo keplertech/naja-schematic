@@ -1017,8 +1017,9 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
     msgCb_(buildSearchInstancesResponse(req));
   } else if (request == "load_top_view") {
     msgCb_(buildTopViewResponse(req));
-  } else if (request == "instance_selected" || request == "net_selected") {
-    // A notification (the user's selection), for hosts that script the
+  } else if (request == "instance_selected" || request == "net_selected" ||
+             request == "value_format_selected") {
+    // A notification (the user's selection, or a value's format), for hosts that script the
     // viewer -- nothing to answer in the standalone app. In a browser the
     // page is told (Module.najaOnNotification).
     if (notificationCb_) notificationCb_(jsonRequest);

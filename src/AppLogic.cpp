@@ -163,7 +163,7 @@ static void renderShortcutsWindow(bool& open) {
     {"Click a frame's - glyph",      "Close the opened instance: its box again, in place"},
     {"Click a frame's + glyph",      "Open the module reached from inside it: all its contents in its frame"},
     {"Click a review badge",         "Open its thread in the Review tab"},
-    {"Right-click",                  "Context menu of the pin, wire (its net) or box under it: trace, go to driver, sources, properties, comment, open/close, fit, clear"},
+    {"Right-click",                  "Context menu of the pin, wire (its net) or box under it: trace, go to driver, show value as, sources, properties, comment, open/close, fit, clear"},
     {"Click an Equipotential tab row", "Select its instance; on a net, open or close it"},
     {"Double-click an Equipotential tab row", "Go to its pin or instance in the tree and the schematic"},
     {"Right-click a tree, pin or net row", "Its menu; Add Comment... starts a review thread (with --review)"},

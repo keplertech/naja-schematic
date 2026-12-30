@@ -93,6 +93,12 @@ public:
         // The captured signal whose value is shown on it, if any
         // (SignalValueStore's "net" items).
         std::optional<SignalValueStore::Signal> signal;
+        // On the wire that shows it: the names its format goes by, and how
+        // many bits it has.
+        std::vector<SignalValueStore::Signal> valueNames;
+        size_t                                valueBits = 0;
+        // That value as written: also in the wire's tooltip, at any zoom.
+        std::string                           valueText;
     };
     std::vector<NetRoute> routes;
     // An expanded top-level bus: its bit flags, stacked together on one

@@ -110,6 +110,9 @@ static std::optional<SchematicView::NetRoute> g_ctxRoute;
 // The pin driving it, as focusObject() finds it ("Go to Driver"); nullopt
 // when no netlist pin does (a constant).
 static std::optional<EquipotentialView::FocusTarget> g_ctxDriver;
+// The captured value shown at that pin, when it has several bits: the names
+// it goes by ("Show Value As"). Empty: none.
+static std::vector<SignalValueStore::Signal> g_ctxValueNames;
 
 // The review badge of an instance box or module frame (ReviewStore).
 // --- Opened instances (see openInstance()) ---
@@ -884,6 +887,35 @@ static std::optional<EquipotentialView::FocusTarget> driverTarget(const Schemati
     return t;
 }
 
+// The wire tree whose captured value a wire tree shows: itself or, with
+// none, the one from its driver. nullptr without a value.
+static const SchematicView::NetRoute* valueRoute(const SchematicView::NetRoute& route) {
+    if (!route.valueText.empty()) return &route;
+    const Port* port = routeDriver(route).second;
+    if (!port) return nullptr;
+    for (const auto& r : g_schematic.routes)
+        if (r.srcPortId == port->id && !r.valueText.empty()) return &r;
+    return nullptr;
+}
+
+// The names of that value, when it has several bits.
+static std::vector<SignalValueStore::Signal> shownValueNames(const SchematicView::NetRoute& route) {
+    const auto* r = valueRoute(route);
+    return r && r->valueBits > 1 ? r->valueNames : std::vector<SignalValueStore::Signal>{};
+}
+
+// The user's format for a value: kept by SignalValueStore, and told to the
+// host, which may save it (a notification, no reply).
+static void chooseValueFormat(const std::vector<SignalValueStore::Signal>& names, ValueFormat format) {
+    SignalValueStore::chooseFormat(names, format);
+    g_hintNextLayout = true;  // the value takes another room; the boxes keep their columns
+    if (!g_provider) return;
+    json note{ { "request", "value_format_selected" }, { "format", SignalValueStore::name(format) },
+               { "signals", json::array() } };
+    for (const auto& s : names) note["signals"].push_back({ { "path", s.path }, { "net", s.net } });
+    g_provider->send(note.dump());
+}
+
 static bool clickPin(const ImVec2& wp) {
     auto hit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale);
     if (!hit) return false;
@@ -1472,6 +1504,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (auto wire = pickRoute(wp)) {
                 g_ctxRoute = g_schematic.routes[*wire];
                 g_ctxDriver = driverTarget(*g_ctxRoute);
+                g_ctxValueNames = shownValueNames(*g_ctxRoute);
                 SelectionStore::selectNet(g_ctxRoute->ref);
                 notifyNetSelected(*g_ctxRoute);
             }
@@ -1564,6 +1597,13 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (!g_ctxRoute->netName.empty()) ImGui::TextDisabled("%s", g_ctxRoute->netName.c_str());
             if (ImGui::MenuItem("Go to Driver", nullptr, false, g_ctxDriver.has_value()))
                 EquipotentialView::focusObject(*g_ctxDriver);
+            if (!g_ctxValueNames.empty() && ImGui::BeginMenu("Show Value As")) {
+                const ValueFormat current = SignalValueStore::format(g_ctxValueNames);
+                for (ValueFormat format : kValueFormats)
+                    if (ImGui::MenuItem(SignalValueStore::label(format), nullptr, format == current))
+                        chooseValueFormat(g_ctxValueNames, format);
+                ImGui::EndMenu();
+            }
             if (ImGui::MenuItem(SourceStore::menuLabel(), nullptr, false, net.has_value()) && g_provider) netRequest("get_sources");
             if (ImGui::MenuItem("Show Properties", nullptr, false, net.has_value()) && g_provider) netRequest("get_properties");
             ImGui::Separator();
@@ -2301,6 +2341,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         bool        isBus = false;           // several bits of a bus (see groupBusBits())
         size_t      bits  = 1;
         std::vector<std::pair<int, char>> constantBits;  // a bus's, tied outside
+        std::string value;                   // captured (Port::edgeValue)
+        float       valueW = 0.f;
     };
     std::vector<FramePinSlot> framePins;
     std::vector<std::optional<NetSegments>> segmentsByEi(equipotentials.size());
@@ -2542,12 +2584,23 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // Captured values given by net (SignalValueStore), next to the pin that
     // drives them: a merged bus pin reads all its bits as one value. Only
     // the value: the pin and the wire already name the signal.
-    struct WireValue { std::string text; float width = 0.f; SignalValueStore::Signal signal; };
+    struct WireValue {
+        std::string text;
+        float       width = 0.f;
+        SignalValueStore::Signal              signal;
+        std::vector<SignalValueStore::Signal> names;  // the signal's, for its format
+        size_t                                bits = 0;
+    };
     std::map<int, WireValue> valueByPortId;  // by rendered pin
-    using ValueBits = std::vector<std::pair<int, std::optional<SignalValueStore::NetBit>>>;
+    struct ValueBit { int bit = 0; std::optional<SignalValueStore::NetBit> value; size_t ei = 0; };
+    using ValueBits = std::vector<ValueBit>;
     auto netValueOf = [&](size_t ei) {
         return SignalValueStore::netBit(*equipotentials[ei], netByEi[ei] ? netByEi[ei]->path : InstancePath{},
                                         netNameByEi[ei]);
+    };
+    auto netNamesOf = [&](size_t ei) {
+        return SignalValueStore::names(*equipotentials[ei], netByEi[ei] ? netByEi[ei]->path : InstancePath{},
+                                       netNameByEi[ei]);
     };
     // Room for the widest digit everywhere: a new value never moves anything.
     auto netValueDigitWidth = [&] {
@@ -2555,22 +2608,37 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         for (char c : std::string("0123456789abcdefxz?XZ")) w = std::max(w, netLabelWidth(std::string(1, c)));
         return w;
     };
-    // The value of a pin's bits, nullopt when none is captured.
-    auto wireValue = [](ValueBits bits, float digitW) -> std::optional<WireValue> {
-        std::stable_sort(bits.begin(), bits.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+    auto valueRoom = [&](size_t bits, ValueFormat format, float digitW) {
+        if (format != ValueFormat::Ascii) return digitW * float(SignalValueStore::textRoom(bits, format));
+        float charW = digitW;
+        for (char c = ' '; c <= '~'; ++c) charW = std::max(charW, netLabelWidth(std::string(1, c)));
+        return charW * float(SignalValueStore::textRoom(bits, format));
+    };
+    // The value of a pin's bits, nullopt when none is captured. Written in
+    // the format of its first captured bit's net.
+    auto wireValue = [&](ValueBits bits, float digitW) -> std::optional<WireValue> {
+        std::stable_sort(bits.begin(), bits.end(), [](const auto& x, const auto& y) { return x.bit > y.bit; });
         std::string text;
-        const SignalValueStore::Signal* signal = nullptr;
-        for (const auto& [bit, value] : bits) {
-            text += value ? value->value : '?';
-            if (value && !signal) signal = &value->signal;
+        const ValueBit* first = nullptr;
+        for (const auto& b : bits) {
+            text += b.value ? b.value->value : '?';
+            if (b.value && !first) first = &b;
         }
-        if (!signal) return std::nullopt;
-        WireValue v{ SignalValueStore::text(text), 0.f, *signal };
-        v.width = digitW * float(v.text.size());
+        if (!first) return std::nullopt;
+        WireValue v;
+        v.signal = first->value->signal;
+        v.bits   = text.size();
+        ValueFormat format = ValueFormat::Hex;
+        if (v.bits > 1) {
+            v.names = netNamesOf(first->ei);
+            format  = SignalValueStore::format(v.names);
+        }
+        v.text  = SignalValueStore::text(text, format);
+        v.width = valueRoom(v.bits, format, digitW);
         return v;
     };
     if (SignalValueStore::hasNetValues()) {
-        std::map<int, std::map<int, ValueBits::value_type>> bitsOfPort;  // rendered pin -> logical pin
+        std::map<int, std::map<int, ValueBit>> bitsOfPort;  // rendered pin -> logical pin
         for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
             if (!equipotentials[ei]) continue;
             std::optional<std::optional<SignalValueStore::NetBit>> value;
@@ -2579,7 +2647,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 if (!value) value = netValueOf(ei);
                 auto req = g_portEquiByPortId.find(we.portId);
                 const int bit = req != g_portEquiByPortId.end() ? req->second.bit.value_or(0) : 0;
-                bitsOfPort[renderedPort(we.portId)][we.portId] = { bit, *value };
+                bitsOfPort[renderedPort(we.portId)][we.portId] = { bit, *value, ei };
             }
         }
         const float digitW = netValueDigitWidth();
@@ -2784,6 +2852,61 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             }
         }
         groupBusBits();
+        // The captured values at the pins on the frames' edges, once a bus's
+        // bits are gathered: each bit's net as named inside the frame, so an
+        // opened module reads without going back to its nets' drivers.
+        if (SignalValueStore::hasNetValues()) {
+            const float digitW = netValueDigitWidth();
+            std::vector<std::map<int, ValueBit>> bitsOfSlot(framePins.size());  // by bit
+            for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
+                if (!segmentsByEi[ei]) continue;
+                for (const NetSegment& seg : segmentsByEi[ei]->segments) {
+                    std::optional<std::optional<SignalValueStore::NetBit>> value;
+                    auto note = [&](const SegmentEnd& se) {
+                        if (se.pin < 0 || !se.inner) return;
+                        if (!value) value = SignalValueStore::netBit(*equipotentials[ei], seg.scope, seg.net);
+                        const int bit = segmentsByEi[ei]->pins[size_t(se.pin)].bit.value_or(0);
+                        bitsOfSlot[slotOfPinByEi[ei][size_t(se.pin)]][bit] = { bit, *value, ei };
+                    };
+                    note(seg.source);
+                    for (const auto& r : seg.receivers) note(r);
+                }
+            }
+            auto valueOf = [&](const std::map<int, ValueBit>& byBit) {
+                ValueBits bits;
+                for (const auto& [bit, b] : byBit) bits.push_back(b);
+                return wireValue(std::move(bits), digitW);
+            };
+            for (size_t i = 0; i < framePins.size(); ++i) {
+                auto v = valueOf(bitsOfSlot[i]);
+                if (!v) continue;
+                framePins[i].value  = v->text;
+                framePins[i].valueW = v->width;
+                valueByPortId.insert_or_assign(framePins[i].outerId, *v);
+                valueByPortId.insert_or_assign(framePins[i].innerId, std::move(*v));
+            }
+            std::map<int, std::map<int, ValueBit>> bitsOfEdgePin;  // by rendered pin
+            for (size_t ei = 0; ei < equipotentials.size() && !edgePins.empty(); ++ei) {
+                if (!equipotentials[ei]) continue;
+                for (const auto& we : equiEnds[ei]) {
+                    if (we.isTerm || !g_boundaryPins.count(we.path)) continue;
+                    auto req = g_portEquiByPortId.find(we.portId);
+                    const int bit = req != g_portEquiByPortId.end() ? req->second.bit.value_or(0) : 0;
+                    bitsOfEdgePin[renderedPort(we.portId)][bit] = { bit, netValueOf(ei), ei };
+                }
+            }
+            for (auto& e : edgePins) {
+                Port& p = e.ports[0];
+                auto bits = bitsOfEdgePin.find(p.id);
+                auto v = bits != bitsOfEdgePin.end() ? valueOf(bits->second) : std::nullopt;
+                if (!v) continue;
+                p.edgeValue  = v->text;
+                p.edgeValueW = v->width;
+                valueByPortId.insert_or_assign(p.id, std::move(*v));
+            }
+        }
+        // The width of a pin's label on an edge: its name, then its value.
+        auto withValue = [](float nameW, float valueW) { return valueW > 0.f ? nameW + kNetLabelGap + valueW : nameW; };
         // Room for the pins inside each frame: their labels, then a track
         // per pin for its inner wire; and their height.
         std::map<InstancePath, FrameRoom> room;
@@ -2791,12 +2914,12 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             std::map<InstancePath, std::array<std::pair<float, int>, 2>> sides;  // per side: widest label, count
             for (const auto& slot : framePins) {
                 auto& side = sides[slot.pin.frame][slot.pin.entering ? 0 : 1];
-                side.first = std::max(side.first, slot.labelW);
+                side.first = std::max(side.first, withValue(slot.labelW, slot.valueW));
                 ++side.second;
             }
             for (const auto& e : edgePins) {
                 auto& side = sides[g_boundaryPins.at(e.path).owner][e.ports[0].isInput ? 0 : 1];
-                side.first = std::max(side.first, netLabelWidth(e.ports[0].name));
+                side.first = std::max(side.first, withValue(netLabelWidth(e.ports[0].name), e.ports[0].edgeValueW));
                 ++side.second;
             }
             for (const auto& [frame, s] : sides) {
@@ -2924,6 +3047,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                         p.framePin  = true;
                         p.innerFace = face == 1;
                         if (!p.innerFace) {
+                            p.edgeValue  = slot.value;
+                            p.edgeValueW = slot.valueW;
                             p.inlineConstant = slot.pin.inlineConstant;
                             if (p.inlineConstant)
                                 g_portEquiByPortId[p.id] = { pathIds(slot.pin.frame), slot.pin.termId, slot.pin.bit };
@@ -3188,11 +3313,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         const float digitW = netValueDigitWidth();
         for (const auto& st : leftStubs) {
             if (st.members.empty()) continue;
-            std::vector<std::pair<int, std::optional<SignalValueStore::NetBit>>> bits;
+            ValueBits bits;
             for (const auto& [ei, pid] : st.members) {
                 auto req = g_portEquiByPortId.find(pid);
-                bits.emplace_back(req != g_portEquiByPortId.end() ? req->second.bit.value_or(0) : 0,
-                                  equipotentials[ei] ? netValueOf(ei) : std::nullopt);
+                bits.push_back({ req != g_portEquiByPortId.end() ? req->second.bit.value_or(0) : 0,
+                                 equipotentials[ei] ? netValueOf(ei) : std::nullopt, ei });
             }
             if (auto v = wireValue(bits, digitW)) valueByPortId.insert_or_assign(st.portId, std::move(*v));
         }
@@ -3592,9 +3717,13 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     const bool rightward = (srcPort->lx >= 0.f) != srcPort->innerFace;
                     r.startAt = ImVec2(at.x + (rightward ? kGrid : -kGrid), at.y);
                 }
-                if (auto v = valueByPortId.find(srcPort->id); v != valueByPortId.end())
-                    r.signal = v->second.signal;
-                else if (auto s = signalByPortId.find(srcPort->id); s != signalByPortId.end())
+                if (auto v = valueByPortId.find(srcPort->id); v != valueByPortId.end()) {
+                    r.signal     = v->second.signal;
+                    r.valueNames = v->second.names;
+                    r.valueBits  = v->second.bits;
+                    r.valueText  = v->second.text;
+                }
+                if (auto s = signalByPortId.find(srcPort->id); s != signalByPortId.end())
                     r.signal = s->second;
                 for (const auto& l : netLabelPlaces(*srcInst, instanceNameWidth))
                     if (l.portId == srcPort->id) {
@@ -3921,6 +4050,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             ImGui::BeginTooltip();
             if (!r.netName.empty()) ImGui::Text("Net %s", r.netName.c_str());
+            // At any zoom: the values drawn hide when their rows get too close.
+            if (const auto* v = valueRoute(r)) {
+                const std::string at = SignalValueStore::time() + " " + SignalValueStore::unit();
+                ImGui::Text("Value %s  (at %s)", v->valueText.c_str(), at.c_str());
+            }
             if (const auto [inst, port] = routeDriver(r); inst && port) {
                 if (inst->constantValue)
                     ImGui::Text("Driven by the constant %s", port->name.c_str());
