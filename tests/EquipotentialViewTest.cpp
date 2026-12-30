@@ -11,6 +11,7 @@
 #include "ReviewStore.h"
 #include "ReviewView.h"
 #include "SchematicView.h"
+#include "SchematicInteraction.h"
 #include "SchematicLayout.h"
 #include "SelectionStore.h"
 #include "SignalValueStore.h"
@@ -2316,7 +2317,7 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
   const ImVec2 at = wireScreen(sv(), *inner);
 
   // Clicks the menu's row `row` (0: the net's name, 1: Go to Driver,
-  // 2: Show Sources, 3: Show Properties) after a right-click on the wire.
+  // 2: Select Across Hierarchy, 3: Show Sources, 4: Show Properties) after a right-click on the wire.
   auto menuRow = [&](int row) {
     moveTo(at);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
@@ -2332,7 +2333,7 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
                   popup->DC.CursorStartPos.y + rowH * (float(row) + 0.5f)));
     click();
   };
-  menuRow(2);
+  menuRow(3);
   EXPECT_TRUE(SelectionStore::isNetSelected(ref));
   EXPECT_FALSE(SelectionStore::hasSelection());  // not the frame
   const auto sources = sent("get_sources");
@@ -2342,12 +2343,96 @@ TEST_F(SchematicClicks, RightClickingAWireInAFrameOffersItsNetNotTheFrame) {
   EXPECT_EQ(sources[0]["net_id"], 1);
   EXPECT_FALSE(sources[0].contains("bit"));
 
-  menuRow(3);
+  menuRow(4);
   const auto props = sent("get_properties");
   ASSERT_EQ(props.size(), 1u);
   EXPECT_EQ(props[0]["kind"], "net");
   EXPECT_EQ(props[0]["id_path"], nlohmann::json::array({4}));
   EXPECT_EQ(props[0]["net_id"], 1);
+
+  // Across the hierarchy, and back to the module's net.
+  menuRow(2);
+  EXPECT_TRUE(SelectionStore::isWholeNet());
+  frame();
+  for (const auto& r : sv().routes) EXPECT_TRUE(r.selected);
+  menuRow(2);
+  EXPECT_FALSE(SelectionStore::isWholeNet());
+  EXPECT_TRUE(SelectionStore::isNetSelected(ref));
+}
+
+TEST_F(SchematicClicks, CtrlClickSelectsANetAcrossTheHierarchy) {
+  Equipotential e = portIntoFrame();
+  add(e);
+  Equipotential other{true, {}, {}};
+  other.occurrences.push_back(occ("u1", 1, "Q", 10, Direction::Output, 1));
+  other.occurrences.push_back(occ("u2", 2, "A", 20, Direction::Input, 2));
+  add(other);
+  frame(3);
+  ASSERT_EQ(sv().routes.size(), 3u);
+  auto inC = [&]() -> const SchematicView::NetRoute& {
+    for (const auto& r : sv().routes)
+      if (r.net && !r.net->path.empty()) return r;
+    ADD_FAILURE();
+    return sv().routes[0];
+  };
+  auto selected = [&] {
+    return std::count_if(sv().routes.begin(), sv().routes.end(), [](const auto& r) { return r.selected; });
+  };
+  moveTo(wireScreen(sv(), inC()));
+  click();
+  frame();
+  EXPECT_EQ(selected(), 1);  // the net inside c only
+  EXPECT_TRUE(inC().selected && inC().driverMark);
+  EXPECT_FALSE(sent("net_selected").back().contains("equipotential"));
+
+  frame(30);  // no double-click
+  // Cmd on macOS, where ImGui swaps the two (and Ctrl+click right-clicks).
+  const ImGuiKey mod = ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+  ImGui::GetIO().AddKeyEvent(mod, true);
+  frame();
+  click();
+  ImGui::GetIO().AddKeyEvent(mod, false);
+  frame();
+  EXPECT_TRUE(SelectionStore::isWholeNet());
+  EXPECT_EQ(selected(), 2);  // on both sides of c's frame, not the other net
+  EXPECT_TRUE(inC().selected);
+  // Ringed at its driver only, the port t.
+  for (const auto& r : sv().routes) EXPECT_EQ(r.driverMark, r.ref.port) << r.ref.pin;
+  EXPECT_EQ(sent("net_selected").back()["equipotential"], true);
+}
+
+// A drag with any button pans by exactly what the mouse moved, and is never
+// a click: no pin's net is loaded, nothing is selected, no menu opens.
+TEST_F(SchematicClicks, DraggingWithAnyButtonPansAndIsNotAClick) {
+  showFirstNet();
+  expandU2();
+  for (ImGuiMouseButton b : {ImGuiMouseButton_Left, ImGuiMouseButton_Right, ImGuiMouseButton_Middle})
+    for (bool onPin : {true, false}) {
+      const ImVec2 at = onPin ? pinScreen({{2, "u2"}}, "B") : boxCenterScreen({{2, "u2"}});
+      moveTo(at);
+      const ImVec2 before = sv().transform.offset;
+      ImGui::GetIO().AddMouseButtonEvent(b, true);
+      frame();
+      for (int i = 1; i <= 5; ++i) moveTo(ImVec2(at.x + 4.f * i, at.y - 3.f * i));
+      EXPECT_TRUE(sv().panning());
+      ImGui::GetIO().AddMouseButtonEvent(b, false);
+      frame(2);
+      EXPECT_FALSE(sv().panning());
+      EXPECT_NEAR((before.x - sv().transform.offset.x) * sv().transform.scale, 20.f, 0.1f) << b;
+      EXPECT_NEAR((before.y - sv().transform.offset.y) * sv().transform.scale, -15.f, 0.1f) << b;
+      EXPECT_TRUE(ImGui::GetCurrentContext()->OpenPopupStack.empty()) << b;
+    }
+  EXPECT_TRUE(sent("load_equipotential").empty());
+  EXPECT_FALSE(SelectionStore::hasSelection());
+
+  // A click still acts, once its button is released.
+  moveTo(pinScreen({{2, "u2"}}, "B"));
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  frame();
+  EXPECT_TRUE(sent("load_equipotential").empty());
+  ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  frame();
+  EXPECT_EQ(sent("load_equipotential").size(), 1u);
 }
 
 TEST_F(SchematicClicks, SelectingAnInstanceDropsTheNetSelectionAndBack) {
@@ -4198,4 +4283,219 @@ TEST_F(SchematicClicks, RtlExpressionsGroupIntoOneBoxAndExpandInPlace) {
     EXPECT_LT(req["instance_id_path"].back().get<unsigned>(), kExpressionIdBase) << req.dump();
 
   ViewOptions::current().groupExpressions = false;
+}
+
+// A net's selection goes by net ids, so it survives what changes the pins
+// its wires start from. u1.Q -n1-> u2.A and u2.Y[3:0] -n2[3:0]-> u3.A[3:0];
+// in u2 (hierarchical), A feeds g0 on net a, and Y is driven on net y by
+// r0 -- `split`: its top bit by b0.
+class NetSelection : public OpenInstance {
+ protected:
+  static nlohmann::json pinJson(nlohmann::json path, const char* name, unsigned id, int direction,
+                                const char* net, unsigned netId, int bit = -1) {
+    nlohmann::json p{{"path", path}, {"name", name}, {"child_id", id}, {"direction", direction},
+                     {"primitive_type", "unknown"}, {"bit_term_count", 8}, {"net", net}, {"net_id", netId}};
+    if (bit >= 0) {
+      p["bit"] = p["net_bit"] = bit;
+      p["net"] = std::string(net) + "[" + std::to_string(bit) + "]";
+    }
+    return p;
+  }
+  static nlohmann::json level(const char* name, unsigned id, const char* model) { return {name, id, model}; }
+  static nlohmann::json at(std::initializer_list<nlohmann::json> levels) {
+    auto path = nlohmann::json::array();
+    for (const auto& l : levels) path.push_back(l);
+    return path;
+  }
+  void showNets() {
+    auto net = [&](std::initializer_list<nlohmann::json> pins) {
+      nlohmann::json body{{"terms", nlohmann::json::array()}, {"occurrences", nlohmann::json::array()}};
+      for (const auto& p : pins) body["occurrences"].push_back(p);
+      for (auto& o : body["occurrences"])
+        if (o["path"][0][0] == "u2") o["has_instances"] = true;
+      add(body.get<Equipotential>());
+    };
+    const auto u2 = level("u2", 2, "sub");
+    net({pinJson(at({level("u1", 1, "DRV")}), "Q", 10, 1, "n1", 1), pinJson(at({u2}), "A", 20, 0, "n1", 1)});
+    for (int b = 0; b < 4; ++b)
+      net({pinJson(at({u2}), "Y", 21, 1, "n2", 2, b),
+           pinJson(at({level("u3", 3, "REG")}), "A", 30, 0, "n2", 2, b)});
+    frame(3);
+  }
+  void openU2(bool split) {
+    const auto u2 = level("u2", 2, "sub");
+    nlohmann::json reply = u2View();
+    reply["nets"] = nlohmann::json::array();
+    auto net = [&](nlohmann::json term, nlohmann::json occ) {
+      term.erase("path");
+      reply["nets"].push_back({{"terms", nlohmann::json::array({term})},
+                               {"occurrences", nlohmann::json::array({occ})}});
+    };
+    net(pinJson({}, "A", 20, 0, "a", 0), pinJson(at({u2, level("g0", 5, "BUF")}), "I", 0, 0, "a", 0));
+    for (int b = 0; b < 4; ++b) {
+      const bool other = split && b == 3;
+      auto occ = pinJson(at({u2, level(other ? "b0" : "r0", other ? 7 : 6, "REG")}), other ? "O" : "Q", 1, 1, "y", 1, b);
+      if (other) occ.erase("bit");
+      net(pinJson({}, "Y", 21, 1, "y", 1, b), occ);
+    }
+    EquipotentialView::openInstance({{2, "u2"}});
+    EquipotentialView::applyInstanceView(reply);
+    frame(3);
+  }
+  void closeU2() {
+    EquipotentialView::closeInstance({{2, "u2"}});
+    frame(3);
+  }
+  // A wire tree of net `id` in the design at `path`.
+  const SchematicView::NetRoute* wire(const InstancePath& path, unsigned id, std::optional<int> bit = std::nullopt) const {
+    for (const auto& r : sv().routes)
+      for (const auto& n : r.nets)
+        if (n.path == path && n.netId == id && (!bit || n.bit == bit)) return &r;
+    return nullptr;
+  }
+  // Clicks the wire, with Ctrl (Cmd on macOS) for the whole net.
+  void clickWire(const SchematicView::NetRoute* r, bool whole) {
+    ASSERT_NE(r, nullptr);
+    const size_t index = size_t(r - sv().routes.data());
+    frame(30);  // no double-click
+    r = &sv().routes[index];  // rebuilt each frame, in the same order
+    // A point of the wire out of every pin's reach (these wires are short)
+    // and nearer to it than to the wire past a frame's pin.
+    std::vector<const std::vector<SchematicLayout::RouteSegment>*> wires;
+    for (const auto& route : sv().routes) wires.push_back(&route.segments);
+    std::optional<ImVec2> clear;
+    for (const auto& seg : r->segments)
+      for (int i = 0; i < 19 && !clear; ++i) {  // from its middle out, ends excluded
+        const float f = 0.5f + (i % 2 ? 0.05f : -0.05f) * float((i + 1) / 2);
+        const ImVec2 p(seg.a.x + (seg.b.x - seg.a.x) * f, seg.a.y + (seg.b.y - seg.a.y) * f);
+        const auto hit = SchematicInteraction::pickWire(wires, p, sv().transform.scale);
+        if (hit && &sv().routes[*hit] == r &&
+            !SchematicInteraction::pickPin(sv().instances, p, sv().transform.scale)) clear = p;
+      }
+    ASSERT_TRUE(clear.has_value());
+    moveTo(toScreen(*clear));
+    const ImGuiKey mod = ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+    if (whole) ImGui::GetIO().AddKeyEvent(mod, true);
+    frame();
+    click();
+    if (whole) ImGui::GetIO().AddKeyEvent(mod, false);
+    frame(2);
+    ASSERT_TRUE(SelectionStore::hasNetSelection());
+    ASSERT_EQ(SelectionStore::isWholeNet(), whole);
+  }
+  // The nets drawn selected, as "<path>#<net id>", and how many trees are
+  // ringed as the driving end.
+  std::set<std::string> selectedNets() const {
+    std::set<std::string> out;
+    for (const auto& r : sv().routes)
+      if (r.selected)
+        for (const auto& n : r.nets) out.insert(displayPath(n.path) + "#" + std::to_string(n.netId));
+    return out;
+  }
+  int rings() const {
+    return int(std::count_if(sv().routes.begin(), sv().routes.end(), [](const auto& r) { return r.driverMark; }));
+  }
+  const InstancePath top{}, u2{{2, "u2"}};
+  using Nets = std::set<std::string>;
+  const std::string t = displayPath(InstancePath{}), in = displayPath(InstancePath{{2, "u2"}});
+};
+
+TEST_F(NetSelection, AWholeNetGoesOnInsideAnInstanceOnceOpened) {
+  showNets();
+  clickWire(wire(top, 1), true);
+  EXPECT_EQ(selectedNets(), (Nets{t + "#1"}));
+  openU2(false);
+  EXPECT_EQ(selectedNets(), (Nets{t + "#1", in + "#0"}));
+  EXPECT_EQ(rings(), 1);
+  EXPECT_TRUE(wire(top, 1)->driverMark);
+}
+
+TEST_F(NetSelection, AWholeNetClickedInsideStaysSelectedOnceClosedAndReopened) {
+  showNets();
+  openU2(false);
+  clickWire(wire(u2, 0), true);
+  EXPECT_EQ(selectedNets(), (Nets{t + "#1", in + "#0"}));
+  closeU2();
+  EXPECT_EQ(selectedNets(), (Nets{t + "#1"}));
+  openU2(false);
+  EXPECT_EQ(selectedNets(), (Nets{t + "#1", in + "#0"}));
+}
+
+TEST_F(NetSelection, AWholeBusStaysSelectedWhenTheFrameSplitsIt) {
+  showNets();
+  clickWire(wire(top, 2), true);
+  openU2(true);
+  ASSERT_NE(wire(top, 2, 0), wire(top, 2, 3));  // two trees now
+  EXPECT_EQ(selectedNets(), (Nets{t + "#2", in + "#1"}));
+  for (int b = 0; b < 4; ++b) {
+    ASSERT_TRUE(wire(top, 2, b) && wire(u2, 1, b)) << b;
+    EXPECT_TRUE(wire(top, 2, b)->selected && wire(u2, 1, b)->selected) << b;
+  }
+  EXPECT_EQ(rings(), 2);  // r0 and b0 drive it, not the frame's pins
+  closeU2();
+  EXPECT_EQ(selectedNets(), (Nets{t + "#2"}));
+  EXPECT_EQ(rings(), 1);
+}
+
+TEST_F(NetSelection, OneBitOfASplitBusIsSelectedAlone) {
+  showNets();
+  openU2(true);
+  clickWire(wire(u2, 1, 3), true);
+  EXPECT_TRUE(wire(u2, 1, 3)->selected && wire(top, 2, 3)->selected);
+  EXPECT_FALSE(wire(u2, 1, 0)->selected || wire(top, 2, 0)->selected);
+}
+
+// A plain click selects the net in one module, and only there.
+TEST_F(NetSelection, AModulesNetStaysSelectedInThatModuleOnly) {
+  showNets();
+  clickWire(wire(top, 2), false);
+  openU2(true);
+  EXPECT_EQ(selectedNets(), (Nets{t + "#2"}));
+  closeU2();
+  EXPECT_EQ(selectedNets(), (Nets{t + "#2"}));
+
+  openU2(false);
+  clickWire(wire(u2, 0), false);
+  EXPECT_EQ(selectedNets(), (Nets{in + "#0"}));
+  closeU2();
+  EXPECT_EQ(selectedNets(), Nets{});  // not drawn
+  openU2(false);
+  EXPECT_EQ(selectedNets(), (Nets{in + "#0"}));
+}
+
+TEST_F(NetSelection, SelectingSomethingElseForgetsTheNets) {
+  showNets();
+  clickWire(wire(top, 1), true);
+  clickWire(wire(top, 2), true);
+  EXPECT_EQ(selectedNets(), (Nets{t + "#2"}));
+  SelectionStore::select({{1, "u1"}}, SelectionStore::Origin::Schematic);
+  frame();
+  EXPECT_EQ(selectedNets(), Nets{});
+  EXPECT_TRUE(SelectionStore::selectedNets().empty());
+  clickWire(wire(top, 1), true);
+  SelectionStore::clear();  // as a new design does
+  frame();
+  EXPECT_EQ(selectedNets(), Nets{});
+  EXPECT_TRUE(SelectionStore::selectedNets().empty());
+}
+
+// Pins reach over most of a short wire: a Ctrl+click there is the wire's,
+// a plain click still the pin's.
+TEST_F(NetSelection, CtrlClickOnAWiresEndOverAPinSelectsTheNet) {
+  showNets();
+  const auto& seg = wire(top, 1)->segments.front();
+  const ImVec2 end = seg.a;
+  ASSERT_TRUE(SchematicInteraction::pickPin(sv().instances, end, sv().transform.scale).has_value());
+  moveTo(toScreen(end));
+  click();
+  EXPECT_FALSE(SelectionStore::hasNetSelection());
+  frame(30);  // no double-click
+  const ImGuiKey mod = ImGui::GetIO().ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+  ImGui::GetIO().AddKeyEvent(mod, true);
+  frame();
+  click();
+  ImGui::GetIO().AddKeyEvent(mod, false);
+  frame();
+  EXPECT_TRUE(SelectionStore::isWholeNet());
+  EXPECT_EQ(selectedNets(), (Nets{t + "#1"}));
 }

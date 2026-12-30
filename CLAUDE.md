@@ -1297,7 +1297,9 @@ a notification with no reply too, `{"request":"net_selected","label":
 `get_properties` addresses it (`bit` for one bit only) -- plus `"signal":
 {"path":[names],"net":"wreg0"}` when a captured value given by net is shown on
 it (`docs/signal_values.md`): the name it's captured under, which may be
-another of the net's names. Hosts only log it (`protocol.py`); the in-browser
+another of the net's names. `"equipotential": true` (sparse) says the net was
+selected across the whole hierarchy (Ctrl+click), the address staying the wire's
+clicked. Hosts only log it (`protocol.py`); the in-browser
 viewer hands it to the page.
 
 **Show Value As** (a wire's menu, on a captured value of several bits) sets
@@ -1880,7 +1882,13 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   other. An instance is set from the tree, the schematic or a host
   `focus_instance`, and drawn highlighted in both views. A net is set by
   clicking its wires in the schematic (`SchematicInteraction::pickWire`,
-  tried after pins and before box bodies) and drawn with a halo
+  tried after pins and before box bodies): the net in that module, or with
+  Ctrl (`isWholeNet()`) every wire tree of the same equipotentials across
+  the hierarchy (`NetRoute::equis`). What's kept is the nets' ids
+  (`selectedNets()`; for a whole net, all of its equipotential's seen so
+  far), not the pin the wire started from, so opening or closing instances
+  and splitting buses keep the selection (`markSelectedRoutes()`; tests
+  `NetSelection.*`). It's drawn with a halo
   (`NetRoute::selected`), a ring marking its driving end
 (`NetRoute::startAt`); a wire's menu offers Go to Driver, which follows
 the net back through frame pins (`routeDriver()`). Its listener (installed in `AppLogic.cpp`) reports
@@ -2134,7 +2142,9 @@ describe: `handleShortcuts()` (global Ctrl/Cmd chords, labeled in the
 View menu with `NAJA_SHORTCUT()`, Cmd on native macOS since ImGui maps
 `ImGuiMod_Ctrl` to Cmd there), `SchematicView::handleInteraction()` (bare
 canvas keys, ignored while Ctrl/Cmd/Alt is held, and wheel/drag), and the
-canvas clicks in `EquipotentialView::renderSchematic()`.
+canvas clicks in `EquipotentialView::renderSchematic()`. Dragging with any
+button pans, so canvas clicks and the context menu act on release, and only
+when the mouse wasn't dragged (`mouseDragged()`).
 
 ### VSCode extension (`vscode/`)
 

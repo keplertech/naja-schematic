@@ -817,15 +817,25 @@ static void requestBusNets(const InstanceShape& inst, const Port& port) {
     if (sent) keepInPlace(inst, port);
 }
 
-// Runs the click action of the pin under `wp`, if any. Returns true when a
-// pin was hit (even one with no action), so the click isn't also treated as
-// a click on the box body underneath.
-// The routed wire tree under world point `wp`, as an index in
-// g_schematic.routes.
+// The click selecting a net across the hierarchy, as menus and tooltips
+// name it (ImGui's Ctrl is Cmd in the macOS desktop app).
+#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+static constexpr const char* kWholeNetClick = "Cmd+click";
+#else
+static constexpr const char* kWholeNetClick = "Ctrl+click";
+#endif
+
+// Whether the mouse was dragged since button `b` was pressed (also true on
+// the frame it's released).
+static bool mouseDragged(ImGuiMouseButton b) {
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.MouseDragMaxDistanceSqr[b] >= io.MouseDragThreshold * io.MouseDragThreshold;
+}
+
 // Tells the host which net the user selected: a notification, no reply. The
 // net as get_properties addresses it (absent from older hosts' replies), its
 // label, and the captured signal shown on it, if any.
-static void notifyNetSelected(const SchematicView::NetRoute& route) {
+static void notifyNetSelected(const SchematicView::NetRoute& route, bool whole) {
     if (!g_provider) return;
     json note{ { "request", "net_selected" }, { "label", route.netName } };
     writePath(note, route.net ? route.net->path : InstancePath{});
@@ -833,10 +843,79 @@ static void notifyNetSelected(const SchematicView::NetRoute& route) {
         note["net_id"] = route.net->netId;
         if (route.net->bit) note["bit"] = *route.net->bit;
     }
+    if (whole) note["equipotential"] = true;  // selected across the hierarchy
     if (route.signal) note["signal"] = { { "path", route.signal->path }, { "net", route.signal->net } };
     g_provider->send(note.dump());
 }
 
+// Selects the net of a wire tree: in its own module, or (`whole`) all of its
+// equipotential across the hierarchy.
+static void selectRoute(const SchematicView::NetRoute& route, bool whole) {
+    SelectionStore::selectNet(route.ref, whole, { route.nets.begin(), route.nets.end() });
+    notifyNetSelected(route, whole);
+}
+
+// Every net an equipotential is made of, by ids: its graph's nodes or, with
+// no graph (all its pins at one level), its pins' nets.
+static std::vector<NetAddress> netsOf(const Equipotential& eq) {
+    std::vector<NetAddress> nets;
+    if (eq.graph) {
+        for (const auto& node : eq.graph->nodes)
+            if (node.netId) nets.push_back({ node.path, *node.netId, node.bit });
+        return nets;
+    }
+    for (const auto& t : eq.terms)
+        if (t.net) nets.push_back({ {}, t.netId, t.netBit });
+    for (const auto& o : eq.occurrences)
+        if (o.term.net && !o.path.empty())
+            nets.push_back({ InstancePath(o.path.begin(), o.path.end() - 1), o.term.netId, o.term.netBit });
+    return nets;
+}
+
+// Marks the selected net's wire trees among the ones drawn (`shown`: what
+// NetRoute::equis indexes). By ids, so the selection stays on the net
+// whatever pin its wires start from now.
+static void markSelectedRoutes(const std::vector<Equipotential*>& shown) {
+    if (!SelectionStore::hasNetSelection()) return;
+    auto& routes = g_schematic.routes;
+    if (SelectionStore::selectedNets().empty()) {  // no ids: by the pin it starts from
+        for (auto& r : routes) r.selected = r.driverMark = SelectionStore::isNetSelected(r.ref);
+        return;
+    }
+    auto anySelected = [](const std::vector<NetAddress>& nets) {
+        const auto& selected = SelectionStore::selectedNets();
+        return std::any_of(nets.begin(), nets.end(), [&](const NetAddress& n) { return selected.count(n) != 0; });
+    };
+    if (!SelectionStore::isWholeNet()) {
+        for (auto& r : routes) r.selected = r.driverMark = anySelected(r.nets);
+        return;
+    }
+    // Every shown equipotential holding a selected net, whose other nets are
+    // then selected too (they may be all that's left of it later); again
+    // until none is added, as two shown ones may be parts of one net.
+    std::vector<std::vector<NetAddress>> nets(shown.size());
+    for (size_t ei = 0; ei < shown.size(); ++ei)
+        if (shown[ei]) nets[ei] = netsOf(*shown[ei]);
+    std::vector<bool> selected(shown.size(), false);
+    for (bool added = true; added;) {
+        added = false;
+        for (size_t ei = 0; ei < shown.size(); ++ei) {
+            if (selected[ei] || !anySelected(nets[ei])) continue;
+            selected[ei] = added = true;
+            SelectionStore::addSelectedNets(nets[ei]);
+        }
+    }
+    for (auto& r : routes) {
+        r.selected = std::any_of(r.equis.begin(), r.equis.end(), [&](int ei) { return selected[size_t(ei)]; });
+        // Ringed where it's driven, not where it goes on from a frame pin.
+        auto* src = g_schematic.findInstanceById(r.srcInstance);
+        const Port* pin = src ? g_schematic.findPortById(*src, r.srcPortId) : nullptr;
+        r.driverMark = r.selected && pin && !pin->framePin;
+    }
+}
+
+// The routed wire tree under world point `wp`, as an index in
+// g_schematic.routes.
 static std::optional<size_t> pickRoute(const ImVec2& wp) {
     std::vector<const std::vector<SchematicLayout::RouteSegment>*> wires;
     wires.reserve(g_schematic.routes.size());
@@ -916,6 +995,9 @@ static void chooseValueFormat(const std::vector<SignalValueStore::Signal>& names
     g_provider->send(note.dump());
 }
 
+// Runs the click action of the pin under `wp`, if any. Returns true when a
+// pin was hit (even one with no action), so the click isn't also treated as
+// a click on the box body underneath.
 static bool clickPin(const ImVec2& wp) {
     auto hit = SchematicInteraction::pickPin(g_schematic.instances, wp, g_schematic.transform.scale);
     if (!hit) return false;
@@ -1465,9 +1547,21 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     ImGui::BeginChild("##SC", csz, false,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImVec2 inner = ImGui::GetContentRegionAvail();
-    ImGui::InvisibleButton("cv", inner,
+    const bool released = ImGui::InvisibleButton("cv", inner,
         ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
         ImGuiButtonFlags_MouseButtonMiddle);
+    // Dragging pans, so a click acts when its button is released, and only
+    // if the mouse wasn't dragged meanwhile.
+    auto clicked = [&](ImGuiMouseButton b) {
+        return released && ImGui::IsMouseReleased(b) && !mouseDragged(b);
+    };
+    // A press right after a drag starts a new click, never the second one of
+    // a double-click.
+    static int  s_leftClicks  = 0;
+    static bool s_leftDragged = false;
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        s_leftClicks = s_leftDragged ? 1 : ImGui::GetMouseClickedCount(ImGuiMouseButton_Left);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) s_leftDragged = mouseDragged(ImGuiMouseButton_Left);
     ImDrawList* dl   = ImGui::GetWindowDrawList();
     ImVec2      cpos = ImGui::GetItemRectMin();
     g_canvasOrigin   = cpos;
@@ -1483,7 +1577,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     }
     if (g_pendingFit) { g_schematic.requestFit(true); g_pendingFit = false; }
 
-    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    if (clicked(ImGuiMouseButton_Right)) {
         // Right-clicking a known instance box opens a per-instance menu
         // instead of the canvas-level one below. Reverse scan: a nested
         // child's rect sits inside its parent's, so the innermost box under
@@ -1505,8 +1599,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 g_ctxRoute = g_schematic.routes[*wire];
                 g_ctxDriver = driverTarget(*g_ctxRoute);
                 g_ctxValueNames = shownValueNames(*g_ctxRoute);
-                SelectionStore::selectNet(g_ctxRoute->ref);
-                notifyNetSelected(*g_ctxRoute);
+                // Already selected, maybe across the hierarchy: kept so.
+                if (!g_ctxRoute->selected) selectRoute(*g_ctxRoute, false);
             }
         for (auto rit = g_schematic.instances.rbegin(); rit != g_schematic.instances.rend() && !g_ctxRoute; ++rit) {
             if (rit->w <= 0.f || rit->h <= 0.f) continue;
@@ -1597,6 +1691,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (!g_ctxRoute->netName.empty()) ImGui::TextDisabled("%s", g_ctxRoute->netName.c_str());
             if (ImGui::MenuItem("Go to Driver", nullptr, false, g_ctxDriver.has_value()))
                 EquipotentialView::focusObject(*g_ctxDriver);
+            const bool whole = SelectionStore::isWholeNet();
+            if (ImGui::MenuItem("Select Across Hierarchy", kWholeNetClick, whole)) selectRoute(*g_ctxRoute, !whole);
             if (!g_ctxValueNames.empty() && ImGui::BeginMenu("Show Value As")) {
                 const ValueFormat current = SignalValueStore::format(g_ctxValueNames);
                 for (ValueFormat format : kValueFormats)
@@ -1676,13 +1772,14 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // instance's hierarchy glyph expands/collapses its
     // sub-instances nested inside its box; otherwise a pin runs its click
     // action (see clickPin), a wire selects its net and a box body its
-    // instance. The glyph is checked first since it's a small,
+    // instance. With Ctrl (or Cmd) held, a wire selects its net across the
+    // whole hierarchy instead, before any pin: pins have no such click, and
+    // cover most of a short wire. The glyph is checked first since it's a small,
     // distinct hotspot (top-center of the box) that never overlaps a pin.
     // Only the first click of a double-click counts, so a double-click
     // doesn't act twice (e.g. load a bus's nets, then load the bit its
     // double-click split off under the cursor).
-    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-        ImGui::GetMouseClickedCount(ImGuiMouseButton_Left) == 1) {
+    if (clicked(ImGuiMouseButton_Left) && s_leftClicks == 1) {
         ImVec2 wp = mouseWorldPos(g_schematic, cpos);
         bool badgeHit = false;
         if (auto badge = pickReviewBadge(ImGui::GetMousePos())) {
@@ -1697,14 +1794,15 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (toggle->hierExpanded) closeInstance(path);
             else                      openInstance(path);
         }
-        if (badgeHit || glyphHit || clickPin(wp)) {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool whole = io.KeyCtrl || io.KeySuper;
+        const auto wire = badgeHit || glyphHit ? std::nullopt : pickRoute(wp);
+        if (badgeHit || glyphHit || (!(whole && wire) && clickPin(wp))) {
             // handled
-        } else if (auto wire = pickRoute(wp)) {
+        } else if (wire) {
             // On a wire (routes avoid boxes, but cross module frames): select
             // its net.
-            const auto& route = g_schematic.routes[*wire];
-            SelectionStore::selectNet(route.ref);
-            notifyNetSelected(route);
+            selectRoute(g_schematic.routes[*wire], whole);
         } else {
             // On a box body: select that instance (or module frame). Reverse
             // scan so the innermost box under the cursor wins.
@@ -1731,7 +1829,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     // Double-click on a box body: a partial-interface box loads its full
     // interface, revealing the pins whose nets aren't shown yet.
     if (ImGui::IsItemHovered() &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && g_provider) {
+        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && s_leftClicks == 2 && g_provider) {
         ImVec2 wp = mouseWorldPos(g_schematic, cpos);
         const float wx = wp.x, wy = wp.y;
         const auto pinHit = SchematicInteraction::pickPin(g_schematic.instances, wp,
@@ -3538,6 +3636,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             n.netName     = pair.netName;
             n.net         = pair.net;
             n.bitNets     = { { pair.netName, pair.net } };
+            n.equis       = { int(ei) };
             n.traceIds    = traceIdsByEi[ei];
             n.faint       = faintByEi[ei];
             n.styleColor  = netStyle.color;
@@ -3581,6 +3680,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             // The same wire from two nets (e.g. a trace's partial net and the
             // full one): it's on every trace either is on.
             mergeTraceIds(m.traceIds, n.traceIds);
+            mergeTraceIds(m.equis, n.equis);
             m.faint = m.faint && n.faint;
             if (m.styleColor == 0) m.styleColor = n.styleColor;
             m.width = std::max(m.width, n.width);
@@ -3709,7 +3809,6 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 r.ref     = srcInst->modelName == "port"
                     ? SchematicNetRef{ srcInst->path, srcPort->name, true }
                     : SchematicNetRef{ srcInst->path, srcPort->name, false };
-                r.selected = SelectionStore::isNetSelected(r.ref);
                 r.srcInstance = srcInst->id;
                 r.srcPortId   = srcPort->id;
                 {
@@ -3748,6 +3847,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             if (n.color != NetWire{}.color) r.color = n.color;
             // So does a styled one (StyleStore), under a diagnosis color.
             if (routeTraces[it->second].styleColor == 0) routeTraces[it->second].styleColor = n.styleColor;
+            mergeTraceIds(r.equis, n.equis);
             r.width = std::max(r.width, n.width);
             if (r.label.empty()) r.label = n.label;
             r.isBus = r.isBus || n.isBus;
@@ -3755,6 +3855,12 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             n.routed = true;
             routeBitNets[it->second].insert(routeBitNets[it->second].end(), n.bitNets.begin(), n.bitNets.end());
         }
+        for (size_t i = 0; i < g_schematic.routes.size(); ++i)
+            for (const auto& [name, net] : routeBitNets[i]) {
+                auto& nets = g_schematic.routes[i].nets;
+                if (net && std::find(nets.begin(), nets.end(), *net) == nets.end()) nets.push_back(*net);
+            }
+        markSelectedRoutes(equipotentials);
         // A tree of several bits' wires (a bus pin's bits going to separate
         // pins) is named by all of them, as a merged bus wire is.
         for (size_t i = 0; i < g_schematic.routes.size(); ++i) {
@@ -3934,8 +4040,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     g_schematic.hoveredPortId = -1;
     const bool canvasHovered =
         ImGui::IsMouseHoveringRect(cpos, ImVec2(cpos.x + inner.x, cpos.y + inner.y)) &&
-        !ImGui::IsPopupOpen("##ctx") && !ImGui::IsMouseDragging(ImGuiMouseButton_Right) &&
-        !ImGui::IsMouseDragging(ImGuiMouseButton_Middle);
+        !ImGui::IsPopupOpen("##ctx") && !g_schematic.panning();
     // A review badge first: it sits over a pin's or box's corner.
     bool badgeHovered = false;
     if (canvasHovered) {
@@ -4066,7 +4171,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 else
                     ImGui::Text("Driven by %s / %s", displayPath(inst->path).c_str(), port->name.c_str());
             }
-            if (!r.selected) ImGui::TextDisabled("Click: select this net");
+            if (!r.selected || SelectionStore::isWholeNet())
+                ImGui::TextDisabled("Click: select this net, in this module only");
+            if (!r.selected || !SelectionStore::isWholeNet())
+                ImGui::TextDisabled("%s: select it across the hierarchy", kWholeNetClick);
             ImGui::TextDisabled("Right-click: Go to Driver");
             ImGui::EndTooltip();
         }

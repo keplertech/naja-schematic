@@ -778,6 +778,7 @@ struct NetAddress {
     std::optional<int> bit;
 
     friend bool operator==(const NetAddress&, const NetAddress&) = default;
+    friend auto operator<=>(const NetAddress&, const NetAddress&) = default;
 };
 
 struct NetWire {
@@ -828,6 +829,9 @@ struct NetWire {
     // unless merged): a bus wire's, or a bus tree's, name is made from
     // them (EquipotentialView's busWireName()).
     std::vector<std::pair<std::string, std::optional<NetAddress>>> bitNets;
+    // The shown equipotentials it's part of, as indices in this frame's
+    // list: what ties together a net's wires on both sides of a frame.
+    std::vector<int> equis;
 };
 
 // World-space point where a pin meets its box (and where its wire attaches):

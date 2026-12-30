@@ -31,7 +31,7 @@
     },
     {
       title: 'Move around',
-      text: 'Wheel to zoom about the cursor, right- or middle-drag to pan. ' +
+      text: 'Wheel to zoom about the cursor, drag to pan. ' +
             'With the mouse over the schematic, press 0 to fit it all.'
     },
     {

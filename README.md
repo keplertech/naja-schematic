@@ -372,7 +372,7 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Mouse on the schematic | Action |
 |---|---|
 | Wheel | Zoom about the cursor |
-| Right or middle drag | Pan |
+| Drag (any button) | Pan, from anywhere on the schematic |
 | Click an open (hollow) pin or port | Add its net to the schematic |
 | Click a bus pin or bus port (`d[7:0]`) | Add the nets of all its bits; the pin stays one, and a bus joined bit for bit to another is drawn as one thick wire |
 | Double-click a bus pin or bus port | Show its bits, one pin each; double-click a bit to merge them back (also *Expand Bus* / *Collapse Bus* in the pin's menu). A bus port whose bits lead to different pins is shown as one port per group of bits that stay together (`d[31:2]`, `d[1:0]`) |
@@ -380,12 +380,13 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Click a box | Select the instance (also in the design tree; its pins and nets in the panel below the tree) |
 | Click a stacked (summary) box | Show the sinks it gathers (a net's sinks past *View > Fanout*'s limit) |
 | Double-click an expression box (*View > Group RTL Expressions*) | Show the operators it stands for, in place (also *Expand Expression* in its menu; *Collapse Expression* on one of them groups them again) |
-| Click a wire | Select (highlight) its net; a ring marks the end driving it |
+| Click a wire | Select (highlight) its net in the module it's drawn in; a ring marks the end driving it |
+| Ctrl+click a wire | Select its net across the whole hierarchy: the complete equipotential, on both sides of every module frame (also *Select Across Hierarchy* in its menu, which switches back too). It stays selected as instances are opened and closed |
 | Click a box's `+` glyph | Open the instance: its contents, laid out like a trace, in its frame; wires reaching its pins go on inside, and its pins with nothing outside are hierarchical pins on the frame's edge (blue arrowheads, never the green flags of the top design's ports): click one to load its net outside (a bus is one pin while its bits lead to the same place; double-click it to see them). The `-` takes the `+`'s place on screen and the other boxes keep their columns; the view zooms out only if the contents need it. An instance of more than 250 instances isn't opened: the canvas says so and its `+` turns grey |
 | Click an opened instance's frame `-` glyph | Close it: its box again, its `+` where the `-` was |
 | Click a frame's `+` glyph (a module reached from inside it) | Open it: all its contents in its frame, as opening its box from the top would draw them |
 | Click a review badge (numbered disc) | Open its thread in the Review tab |
-| Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: go to its driver, how its captured value is written (*Show Value As*: hexadecimal, binary, decimal, ASCII), its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
+| Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: go to its driver, select it across the hierarchy, how its captured value is written (*Show Value As*: hexadecimal, binary, decimal, ASCII), its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
 | Click a row of the **Equipotential** tab | Select its instance (on a net's row: open or close it) |
 | Double-click a row of the **Equipotential** tab | Go to its pin or instance, in the design tree and the schematic |
 

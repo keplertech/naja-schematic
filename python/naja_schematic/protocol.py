@@ -1535,7 +1535,8 @@ def _handle_load_top_view(u, request):
 
 def _handle_net_selected(u, request):
     # A notification too: the net the user selected in the schematic (its
-    # design's path, "net_id" and "bit", and its "label").
+    # design's path, "net_id" and "bit", and its "label"; "equipotential":
+    # true when selected across the whole hierarchy).
     log.info("Viewer selected net: %s", request.get("label", ""))
     return []
 

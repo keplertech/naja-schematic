@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <set>
 
 #include "Types.h"
 
@@ -24,7 +25,18 @@ class SelectionStore {
     static void select(const InstancePath& path, Origin origin);
     // Selects a net in the schematic, dropping any instance selection
     // (without notifying the listener).
-    static void selectNet(const SchematicNetRef& net);
+    // `net` names one wire tree: the net inside one module. With `whole`,
+    // the selection is its complete equipotential, every wire tree of it
+    // across the hierarchy, `net` being the one it was selected from.
+    // `nets` are the nets the tree draws (each bit's, for a bus), by ids:
+    // what the selection goes by, so it stays on the net when the pin its
+    // wires start from changes (an instance opened or closed, a bus split).
+    static void selectNet(const SchematicNetRef& net, bool whole = false, std::set<NetAddress> nets = {});
+    // The selected nets, by ids. Of a whole net, also every other net of its
+    // equipotential seen so far (addSelectedNets()), so it stays selected as
+    // long as any part of it is drawn. Empty when the host names no nets.
+    static const std::set<NetAddress>& selectedNets();
+    static void addSelectedNets(const std::vector<NetAddress>& nets);
     // Drops the selection without notifying (a new design was loaded).
     static void clear();
 
@@ -36,6 +48,7 @@ class SelectionStore {
     static bool hasNetSelection();
     static const SchematicNetRef& selectedNet();
     static bool isNetSelected(const SchematicNetRef& net);
+    static bool isWholeNet();
     static Origin origin();
     // Bumped on every change, so a view can react once to a new selection
     // (e.g. the tree revealing one made in the schematic).

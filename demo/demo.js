@@ -364,7 +364,7 @@ function showCaption(design) {
   var text = design.shown ? 'Shown: ' + design.shown + '. ' : '';
   if (design.hint) text += design.hint + ' ';
   text += 'Click a hollow pin to follow its net; right-click a pin for ' +
-          'Trace to Driver; wheel to zoom, right-drag to pan.';
+          'Trace to Driver; wheel to zoom, drag to pan.';
   caption.appendChild(document.createTextNode(text));
   footer.insertBefore(caption, footer.firstChild);
 }
