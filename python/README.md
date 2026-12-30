@@ -18,6 +18,32 @@ Mouse and keyboard controls are listed in the
 [main README](https://github.com/keplertech/naja-schematic#controls) and in
 the viewer under **Help > Keyboard Shortcuts**.
 
+## Use from an AI agent
+
+Through [naja-scope](https://github.com/keplertech/naja-scope), an MCP server
+that lets an agent query a design (hierarchy, drivers, logic cones, source
+lines) and show or export what it found as a schematic. In Claude Code:
+
+```bash
+claude mcp add naja-scope -- uvx --from "naja-scope[schematic]" naja-scope
+```
+
+Or directly, for any agent that can run a shell command: `naja-schematic
+render` writes the part of the design it names to an SVG (or PNG) file, with
+no browser or display, and exits non-zero if a target doesn't resolve. From a
+clone of the
+[naja-schematic repository](https://github.com/keplertech/naja-schematic),
+the fan-in cone of a flip-flop in a RISC-V core:
+
+```bash
+uvx naja-schematic render --verilog scripts/tinyrocket.v \
+  --liberty scripts/NangateOpenCellLibrary_typical.lib scripts/fakeram45_64x32.lib \
+  --trace 'core/div.count[0]$_SDFFE_PP0P_:D' --svg cone.svg
+```
+
+`naja-schematic render --help` lists the targets and options; see also
+[SVG and PNG export](#svg-and-png-export-no-browser).
+
 ## In a notebook (Jupyter, Google Colab, VSCode)
 
 [Try it in Colab](https://colab.research.google.com/github/keplertech/naja-schematic/blob/main/python/notebooks/getting_started.ipynb):
