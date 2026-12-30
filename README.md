@@ -80,6 +80,30 @@ See the [Python package README](python/README.md) for the notebook API
 (diagnosis overlays, selecting instances from code, embedding the viewer in
 your own tool).
 
+## Use from an AI agent
+
+Through [naja-scope](https://github.com/keplertech/naja-scope), an MCP server
+that lets an agent query a design (hierarchy, drivers, logic cones, source
+lines) and show or export what it found as a schematic. In Claude Code:
+
+```bash
+claude mcp add naja-scope -- uvx --from "naja-scope[schematic]" naja-scope
+```
+
+Or directly, for any agent that can run a shell command: `naja-schematic
+render` writes the part of the design it names to an SVG (or PNG) file, with
+no browser or display, and exits non-zero if a target doesn't resolve. From a
+clone of this repository, the fan-in cone of a flip-flop in a RISC-V core:
+
+```bash
+uvx naja-schematic render --verilog scripts/tinyrocket.v \
+  --liberty scripts/NangateOpenCellLibrary_typical.lib scripts/fakeram45_64x32.lib \
+  --trace 'core/div.count[0]$_SDFFE_PP0P_:D' --svg cone.svg
+```
+
+`naja-schematic render --help` lists the targets and options; see also the
+[Python package README](python/README.md#svg-and-png-export-no-browser).
+
 ## Features
 
 - **Schematic view** with real gate symbols (AND, OR, XOR, inverter,
