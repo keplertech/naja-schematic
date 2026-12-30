@@ -2865,6 +2865,42 @@ TEST(SchematicFit, ResizingFitsTheSameRectUnlessTheViewMoved) {
   EXPECT_FLOAT_EQ(view.transform.offset.x, 150.f);
 }
 
+// A sheet too large to be seen whole at minScale: fitting shows all of it,
+// and zooming out goes past that, but not forever.
+TEST_F(SchematicClicks, ALargeDrawingCanBeZoomedOutToSeeItWhole) {
+  frame();  // the font the drawing is measured with
+  SchematicView view;
+  InstanceShape a, b;
+  a.id = 1; a.w = a.h = 100.f;
+  b.id = 2; b.x = 50000.f; b.y = 30000.f; b.w = b.h = 100.f;
+  view.instances = {a, b};
+  const ImVec2 canvas(1000.f, 800.f);
+  view.requestFit(true);
+  view.updateFitIfNeeded({}, canvas, 40.f);
+  const float whole = view.transform.scale;
+  EXPECT_LT(whole, view.minScale);
+  const ImVec2 lo = view.worldToScreen({0.f, 0.f}, {}, canvas);
+  const ImVec2 hi = view.worldToScreen({50100.f, 30100.f}, {}, canvas);
+  EXPECT_GE(lo.x, 0.f); EXPECT_GE(lo.y, 0.f);
+  EXPECT_LE(hi.x, canvas.x); EXPECT_LE(hi.y, canvas.y);
+
+  // From closer in, back out past the whole drawing, and no further.
+  view.transform.scale = 1.f;
+  for (int i = 0; i < 200; ++i) view.zoomBy(0.9f, ImVec2(500.f, 400.f));
+  EXPECT_LT(view.transform.scale, whole);
+  EXPECT_GT(view.transform.scale, 0.4f * whole);
+  // Zooming in from there is a step, not a jump back to minScale.
+  const float out = view.transform.scale;
+  view.zoomBy(1.1f, ImVec2(500.f, 400.f));
+  EXPECT_FLOAT_EQ(view.transform.scale, 1.1f * out);
+
+  // A small drawing stops at minScale, as ever.
+  view.instances = {a};
+  view.transform.scale = 1.f;
+  for (int i = 0; i < 200; ++i) view.zoomBy(0.9f, ImVec2(500.f, 400.f));
+  EXPECT_FLOAT_EQ(view.transform.scale, view.minScale);
+}
+
 TEST_F(SchematicClicks, KeyboardZoomKeepsTheCanvasCenterStill) {
   showFirstNet();
   moveTo(canvasCenter());

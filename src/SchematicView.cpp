@@ -2103,7 +2103,9 @@ void SchematicView::fitToRect(ImVec2 boundsMin, ImVec2 boundsMax, const ImVec2& 
     float scaleX = (canvasSize.x - 2.0f * padding) / width;
     float scaleY = (canvasSize.y - 2.0f * padding) / height;
     float targetScale = std::min(scaleX, scaleY);
-    targetScale = clampf(targetScale, minScale, maxScale);
+    // However large the drawing is, all of it is shown; a canvas with no room
+    // inside its padding has no scale that would.
+    targetScale = targetScale > 0.0f ? std::min(targetScale, maxScale) : minScale;
     transform.scale = targetScale;
 
     float usedWidth = width * transform.scale;
@@ -2116,9 +2118,21 @@ void SchematicView::fitToRect(ImVec2 boundsMin, ImVec2 boundsMax, const ImVec2& 
     transform.offset.y = boundsMin.y - padY / transform.scale;
 }
 
+float SchematicView::zoomFloor() const {
+    float floor = std::min(minScale, transform.scale);
+    ImVec2 lo, hi;
+    // The canvas's size as of the last frame (updateFitIfNeeded()).
+    if (fittedCanvas_.x > 0.0f && fittedCanvas_.y > 0.0f && computeWorldBounds(lo, hi))
+        floor = std::min({ floor, 0.5f * fittedCanvas_.x / std::max(1.0f, hi.x - lo.x),
+                           0.5f * fittedCanvas_.y / std::max(1.0f, hi.y - lo.y) });
+    return floor;
+}
+
 void SchematicView::zoomBy(float factor, const ImVec2& anchor) {
     const float oldScale = transform.scale;
-    transform.scale = clampf(transform.scale * factor, minScale, maxScale);
+    const float scale = transform.scale * factor;
+    // The drawing is only measured once zoomed out past minScale.
+    transform.scale = std::min(scale < minScale && factor < 1.0f ? std::max(scale, zoomFloor()) : scale, maxScale);
     if (transform.scale == oldScale) return;
     // world = (anchor - screenOrigin) / scale + offset, kept constant.
     const ImVec2 a(anchor.x - transform.screenOrigin.x, anchor.y - transform.screenOrigin.y);
@@ -2189,22 +2203,9 @@ void SchematicView::handleInteraction(const ImVec2& canvasPos, const ImVec2& can
         float wheel = io.MouseWheel;
         if (wheel != 0.0f) {
             hasUserInteraction_ = true;
-            float oldScale = transform.scale;
-            float zoomFactor = (wheel > 0.0f) ? 1.1f : 0.9f;
-            transform.scale = clampf(transform.scale * zoomFactor, minScale, maxScale);
-
-            // Zoom to mouse position (keeps mouse world point stable)
-            ImVec2 mousePos = io.MousePos;
-            ImVec2 mouseWorldBefore = ImVec2(
-                (mousePos.x - canvasPos.x) / oldScale + transform.offset.x - transform.screenOrigin.x / oldScale,
-                (mousePos.y - canvasPos.y) / oldScale + transform.offset.y - transform.screenOrigin.y / oldScale
-            );
-            ImVec2 mouseWorldAfter = ImVec2(
-                (mousePos.x - canvasPos.x) / transform.scale + transform.offset.x - transform.screenOrigin.x / transform.scale,
-                (mousePos.y - canvasPos.y) / transform.scale + transform.offset.y - transform.screenOrigin.y / transform.scale
-            );
-            transform.offset.x += (mouseWorldBefore.x - mouseWorldAfter.x);
-            transform.offset.y += (mouseWorldBefore.y - mouseWorldAfter.y);
+            // About the cursor, which stays on the same world point.
+            zoomBy(wheel > 0.0f ? 1.1f : 0.9f,
+                   ImVec2(io.MousePos.x - canvasPos.x, io.MousePos.y - canvasPos.y));
         }
     }
 

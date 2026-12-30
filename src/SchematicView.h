@@ -125,6 +125,9 @@ public:
     // The shape whose open/close glyph is under the cursor, or -1.
     int hoveredToggleId = -1;
 
+    // As far out as the view moves by itself (going to an object, opening an
+    // instance). The user and a fit go further when the drawing needs it:
+    // see zoomFloor().
     float minScale = 0.1f;
     float maxScale = 6.0f;
 
@@ -248,6 +251,10 @@ private:
     bool      fittedToRect_ = false;
     Transform fitted_{};
 
+    // As far out as the user can zoom: minScale, or for a drawing too large
+    // for it, half the scale that shows all of it. Never above the current
+    // scale, so zooming out never zooms in.
+    float zoomFloor() const;
     void fitToContents(const ImVec2& canvasPos, const ImVec2& canvasSize, float padding);
     void fitToRect(ImVec2 boundsMin, ImVec2 boundsMax, const ImVec2& canvasSize, float padding);
 };
