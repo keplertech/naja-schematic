@@ -127,7 +127,7 @@ your own tool).
 Both the desktop app (built from source) and the `naja-schematic` browser
 server (from `pip install`) take a design plus options, in any order. The
 desktop app also takes the browser server's design options (`--verilog`,
-`--sv`, `--flist`, `--vhdl`, `-D`), so the same command works with either.
+`--sv`, `--flist`, `--vhdl`, `-D`, `--generic`), so the same command works with either.
 An empty cell below means the option isn't available there:
 
 | Desktop app (`naja-schematic-standalone`) | Browser server (`naja-schematic`) | What it does |
@@ -136,6 +136,7 @@ An empty cell below means the option isn't available there:
 | `design.sv --top top` or `--sv a.sv b.sv --top top` | `--sv a.sv b.sv --top top` | Load SystemVerilog (elaborated with slang) |
 | `--flist design.f`, `-D NAME=VALUE` | `--flist design.f`, `-D NAME=VALUE` | SystemVerilog command file, defines |
 | `a.vhd b.vhd --top top` or `--vhdl a.vhd b.vhd --top top` | `--vhdl a.vhd b.vhd --top top` | Load VHDL, files in any order (naja's experimental frontend) |
+| `--generic WIDTH=16` | `--generic WIDTH=16` | Set a generic of the VHDL top entity (repeatable): a VHDL expression or, for a string generic, plain text. Quote it for the shell: `--generic 'MASK=x"00FF"'` |
 | `snl_dir/` | | Load a naja-if (SNL) netlist directory |
 | `--liberty a.lib b.lib` | `--liberty a.lib b.lib` | Liberty cell libraries, loaded before the design (Verilog, SystemVerilog or VHDL), whose instances of their cells bind to them |
 | | `--py-primitives prims.py` | Primitives defined in Python: a `.py` file or module whose `load(db)` builds them (repeatable) |

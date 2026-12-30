@@ -42,6 +42,7 @@ function designArguments(files, settings, folder) {
   } else {
     if (vhdl.length) {
       args.push("--vhdl", ...vhdl);
+      for (const generic of settings.generics ?? []) args.push(`--generic=${generic}`);
     } else {
       const sources = files.filter((f) => extension(f) !== ".f");
       if (sources.length) args.push("--systemverilog", ...sources);

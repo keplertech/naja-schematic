@@ -39,6 +39,13 @@ test("VHDL files", () => {
     ["--vhdl", abs("/w/a.vhd"), abs("/w/b.VHDL"), "--top=t", "--allow-unknown-designs"]);
 });
 
+test("generics are VHDL's only", () => {
+  const generics = ["WIDTH=16", "TITLE=two words"];
+  assert.deepEqual(args([abs("/w/a.vhd")], { generics }),
+    ["--vhdl", abs("/w/a.vhd"), "--generic=WIDTH=16", "--generic=TITLE=two words"]);
+  assert.deepEqual(args([abs("/w/a.sv")], { generics }), ["--systemverilog", abs("/w/a.sv")]);
+});
+
 test("extra arguments come last", () => {
   assert.deepEqual(args([abs("/w/a.sv")], { allowUnknownDesigns: true, sourceRoots: ["rtl"],
                                        extraArgs: ["--max-sinks", "8"] }),

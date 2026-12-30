@@ -314,6 +314,7 @@ path = [
   "tests/data/sources/gate/alu_syn.v",
   "tests/data/sources/gate/alu_syn.v.gz",
   "tests/data/sources/rtl/alu.v",
+  "tests/data/vhdl/generics.vhd",
   "tests/data/vhdl/leaf.vhd",
   "tests/data/vhdl/liberty_cells.vhd",
   "tests/data/vhdl/top.vhd",

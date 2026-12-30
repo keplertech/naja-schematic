@@ -644,6 +644,14 @@ def _source_map(value):
     return (prefix, replacement)
 
 
+def _generic(value):
+    # NAME=VALUE, split at the first "=".
+    name, sep, text = value.partition("=")
+    if not sep or not name:
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got {value!r}")
+    return (name, text)
+
+
 def add_version_argument(parser):
     """--version: this package and the naja it runs on (as About > Server;
     the desktop app prints the same line)."""
@@ -742,6 +750,11 @@ def add_design_arguments(parser):
                         help="SystemVerilog/VHDL only: top module (entity) to elaborate")
     parser.add_argument("--define", "-D", action="append", metavar="NAME[=VALUE]",
                         help="SystemVerilog only: preprocessor define (repeatable)")
+    parser.add_argument("--generic", action="append", default=[], metavar="NAME=VALUE",
+                        dest="generics", type=_generic,
+                        help="VHDL only: generic of the top entity (repeatable). The name in "
+                             "any case; the value a VHDL expression (16, true, x\"00FF\") or, "
+                             "for a string generic, plain text")
 
 
 def check_design_arguments(parser, args, review=False):
@@ -757,6 +770,13 @@ def check_design_arguments(parser, args, review=False):
         parser.error("--top only applies to --systemverilog/--flist/--vhdl")
     if args.define and not is_sv:
         parser.error("--define only applies to --systemverilog/--flist")
+    if args.generics and not args.vhdl:
+        parser.error("--generic only applies to --vhdl")
+    names = [name for name, _ in args.generics]
+    for name in names:
+        # naja itself refuses two names differing only in case.
+        if names.count(name) > 1:
+            parser.error(f"--generic: {name} given twice")
     if (is_sv or args.vhdl) and args.yosys_src:
         parser.error("--yosys-src only applies to --verilog")
     return designs
@@ -876,6 +896,7 @@ def load_design(args):
         db.loadVHDL(args.vhdl, top=args.top,
                     diagnostics_report_path="naja_vhdl_diagnostics.log" if reports else None,
                     blackbox_unknown_components=bool(args.allow_unknown_designs),
+                    generics=dict(args.generics),
                     progress=LoadProgress("VHDL"))
     elif is_sv:
         sv_files = args.systemverilog or []

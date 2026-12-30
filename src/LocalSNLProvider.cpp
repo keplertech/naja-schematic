@@ -14,6 +14,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <stdexcept>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -914,10 +915,25 @@ bool LocalSNLProvider::loadSystemVerilog(const std::vector<std::string>& sources
   }), allowUnknownDesigns);
 }
 
+// NAME=VALUE each, as VHDLConstructor takes them. naja itself refuses two
+// names differing only in case.
+static std::map<std::string, std::string> parseGenerics(const std::vector<std::string>& generics) {
+  std::map<std::string, std::string> parsed;
+  for (const auto& generic : generics) {
+    const auto eq = generic.find('=');
+    if (eq == std::string::npos || eq == 0)
+      throw std::runtime_error("a generic is NAME=VALUE, got " + generic);
+    if (!parsed.emplace(generic.substr(0, eq), generic.substr(eq + 1)).second)
+      throw std::runtime_error("generic given twice: " + generic.substr(0, eq));
+  }
+  return parsed;
+}
+
 bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
                                 const std::string& topEntity,
                                 const std::vector<std::string>& libertyFiles,
-                                bool allowUnknownDesigns) {
+                                bool allowUnknownDesigns,
+                                const std::vector<std::string>& generics) {
   Console::Log("LocalSNLProvider: loading VHDL (" + std::to_string(files.size()) + " files, " +
                std::to_string(libertyFiles.size()) + " liberty)");
   return hintUnknownDesigns(runLoad("Loading VHDL", [&] {
@@ -930,6 +946,7 @@ bool LocalSNLProvider::loadVHDL(const std::vector<std::string>& files,
     VHDLConstructor::ConstructOptions options;
     options.diagnosticsReportPath.reset();
     options.blackboxUnknownComponents = allowUnknownDesigns;
+    options.generics = parseGenerics(generics);
     VHDLConstructor vhdlCtor(userLib, options);
     vhdlCtor.setProgressCallback(progress_);
     if (auto* top = vhdlCtor.constructFiles(paths, topEntity)) {

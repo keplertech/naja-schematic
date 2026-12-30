@@ -70,11 +70,13 @@ class LocalSNLProvider : public INetlistProvider {
     // topEntity is empty, naja infers the unique uninstantiated entity.
     // `allowUnknownDesigns` loads an instance of a declared component that
     // nothing defines as an unknown cell, its pins as the component declares
-    // them.
+    // them. `generics` are the top entity's, NAME=VALUE: the name in any
+    // case, the value a VHDL expression (or, for a string, plain text).
     bool loadVHDL(const std::vector<std::string>& files,
                   const std::string& topEntity = "",
                   const std::vector<std::string>& libertyFiles = {},
-                  bool allowUnknownDesigns = false);
+                  bool allowUnknownDesigns = false,
+                  const std::vector<std::string>& generics = {});
 
     // Called by the loaders with naja's progress (stage, detail, work done
     // and to do), on the thread loading; returning false cancels the load.
