@@ -2,6 +2,7 @@ test/**
 node_modules/**
 .vscode-test/**
 package-lock.json
+DEVELOPMENT.md
 .vscodeignore
 *.vsix
 media/icon.svg
