@@ -42,7 +42,9 @@ log = logging.getLogger("naja_schematic")
 # 0.8.14: mux inputs in any pin order (SNLDesign.getMuxInputs), adder cells
 # (getAdderCell), unbound VHDL components as black boxes.
 # 0.8.15: generics of the VHDL top entity (NLDB.loadVHDL(generics=)).
-MIN_NAJAEDA_VERSION = (0, 8, 15)  # keep in step with pyproject.toml
+# 0.8.16: objects by id over the whole unsigned 32-bit range (getInstanceByID,
+# getTermByID, getNetByID).
+MIN_NAJAEDA_VERSION = (0, 8, 16)  # keep in step with pyproject.toml
 
 
 def check_najaeda_version():
