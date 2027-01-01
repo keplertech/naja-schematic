@@ -67,6 +67,40 @@ under the host's 500-net trace cap). Each checks every leaf (or, grouped,
 the box and every leaf outside it) is drawn in its frames before it
 measures.
 
+`OpenInstanceBench.cpp` measures a hierarchical instance opened (its box's
+"+") when it holds few instances but wide buses, where what each bit costs
+counts, not each gate: a pipeline of 5 boxes passing an N-bit bus from one
+to the next, plus an N-bit bus from the first to all the others, the
+module's clock and a constant. The `instance_view_response` is synthetic,
+answered at once:
+
+- `BM_OpenInstance/N`: the instance opened from a fresh view: its contents
+  parsed, joined to the nets shown, laid out and drawn;
+- `BM_RedrawOpenedInstance/N`: a frame of it already open, nothing changed.
+
+N is 128 and 1024 (770 and 6146 nets): a cost growing with the square of a
+bus's width shows as more than 8 times between the two. Each checks that
+every box and every whole bus is drawn in the instance's frame before it
+measures.
+
+## The Python host
+
+The benchmarks above hold no host, so they don't see what answering a
+request costs. `python/benchmarks/` does, for the Python host, with
+pytest-codspeed, on the same kind of module built with najaeda's raw API:
+
+- `test_open_instance[N]`: the `load_instance_view` reply of that module;
+- `test_resolve_instance[N]`: the `resolve_instance` reply of one of its
+  boxes, listing its 4N + 1 pins.
+
+The C++ host (`LocalSNLProvider`) isn't measured: it needs all of naja
+built. It answers with the same algorithms.
+
+```sh
+pip install -r python/benchmarks/requirements.txt
+cd python && python -m pytest benchmarks   # checks the replies, no timing
+```
+
 ## Running them
 
 With an installed Google Benchmark (e.g. `brew install google-benchmark`):
@@ -85,9 +119,10 @@ alone.
 
 ## CodSpeed
 
-`.github/workflows/codspeed.yml` measures them in CodSpeed's CPU
+`.github/workflows/codspeed.yml` measures them (the viewer's in its
+`codspeed` job, the Python host's in `codspeed-host`) in CodSpeed's CPU
 simulation on every pull request and push to `main`, and reports each pull
-request's change against `main`. It builds with
+request's change against `main`. The viewer's are built with
 `-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON -DCODSPEED_MODE=simulation`, which
 fetches the pinned CodSpeed build of Google Benchmark (the same version
 naja uses); run directly, that binary only checks that every benchmark

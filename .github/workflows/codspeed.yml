@@ -1,8 +1,8 @@
 name: CodSpeed
 
-# Benchmarks of the schematic (bench/README.md), measured by CodSpeed in CPU
-# simulation on every pull request and push to main. Advisory: not a
-# required check.
+# Benchmarks of the schematic and of the Python host (bench/README.md),
+# measured by CodSpeed in CPU simulation on every pull request and push to
+# main. Advisory: not a required check.
 on:
   push:
     branches: [ main ]
@@ -63,3 +63,36 @@ jobs:
         with:
           mode: simulation
           run: ./build-codspeed/bench/schematic_bench
+
+  host:
+    name: codspeed-host
+    if: github.repository == 'keplertech/naja-schematic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      # pip's cache, keyed on the pinned versions: najaeda is downloaded
+      # once per version, not on every run (see python-package.yml).
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: python/benchmarks/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r python/benchmarks/requirements.txt
+
+      # From python/, so the package measured is the source tree's.
+      - name: Check the benchmarks run
+        working-directory: python
+        run: python -m pytest benchmarks
+
+      - name: Measure
+        uses: CodSpeedHQ/action@78102a468f96d8e0ccb92d0ec49425753fc42062 # v5.6.0
+        with:
+          mode: simulation
+          working-directory: python
+          run: python -m pytest benchmarks --codspeed

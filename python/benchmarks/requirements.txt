@@ -1,0 +1,6 @@
+# What the host benchmarks run with (.github/workflows/codspeed.yml). Pinned:
+# a new najaeda would change the measurements with no change here. Keep it at
+# MIN_NAJAEDA_VERSION (naja_schematic/protocol.py) or newer.
+najaeda==0.8.16
+pytest==9.2.0
+pytest-codspeed==5.1.0
