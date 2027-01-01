@@ -74,6 +74,11 @@
         "category": "Naja"
       },
       {
+        "command": "najaSchematic.linkWaveforms",
+        "title": "Link Waveforms to Schematic",
+        "category": "Naja"
+      },
+      {
         "command": "najaSchematic.showLog",
         "title": "Show Log",
         "category": "Naja"
@@ -85,6 +90,11 @@
           "command": "najaSchematic.open",
           "when": "resourceScheme == file && resourceFilename =~ /\\.(v|v\\.gz|sv|vhd|vhdl|f)$/i",
           "group": "navigation@50"
+        },
+        {
+          "command": "najaSchematic.linkWaveforms",
+          "when": "najaSchematic.opened && resourceScheme == file && resourceExtname == .vcd",
+          "group": "navigation@51"
         }
       ],
       "editor/title": [
@@ -123,6 +133,10 @@
         {
           "command": "najaSchematic.reload",
           "when": "activeWebviewPanelId == najaSchematic.view"
+        },
+        {
+          "command": "najaSchematic.linkWaveforms",
+          "when": "najaSchematic.opened"
         }
       ]
     },

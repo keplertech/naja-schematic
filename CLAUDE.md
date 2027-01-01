@@ -2179,6 +2179,15 @@ lines (`showInSchematic()`) asks each open view, the last used first
 (`SchematicView.find()`: a `find_source` of the extension's own, whose reply
 goes on to the viewer, which draws it, unless it's empty: VSCode says so). With `--stdio`,
 `load_design()` writes no diagnostics files (it runs in the user's workspace).
+`src/waveforms.js` links a schematic to a VCD open in VaporView (Link Waveforms to
+Schematic), through that extension's public API only: it's GPL-3.0, so copy or
+bundle nothing of it, its types package included. The marker's time puts every
+signal's value on the schematic (`signal_values_response` by net, sent by the
+extension, not the Python process), a wire selected there is revealed in the
+waveforms. `src/vcd.js` reads the signals' names from the file's header (that API
+can't list them), names them as naja does (`netOf()`, kept in step with
+`demo/waves/vcd.js`: `test/vcd.test.js` compares the two) and finds the design's
+scope by its top's ports and instances.
 `README.md` is the Marketplace page: for users only, its images by absolute URL.
 Tests (`vscode/DEVELOPMENT.md`): `node --test` units, and suites in
 real VSCode windows on the files the `.vsix` holds (`test/integration/`:
@@ -2203,9 +2212,10 @@ schematic tools usually draw it", "primitives defined in Python"), not by
 whom else does it. A reply to the user in chat may name tools; anything
 written to the repo or to GitHub may not. Interface names that already
 exist and are real APIs (najaeda's `primitives.xilinx`, the `--xilinx`
-flag) stay as they are, but don't add prose around them. One exception:
+flag) stay as they are, but don't add prose around them. Two exceptions:
 Surfer, the open-source waveform viewer the live demo embeds (`demo/waves/`),
-may be named where the demo uses it, credits it or states its license.
+may be named where the demo uses it, credits it or states its license. So may
+VaporView, the waveform viewer extension the VSCode extension links to.
 
 ### Protected main
 

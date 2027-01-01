@@ -7,6 +7,7 @@ const { designArguments, resolvePath } = require("./design");
 const { registerSourceDocuments, showInSchematic } = require("./editor");
 const { installPackage, updatePackage, venvPython } = require("./package");
 const { SchematicView } = require("./view");
+const { linkWaveforms } = require("./waveforms");
 
 const SETTINGS = ["files", "top", "liberty", "defines", "generics", "verilog",
                   "allowUnknownDesigns", "yosysSrc", "sourceRoots", "workingDirectory", "extraArgs", "pythonPath"];
@@ -200,6 +201,21 @@ async function openDesign() {
     (file) => vscode.Uri.file(resolvePath(file, folder.uri.fsPath))));
 }
 
+/** Links the schematic last used to a trace: the clicked file, else asked for. */
+async function link(uri) {
+  const view = [...views].findLast((v) => v.loaded);
+  if (!view) {
+    vscode.window.showErrorMessage("Open the schematic of the design simulated first.");
+    return;
+  }
+  try {
+    await linkWaveforms(view, uri, context.workspaceState, log);
+  } catch (error) {
+    log.error(error.stack);
+    showError(`The waveforms couldn't be linked: ${error.message}`);
+  }
+}
+
 function activate(extensionContext) {
   context = extensionContext;
   log = vscode.window.createOutputChannel("Naja Schematic", { log: true });
@@ -215,6 +231,7 @@ function activate(extensionContext) {
       showInSchematic([...views].reverse(), false)),
     vscode.commands.registerCommand("najaSchematic.add", () =>
       showInSchematic([...views].reverse(), true)),
+    vscode.commands.registerCommand("najaSchematic.linkWaveforms", link),
     vscode.commands.registerCommand("najaSchematic.showLog", () => log.show()),
   );
   return { views };  // for test/integration

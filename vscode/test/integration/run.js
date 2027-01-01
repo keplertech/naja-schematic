@@ -27,7 +27,8 @@ const python = process.env.NAJA_SCHEMATIC_TEST_PYTHON;
 const TIMEOUT = process.env.CI ? 240000 : 60000;
 
 // Each suite's settings; `data`: a directory of tests/data to copy into the
-// workspace; `extensions` are installed from the Marketplace.
+// workspace; `extensions` are installed from the Marketplace; `since`: the
+// oldest VSCode it runs on.
 const SUITES = {
   open: { settings: { "najaSchematic.pythonPath": python } },
   controls: { settings: { "najaSchematic.pythonPath": python } },
@@ -35,6 +36,12 @@ const SUITES = {
     settings: { "najaSchematic.pythonPath": python, "najaSchematic.files": ["gate/alu_syn.v"],
                 "najaSchematic.yosysSrc": true },
     data: "sources",
+  },
+  waveforms: {
+    settings: { "najaSchematic.pythonPath": python, "najaSchematic.files": ["counter.sv"],
+                "najaSchematic.top": "waves_top" },
+    data: "waveforms", extensions: ["lramseyer.vaporview"],
+    since: [1, 102],  // the oldest VSCode that extension allows
   },
   install: { settings: {}, ownPackage: true },
   "python-extension": {
@@ -72,6 +79,12 @@ async function stage(target) {
 
 async function run(name, vscode) {
   const suite = SUITES[name];
+  const [major, minor] = (process.env.VSCODE_VERSION ?? "").split(".").map(Number);
+  if (suite.since && minor !== undefined &&
+      (major < suite.since[0] || (major === suite.since[0] && minor < suite.since[1]))) {
+    console.log(`${name}: skipped, it needs VSCode ${suite.since.join(".")}`);
+    return true;
+  }
   // The real path: VSCode looks modules' extension up by it.
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "njs-")));
   const workspace = path.join(root, "w"), report = path.join(root, "report");
