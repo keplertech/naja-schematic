@@ -12,8 +12,19 @@ const { SourceRequests } = require("./sources");
 
 const VIEW_TYPE = "najaSchematic.view";
 const FOUND = /"response"\s*:\s*"find_source_response"/;
+const TOP = /"response"\s*:\s*"top_view_response"/;
 const LOG_TAIL = 200;  // log lines kept to say why loading failed
 const LOG_SHOWN = 12;  // of them, those shown when naja gave no reason
+
+/** {name, ports, instances} (names, a bus once; instances null if not sent) of a top_view_response. */
+function topOf({ found, name, ports, contents, nets }) {
+  if (!found) return null;
+  const names = ports.map((port) =>
+    port.bit === undefined ? port.name : port.name.slice(0, port.name.lastIndexOf("[")));
+  const instances = contents
+    ? [...new Set(nets.flatMap((net) => net.occurrences.map(({ path }) => path[0][0])))] : null;
+  return { name, ports: [...new Set(names)], instances };
+}
 
 class SchematicView {
   /**
@@ -29,6 +40,8 @@ class SchematicView {
     this.answered = false;
     this.finds = [];  // the find() calls waiting, in order
     this.disposed = false;
+    this.top = null;  // the design's topOf(), once its top is drawn
+    this.waveforms = null;  // the WaveformLink, if any
     this.media = vscode.Uri.joinPath(context.extensionUri, "media");
     this.panel = vscode.window.createWebviewPanel(
       VIEW_TYPE, design.title, vscode.ViewColumn.Beside, {
@@ -41,6 +54,7 @@ class SchematicView {
     this.panel.webview.onDidReceiveMessage((message) => this.receive(message));
     this.panel.onDidDispose(() => {
       this.disposed = true;
+      this.link(null);
       this.backend?.stop();
       this.dropFinds();
     });
@@ -81,7 +95,10 @@ class SchematicView {
           if (!reply.instances.length && !reply.nets.length) return;
         }
         // Sources open in VSCode's editor: the viewer has no Source tab here.
-        if (!sources.take(json)) this.panel.webview.postMessage({ type: "reply", run, json });
+        if (sources.take(json)) return;
+        if (TOP.test(json)) this.top = topOf(JSON.parse(json)) ?? this.top;
+        this.toViewer(json);
+        this.waveforms?.replied(json);
       },
       log: (line) => {
         this.log.info(line);
@@ -103,6 +120,17 @@ class SchematicView {
       },
     });
     this.panel.webview.html = this.html(run);
+  }
+
+  /** A message for the viewer, as if its netlist server had sent it. */
+  toViewer(json) {
+    this.panel.webview.postMessage({ type: "reply", run: this.run, json });
+  }
+
+  /** Links waveforms (a WaveformLink) in place of the ones linked; null: none. */
+  link(waveforms) {
+    this.waveforms?.dispose();
+    this.waveforms = waveforms;
   }
 
   get loaded() { return this.answered && !this.ended && !this.disposed; }
@@ -136,6 +164,7 @@ class SchematicView {
         break;
       case "request":
         this.backend?.send(message.json);
+        this.waveforms?.requested(message.json);
         break;
       case "error":
         this.log.error(`viewer: ${message.text}`);
