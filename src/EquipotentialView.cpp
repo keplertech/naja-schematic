@@ -9,7 +9,10 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <string_view>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <imgui.h>
 
 #include "Types.h"
@@ -119,6 +122,10 @@ static std::vector<SignalValueStore::Signal> g_ctxValueNames;
 // Instances drawn as their contents, by path, and those whose
 // load_instance_view is in flight.
 static std::map<InstancePath, OpenedInstance> g_opened;
+// The same with their nets' constant sources added (addConstantSources()),
+// what openInstances() is given: kept in step with g_opened, since copying
+// the contents of a large module each frame is slow.
+static std::map<InstancePath, OpenedInstance> g_openedSourced;
 static std::set<InstancePath>                 g_openPending;
 // This frame's port flags for opened instances' pins, by the flag's
 // made-up path (SchematicLayout::openInstances()).
@@ -583,13 +590,16 @@ static std::string busLabel(const std::string& base, std::vector<int> bits) {
 // busLabel() names a bus pin ("z[3:0]", "z (*3)"), else the nets' names in
 // order ("d[1], d[0]"; past three, the first and "...").
 static std::string busWireName(const std::vector<std::pair<std::string, std::optional<NetAddress>>>& carried) {
+    // Thousands of bits on a wide bus, every frame: no linear searches.
     std::vector<std::string> names;
+    std::unordered_set<std::string_view> seenNames;
     for (const auto& [name, net] : carried)
-        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+        if (seenNames.insert(name).second) names.push_back(name);
     if (names.size() <= 1) return names.empty() ? std::string() : names[0];
     // One bus net: every bit has the same net and a bit, named "base[bit]".
     std::string base;
     std::vector<int> bits;
+    std::unordered_set<int> seenBits;
     bool oneBus = true;
     const auto& first = carried[0].second;
     for (const auto& [name, net] : carried) {
@@ -605,7 +615,7 @@ static std::string busWireName(const std::vector<std::pair<std::string, std::opt
         const std::string b = name.substr(0, name.size() - suffix.size());
         if (bits.empty()) base = b;
         else if (b != base) { oneBus = false; break; }
-        if (std::find(bits.begin(), bits.end(), *net->bit) == bits.end()) bits.push_back(*net->bit);
+        if (seenBits.insert(*net->bit).second) bits.push_back(*net->bit);
     }
     if (oneBus) return busLabel(base, bits);
     if (names.size() > 3) return names[0] + ", ...";
@@ -1117,6 +1127,7 @@ void EquipotentialView::resetLayout() {
     g_pendingExpansions.clear();
     g_expandedBuses.clear();
     g_opened.clear();
+    g_openedSourced.clear();
     g_openPending.clear();
     g_openRefused.clear();
     g_openAnchor.reset();
@@ -1314,6 +1325,7 @@ void EquipotentialView::closeInstance(const InstancePath& path) {
     for (auto it = g_opened.begin(); it != g_opened.end();) {
         const InstancePath& p = it->first;
         const bool inside = p.size() >= path.size() && std::equal(path.begin(), path.end(), p.begin());
+        if (inside) g_openedSourced.erase(p);
         it = inside ? g_opened.erase(it) : std::next(it);
     }
     g_hintNextLayout = true;
@@ -1342,6 +1354,15 @@ void EquipotentialView::showFound(const std::vector<InstancePath>& paths) {
 void EquipotentialView::showNotice(const std::string& text) {
     g_canvasNotice = text;
     g_canvasNoticeUntil = ImGui::GetCurrentContext() ? ImGui::GetTime() + kCanvasNoticeSeconds : 0.0;
+}
+
+// A constant source's made-up path segment id (SchematicLayout::
+// addConstantSources()): one per constant net, the same every frame.
+static unsigned constantSourceId(const ConstantKey& key) {
+    static std::map<ConstantKey, unsigned> ids;
+    auto it = ids.find(key);
+    if (it == ids.end()) it = ids.emplace(key, kConstantIdBase + unsigned(ids.size())).first;
+    return it->second;
 }
 
 bool EquipotentialView::isOpened(const InstancePath& path) { return g_opened.count(path) > 0; }
@@ -1389,6 +1410,10 @@ void EquipotentialView::applyInstanceView(const json& reply) {
     if (oi.pathModels.empty()) oi.pathModels.assign(path->size(), "");
     Console::Log("Opened " + name + ": " + std::to_string(count) + " instance(s), " +
                  std::to_string(oi.nets.size()) + " net(s)");
+    OpenedInstance sourced = oi;
+    for (auto& net : sourced.nets)
+        if (auto withSources = addConstantSources(net, constantSourceId)) net = std::move(*withSources);
+    g_openedSourced[*path] = std::move(sourced);
     g_opened[*path] = std::move(oi);
     g_hintNextLayout = true;
     if (anchored)              g_openAnchor->ready = true;
@@ -1424,15 +1449,6 @@ ImU32 styledWireColor(ImU32 color, ImU32 styleColor, const std::vector<int>& tra
     return styleColor;
 }
 } // namespace
-
-// A constant source's made-up path segment id (SchematicLayout::
-// addConstantSources()): one per constant net, the same every frame.
-static unsigned constantSourceId(const ConstantKey& key) {
-    static std::map<ConstantKey, unsigned> ids;
-    auto it = ids.find(key);
-    if (it == ids.end()) it = ids.emplace(key, kConstantIdBase + unsigned(ids.size())).first;
-    return it->second;
-}
 
 // ---------------------------------------------------------------------------
 // renderSchematic
@@ -1494,20 +1510,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     } else {
         // The opened instances' constants too, with the same ids: a
         // constant a shown net reaches inside one is one source.
-        static std::map<InstancePath, OpenedInstance> s_openedSourced;
-        const std::map<InstancePath, OpenedInstance>* opened = &g_opened;
-        bool anyConstant = false;
-        for (const auto& [path, oi] : g_opened)
-            for (const auto& net : oi.nets) anyConstant = anyConstant || !net.constantSources.empty();
-        if (anyConstant) {
-            s_openedSourced = g_opened;
-            for (auto& [path, oi] : s_openedSourced)
-                for (auto& net : oi.nets)
-                    if (auto sourced = addConstantSources(net, constantSourceId)) net = std::move(*sourced);
-            opened = &s_openedSourced;
-        }
         s_openedView = openInstances(std::vector<const Equipotential*>(viewNets.begin(), viewNets.end()),
-                                     *opened);
+                                     g_openedSourced);
         for (auto& net : s_openedView.nets) equipotentials.push_back(&net);
         g_boundaryPins = s_openedView.boundary;
     }
@@ -1624,6 +1628,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         }
         if (!g_opened.empty() && ImGui::MenuItem("Close Opened Instances")) {
             g_opened.clear();
+            g_openedSourced.clear();
             g_pendingFit = true;
         }
         ImGui::Separator();
@@ -1905,6 +1910,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::vector<std::string> pathModels;
         std::vector<unsigned>    pathIds;   // pathIds(path), for pin requests
         std::vector<PortSlot> ports;
+        // The ports by name, one id per Direction (-1: none): a box may have
+        // thousands.
+        std::unordered_map<std::string, std::array<int, 3>> portIdByName;
         char                     constantValue = 0;  // a constant source's
     };
     std::map<InstancePath, MInst> minsts;
@@ -2007,11 +2015,8 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                     mi.pathIds       = item.pathIds;
                 }
                 // Find or create port slot for this port
-                int pid = -1;
-                for (const auto& ps : mi.ports) {
-                    if (ps.name == item.label && ps.direction == item.direction)
-                        { pid = ps.portId; break; }
-                }
+                auto slot = mi.portIdByName.try_emplace(item.label, std::array<int, 3>{ -1, -1, -1 }).first;
+                int& pid = slot->second[size_t(item.direction)];
                 if (pid < 0) {
                     pid = nextPortId++;
                     PortSlot ps;
@@ -3856,9 +3861,11 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             routeBitNets[it->second].insert(routeBitNets[it->second].end(), n.bitNets.begin(), n.bitNets.end());
         }
         for (size_t i = 0; i < g_schematic.routes.size(); ++i)
-            for (const auto& [name, net] : routeBitNets[i]) {
-                auto& nets = g_schematic.routes[i].nets;
-                if (net && std::find(nets.begin(), nets.end(), *net) == nets.end()) nets.push_back(*net);
+            {
+                auto before = [](const NetAddress* a, const NetAddress* b) { return *a < *b; };
+                std::set<const NetAddress*, decltype(before)> seen(before);
+                for (const auto& [name, net] : routeBitNets[i])
+                    if (net && seen.insert(&*net).second) g_schematic.routes[i].nets.push_back(*net);
             }
         markSelectedRoutes(equipotentials);
         // A tree of several bits' wires (a bus pin's bits going to separate

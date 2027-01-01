@@ -21,6 +21,7 @@
 #include <set>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 // naja core
 #include "NLUniverse.h"
@@ -231,7 +232,7 @@ static std::string displayChain(const std::vector<SNLInstance*>& chain) {
 // multi-output cell is never drawn as a gate, but a half or full adder is
 // recognized. Canonical word-level bitwise gates, muxes and other NLDB0
 // operators are recognized at any width.
-static size_t outputBitCount(const SNLDesign* model) {
+static size_t countOutputBits(const SNLDesign* model) {
   size_t count = 0;
   for (auto* term : model->getBitTerms()) {
     if (term->getDirection() != SNLTerm::Direction::Input) ++count;
@@ -258,7 +259,7 @@ static std::optional<SNLDesignModeling::AdderCell> adderCell(const SNLDesign* mo
   return SNLDesignModeling::getAdderCell(model);
 }
 
-static PrimitiveType getPrimitiveType(const SNLDesign* model) {
+static PrimitiveType computePrimitiveType(const SNLDesign* model) {
   if (!model) return PrimitiveType::Unknown;
   if (NLDB0::isAssign(model)) return PrimitiveType::Assign;
   if (SNLDesignModeling::isSequential(model))
@@ -282,7 +283,7 @@ static PrimitiveType getPrimitiveType(const SNLDesign* model) {
     const auto kind = NLDB0::getWordBitwiseGateType(model).getString();
     return kind == "not" ? PrimitiveType::Inv : primitiveTypeFromString(kind);
   }
-  if (outputBitCount(model) != 1) return PrimitiveType::Unknown;
+  if (countOutputBits(model) != 1) return PrimitiveType::Unknown;
   if (SNLDesignModeling::isConst0(model)) return PrimitiveType::Tie0;
   if (SNLDesignModeling::isConst1(model)) return PrimitiveType::Tie1;
   if (SNLDesignModeling::isInv(model))  return PrimitiveType::Inv;
@@ -313,10 +314,6 @@ static PrimitiveType getPrimitiveType(const SNLDesign* model) {
   return PrimitiveType::Unknown;
 }
 
-static PrimitiveType getPrimitiveType(const SNLInstance* instance) {
-  return instance ? getPrimitiveType(instance->getModel()) : PrimitiveType::Unknown;
-}
-
 static bool hasVisiblePrimitiveInstances(const SNLDesign* d) {
   for (auto* inst : d->getPrimitiveInstances()) {
     auto* model = inst->getModel();
@@ -329,10 +326,80 @@ static bool hasVisiblePrimitiveInstances(const SNLDesign* d) {
 
 // True if this design has any sub-instances (primitive or not) worth showing
 // in a nested hierarchical schematic box — drives the client's expand glyph.
-static bool hasAnySubInstances(const SNLDesign* d) {
-  if (!d) return false;
+static bool computeHasAnySubInstances(const SNLDesign* d) {
   if (!d->getNonPrimitiveInstances().empty()) return true;
   return hasVisiblePrimitiveInstances(d);
+}
+
+// What a pin's or an occurrence's entry says that depends only on the model.
+// Each takes a scan of all the model's pins (or instances), and a reply has
+// an entry per pin: found again for each, a module with thousands of pins
+// costs their number squared. So each is found once per request, and dropped
+// with it (ModelFactsScope): the design may be edited between two requests.
+// Mirrors _ModelFacts in protocol.py.
+struct ModelFacts {
+  PrimitiveType primitiveType = PrimitiveType::Unknown;
+  bool          hasSubInstances = false;
+  size_t        bitTermCount = 0;
+  // The pins drawn with a bubble: inputs the gate inverts, an adder cell's
+  // complemented sum or carry.
+  std::unordered_set<const SNLBitTerm*> inverted;
+  // A mux's inputs, as sent in "role": its select, or the data it passes
+  // when the select is 0 or 1 -- from the cell's function, whatever the
+  // order or names of its pins.
+  std::unordered_map<const SNLBitTerm*, const char*> muxRoles;
+};
+
+static ModelFacts computeModelFacts(const SNLDesign* model) {
+  ModelFacts facts;
+  facts.primitiveType   = computePrimitiveType(model);
+  facts.hasSubInstances = computeHasAnySubInstances(model);
+  facts.bitTermCount    = model->getBitTerms().size();
+  if (const auto gate = SNLDesignModeling::getInvertedInputGate(model))
+    facts.inverted.insert(gate->invertedInputs.begin(), gate->invertedInputs.end());
+  if (const auto adder = adderCell(model)) {
+    if (adder->sumInverted)   facts.inverted.insert(adder->sum);
+    if (adder->carryInverted) facts.inverted.insert(adder->carry);
+  }
+  if (model->isPrimitive() && !SNLDesignModeling::isSequential(model)) {
+    if (const auto mux = SNLDesignModeling::getMuxInputs(model)) {
+      facts.muxRoles.emplace(mux->select, "mux_select");
+      for (auto* bit : mux->data0) facts.muxRoles.emplace(bit, "mux_data0");
+      for (auto* bit : mux->data1) facts.muxRoles.emplace(bit, "mux_data1");
+    }
+  }
+  return facts;
+}
+
+using ModelFactsCache = std::unordered_map<const SNLDesign*, ModelFacts>;
+static ModelFactsCache* g_modelFacts = nullptr;  // the request's being answered
+
+// Held while a request is answered. Requests nest: a reply's handler may
+// send the next one.
+class ModelFactsScope {
+  public:
+    ModelFactsScope() : outer_(g_modelFacts) { g_modelFacts = &cache_; }
+    ~ModelFactsScope() { g_modelFacts = outer_; }
+    ModelFactsScope(const ModelFactsScope&) = delete;
+    ModelFactsScope& operator=(const ModelFactsScope&) = delete;
+
+  private:
+    ModelFactsCache  cache_;
+    ModelFactsCache* outer_;
+};
+
+static const ModelFacts& modelFacts(const SNLDesign* model) {
+  auto it = g_modelFacts->find(model);
+  if (it == g_modelFacts->end()) it = g_modelFacts->emplace(model, computeModelFacts(model)).first;
+  return it->second;
+}
+
+static PrimitiveType getPrimitiveType(const SNLDesign* model) {
+  return model ? modelFacts(model).primitiveType : PrimitiveType::Unknown;
+}
+
+static bool hasAnySubInstances(const SNLDesign* d) {
+  return d && modelFacts(d).hasSubInstances;
 }
 
 // Anonymous scalar constant nets (1'b0/1'b1 tie-offs, e.g. an unconnected
@@ -438,23 +505,13 @@ static const char* termRoleName(SNLDesignModeling::SNLTermRole role) {
   }
 }
 
-// A mux's input pin as sent in "role": its select, or the data it passes
-// when the select is 0 or 1 -- from the cell's function, whatever the order
-// or names of its pins; nullptr for any other pin. mux_pin_role() in
-// protocol.py.
+// A mux's input pin as sent in "role" (ModelFacts::muxRoles); nullptr for
+// any other pin. mux_pin_role() in protocol.py.
 static const char* muxPinRole(const SNLBitTerm* term) {
-  const auto* model = term->getDesign();
-  if (!model->isPrimitive() || term->getDirection() != SNLTerm::Direction::Input ||
-      SNLDesignModeling::isSequential(model)) return nullptr;
-  const auto mux = SNLDesignModeling::getMuxInputs(model);
-  if (!mux) return nullptr;
-  if (term == mux->select) return "mux_select";
-  auto in = [&](const std::vector<SNLBitTerm*>& bits) {
-    return std::find(bits.begin(), bits.end(), term) != bits.end();
-  };
-  if (in(mux->data0)) return "mux_data0";
-  if (in(mux->data1)) return "mux_data1";
-  return nullptr;
+  if (term->getDirection() != SNLTerm::Direction::Input) return nullptr;
+  const auto& roles = modelFacts(term->getDesign()).muxRoles;
+  const auto it = roles.find(term);
+  return it == roles.end() ? nullptr : it->second;
 }
 static const char* muxPinRole(const SNLInstTerm* term) { return muxPinRole(term->getBitTerm()); }
 
@@ -469,14 +526,10 @@ static void setTermRole(json& t, const Term* term) {
   else t.erase("role");
 }
 
-// Whether a pin is drawn with a bubble: an input its gate inverts, or an
-// adder cell's complemented sum or carry. is_inverted_pin() in protocol.py.
+// Whether a pin is drawn with a bubble (ModelFacts::inverted).
+// is_inverted_pin() in protocol.py.
 static bool isInvertedPin(const SNLBitTerm* term) {
-  if (SNLDesignModeling::isInvertedInput(term)) return true;
-  if (term->getDirection() != SNLTerm::Direction::Output) return false;
-  const auto adder = adderCell(term->getDesign());
-  return adder && ((adder->sumInverted && term == adder->sum) ||
-                   (adder->carryInverted && term == adder->carry));
+  return modelFacts(term->getDesign()).inverted.count(term) != 0;
 }
 
 // Build a bit-term JSON node (shared by terms and occurrence entries).
@@ -976,6 +1029,7 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
   }
 
   std::string request = req.value("request", "");
+  const ModelFactsScope modelFactsScope;
   g_directionTop = db_ ? db_->getTopDesign() : nullptr;
 
   if (request == "load_root") {
@@ -1285,12 +1339,12 @@ static json instTermOccurrenceJson(json pathArr, const SNLInstTerm* it) {
       {"design_id",  static_cast<unsigned>(model->getID())}
     };
   }
-  entry["primitive_type"] = toString(getPrimitiveType(theInst));
+  entry["primitive_type"] = toString(getPrimitiveType(theInst->getModel()));
   entry["has_instances"] = hasAnySubInstances(theInst->getModel());
   // Lets the view tell whether every pin of this instance is already on
   // screen (solid box) or only a subset (dashed, double-click to expand).
   if (auto* model = theInst->getModel())
-    entry["bit_term_count"] = model->getBitTerms().size();
+    entry["bit_term_count"] = modelFacts(model).bitTermCount;
   withSources(entry, instanceHasSources(theInst));
   withBlackbox(entry, theInst->getModel());
   return entry;

@@ -6,6 +6,7 @@ protocol in C++ for the native build -- when changing one side, check the
 other. Nothing here knows about transports: see server.py (WebSocket and
 stdio) and widget.py (Jupyter/Colab comm channel).
 """
+import contextvars
 import functools
 import gzip
 import itertools
@@ -162,37 +163,72 @@ def adder_cell(model):
     # SNLDesign.getAdderCell()), or None. adderCell() in LocalSNLProvider.cpp.
     return model.getAdderCell() if model.isPrimitive() else None
 
+class _ModelFacts:
+    """What a pin's or an occurrence's entry says that depends only on the
+    model. Each takes a scan of all the model's pins (or instances), and a
+    reply has an entry per pin: found again for each, a module with thousands
+    of pins costs their number squared. So each is found once per request, and
+    dropped with it (handle_request()): the design may be edited between two
+    requests. Mirrors ModelFacts in LocalSNLProvider.cpp."""
+
+    def __init__(self, model):
+        self.primitive_type = get_primitive_type(model)
+        self.has_instances = (model.hasNonPrimitiveInstances() or
+                              has_visible_primitive_instances(model))
+        self.bit_term_count = sum(1 for _ in model.getBitTerms())
+        # The pins drawn with a bubble: inputs the gate inverts, an adder
+        # cell's complemented sum or carry.
+        gate = model.getInvertedInputGate()
+        self.inverted = {_pin_key(term) for term in gate[1]} if gate is not None else set()
+        adder = adder_cell(model)
+        if adder is not None:
+            for pin in ("sum", "carry"):
+                if adder[pin + "_inverted"]:
+                    self.inverted.add(_pin_key(adder[pin]))
+        # A mux's inputs, as sent in "role": its select, or the data it
+        # passes when the select is 0 or 1 -- from the cell's function,
+        # whatever the order or names of its pins.
+        self.mux_roles = {}
+        mux = (model.getMuxInputs()
+               if model.isPrimitive() and not model.isSequential() else None)
+        if mux is not None:
+            select, data0, data1 = mux
+            self.mux_roles[_pin_key(select)] = "mux_select"
+            for role, bits in (("mux_data0", data0), ("mux_data1", data1)):
+                for bit in bits:
+                    self.mux_roles.setdefault(_pin_key(bit), role)
+
+
+def _pin_key(term):
+    # A bit term within its model.
+    return (term.getID(), term.getBit() if isinstance(term, naja.SNLBusTermBit) else None)
+
+
+# The facts found for the request being answered ({design key: _ModelFacts}),
+# None outside one: nothing is kept then. Per thread: hosts answer on theirs.
+_request_facts = contextvars.ContextVar("naja_schematic_model_facts", default=None)
+
+
+def model_facts(model):
+    cache = _request_facts.get()
+    if cache is None:
+        return _ModelFacts(model)
+    key = _design_key(model)
+    facts = cache.get(key)
+    if facts is None:
+        facts = cache[key] = _ModelFacts(model)
+    return facts
+
+
 def mux_pin_role(term):
-    # A mux's input pin as sent in "role": its select, or the data it passes
-    # when the select is 0 or 1 -- from the cell's function, whatever the
-    # order or names of its pins; None for any other pin. muxPinRole() in
-    # LocalSNLProvider.cpp.
-    model = term.getDesign()
-    if (not model.isPrimitive() or term.getDirection() != naja.SNLTerm.Direction.Input
-            or model.isSequential()):
-        return None
-    mux = model.getMuxInputs()
-    if mux is None:
-        return None
-    select, data0, data1 = mux
-    if term == select:
-        return "mux_select"
-    if term in data0:
-        return "mux_data0"
-    return "mux_data1" if term in data1 else None
+    # A mux's input pin as sent in "role" (_ModelFacts.mux_roles); None for
+    # any other pin. muxPinRole() in LocalSNLProvider.cpp.
+    return model_facts(term.getDesign()).mux_roles.get(_pin_key(term))
 
 def is_inverted_pin(term):
-    # Whether a pin is drawn with a bubble: an input its gate inverts, or an
-    # adder cell's complemented sum or carry. isInvertedPin() in
-    # LocalSNLProvider.cpp.
-    if term.isInvertedInput():
-        return True
-    if term.getDirection() != naja.SNLTerm.Direction.Output:
-        return False
-    adder = adder_cell(term.getDesign())
-    return adder is not None and (
-        (adder["sum_inverted"] and term == adder["sum"])
-        or (adder["carry_inverted"] and term == adder["carry"]))
+    # Whether a pin is drawn with a bubble (_ModelFacts.inverted).
+    # isInvertedPin() in LocalSNLProvider.cpp.
+    return _pin_key(term) in model_facts(term.getDesign()).inverted
 
 def has_scan_mux(model):
     # A sequential cell with a scan input and a scan enable (naja's term
@@ -780,8 +816,7 @@ def inst_term_json(parent_path, inst_term):
     path.append([instance.getName(), instance.getID(), instance.getModel().getName()])
     term = inst_term.getBitTerm()
     inst_model = instance.getModel()
-    has_instances = (inst_model.hasNonPrimitiveInstances() or
-                     has_visible_primitive_instances(inst_model))
+    facts = model_facts(inst_model)
     entry = with_blackbox(with_sources(with_clock(with_direction({
         "path": path,
         # "child_id", like every other term entry and LocalSNLProvider:
@@ -795,11 +830,11 @@ def inst_term_json(parent_path, inst_term):
             "library_id": inst_model.getLibrary().getID(),
             "design_id": inst_model.getID(),
         },
-        "primitive_type": get_primitive_type(inst_model),
-        "has_instances": has_instances,
+        "primitive_type": facts.primitive_type,
+        "has_instances": facts.has_instances,
         # Lets the view tell whether every pin of this instance is already
         # on screen (solid box) or only a subset (dashed, expandable).
-        "bit_term_count": sum(1 for _ in inst_model.getBitTerms()),
+        "bit_term_count": facts.bit_term_count,
         # Net on this inst term inside the instance's parent design: the
         # schematic names a wire tree by its driver's net.
         **net_fields(inst_term.getNet()),
@@ -2218,12 +2253,15 @@ def handle_request(request, source_paths=SourcePaths()):
     if u is None:
         # Nothing loaded yet (e.g. a widget shown before any netlist cell ran).
         return _error("root_response") if req_type == "load_root" else []
+    facts = _request_facts.set({})
     try:
         return handler(u, request)
     except Exception:
         # One bad request must not take the connection/widget down with it.
         log.exception("Error while handling %s request", req_type)
         return []
+    finally:
+        _request_facts.reset(facts)
 
 
 def handle_message(message):
