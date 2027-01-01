@@ -2,7 +2,7 @@
   "name": "naja-schematic",
   "displayName": "Naja Schematic: RTL & Netlist Viewer",
   "description": "Schematic viewer for Verilog, SystemVerilog and VHDL: browse RTL and gate-level netlists, trace signals across the hierarchy, go from gates to source and back",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "preview": true,
   "publisher": "keplertech",
   "license": "Apache-2.0",

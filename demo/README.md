@@ -56,6 +56,12 @@ from `main`.
   the two (the cursor's time puts each net's value on the schematic, a
   clicked wire shows its waveform), `vcd.js` reads the trace, and
   `surfer.html` and `bridge.js` drive Surfer.
+- `vscode-serv/`: SERV as a folder to open in VSCode, its schematic linked to its
+  waveforms in VaporView (`vscode/README.md` links to it): the settings, the
+  signals first shown (`hello.json`, a VaporView session) and a README.
+  `assemble_site.py` adds SERV's RTL, its trace, its testbench and the notices, and
+  the site serves it as `serv-vscode.zip`. To make only that:
+  `python3 demo/assemble_site.py --vscode-sample serv-vscode.zip`.
 - `designs/`: what the site serves that is kept here: the gate-level
   netlist and its cell library, gzip-compressed (naja reads them as they
   are), and `ibex/ibex.f`, the file list slang reads for Ibex

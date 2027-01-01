@@ -13,7 +13,8 @@ and steps through to its end. The Ibex sleep cone must include a correctly
 classified word-level AND. On a phone, the page says the viewer needs a
 mouse instead. The waveform page (waves/) must link its two halves: the
 waveform cursor's time reaches the schematic's values, a wire clicked its
-waveform, on the top sheet and inside the opened CPU. Exits non-zero if any design fails, or if
+waveform, on the top sheet and inside the opened CPU. SERV's folder for
+VSCode (serv-vscode.zip) must hold every file and signal it names. Exits non-zero if any design fails, or if
 a design (a file or a directory of RTL) has no notice in designs/NOTICE.txt.
 """
 
@@ -24,6 +25,7 @@ import re
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -295,6 +297,37 @@ def check_waves(browser, base_url: str, design: str, top: str) -> bool:
     return ok
 
 
+def check_vscode_sample(archive: Path) -> bool:
+    """The files its settings and file list name are there, and the signals
+    of its VaporView session in the trace."""
+    with zipfile.ZipFile(archive) as sample:
+        names = {name.removeprefix("serv-vscode/") for name in sample.namelist()}
+
+        def read(name: str) -> str:
+            return sample.read(f"serv-vscode/{name}").decode()
+
+        files = json.loads(read(".vscode/settings.json"))["najaSchematic.files"]
+        wanted = {"README.md", "NOTICE.txt", "LICENSE", "hello_tb.v", *files}
+        for name in files:
+            wanted.update(read(name).split())
+        missing = sorted(wanted - names)
+        # The trace's variables, by their full names.
+        scopes, variables = [], set()
+        for line in read("hello.vcd").split("$enddefinitions")[0].splitlines():
+            words = line.split()
+            if words[:1] == ["$scope"]:
+                scopes.append(words[2])
+            elif words[:1] == ["$upscope"]:
+                scopes.pop()
+            elif words[:1] == ["$var"]:
+                variables.add((*scopes, words[4].split("[")[0]))
+        signals = {(*row["scopePath"], row["name"])
+                   for row in json.loads(read("hello.json"))["displayedSignals"]}
+        missing += sorted(".".join(signal) for signal in signals - variables)
+    print(f"{archive.name}: {'FAILED, no ' + ', '.join(missing) if missing else 'ok'}")
+    return not missing
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
@@ -328,6 +361,7 @@ def main(argv: list[str]) -> int:
                        for design in EXPECTED_TOPS]
             results += [check_waves(browser, base_url, design, top) for design, top in WAVES.items()]
             results.append(check_phone(browser, base_url))
+            results.append(check_vscode_sample(site_dir / "serv-vscode.zip"))
             browser.close()
     finally:
         server.shutdown()
