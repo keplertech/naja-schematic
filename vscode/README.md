@@ -59,6 +59,8 @@ extension (to install too):
    Waveforms to Schematic**. VSCode asks where the design is in the trace when its
    ports and instances don't tell.
 
+![A trace linked to the schematic of a RISC-V core: the values on its wires change with the waveforms' marker, then a wire clicked shows its waveform](https://raw.githubusercontent.com/keplertech/naja-schematic/main/docs/vscode-waveforms.gif)
+
 Place the marker in the waveforms, and every wire shows its value at that time.
 Click a wire, and its signal is shown in the waveforms. Right-click one with a value
 of several bits for **Show Value As**: the format is kept for the workspace.
