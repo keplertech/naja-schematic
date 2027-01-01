@@ -39,12 +39,37 @@ on your design.
   source while its schematic is open. The operators, registers, instances or
   declared nets it became are drawn in place of what the schematic shows; **Add to
   Schematic** keeps that and highlights them in it.
+- **Link Waveforms to Schematic**: right-click a `.vcd` file while the schematic
+  of its design is open, to see its values on the wires ([Waveforms](#waveforms)).
 - **Reload** (the schematic tab's title): loads the design again from the saved
   files and the current settings.
 - **Naja: Show Log**: what naja said while loading.
 
 The viewer's own controls are listed in its Help > Keyboard Shortcuts. They use
 Ctrl on macOS too; Cmd shortcuts are VSCode's.
+
+## Waveforms
+
+A schematic can be linked to the waveforms of its design's simulation, shown by
+the [VaporView](https://marketplace.visualstudio.com/items?itemName=lramseyer.vaporview)
+extension (to install too):
+
+1. Open the schematic of the design simulated.
+2. Right-click the simulation's `.vcd` file in the Explorer and choose **Link
+   Waveforms to Schematic**. VSCode asks where the design is in the trace when its
+   ports and instances don't tell.
+
+Place the marker in the waveforms, and every wire shows its value at that time.
+Click a wire, and its signal is shown in the waveforms. Right-click one with a value
+of several bits for **Show Value As**: the format is kept for the workspace.
+
+To try it, download
+[SERV with its waveforms](https://keplertech.github.io/naja-schematic/serv-vscode.zip),
+a small RISC-V core printing "Hi", unzip it and open its `serv-vscode` folder in
+VSCode: its README says what to do.
+
+Only uncompressed VCD files can be linked for now, and values follow the marker when
+it's released, not while it's dragged.
 
 ## Requirements
 

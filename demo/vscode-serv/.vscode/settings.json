@@ -1,0 +1,5 @@
+{
+  "najaSchematic.files": ["serv.f"],
+  "najaSchematic.top": "serv_rf_top",
+  "vaporview.promptLoadSettings": "Always"
+}

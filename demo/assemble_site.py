@@ -21,16 +21,24 @@ notice from that file), plus any file of ours in demo/designs/<name>/
 hash, if one is given: a build then needs the network only when
 designs.toml changes. The waveform viewer (waves/surfer/) is fetched the
 same way: it's in the site, never in this repository.
+
+The site also has serv-vscode.zip, a folder to open in VSCode: SERV and its
+waveforms, with the settings of demo/vscode-serv/. To make only that:
+
+    python3 demo/assemble_site.py --vscode-sample ZIP [--cache DIR]
 """
 
 import argparse
 import concurrent.futures
+import gzip
 import hashlib
 import re
 import shutil
 import sys
+import tempfile
 import tomllib
 import urllib.request
+import zipfile
 from pathlib import Path
 
 DEMO = Path(__file__).resolve().parent
@@ -100,6 +108,7 @@ def assemble_site(build_dir: Path, site_dir: Path, cache: Path | None) -> None:
             groups += [tuple(group) for group in own.values()]
         notices.append((name, True, groups))
     write_notices(notices, designs_dir, cache)
+    write_vscode_sample(site_dir / "serv-vscode.zip", cache)
     (site_dir / "waves" / "surfer" / "NOTICE.txt").write_text(
         f"Surfer {surfer['version']}, a waveform viewer (surfer.js, surfer_bg.wasm), unmodified.\n"
         "Copyright (c) the Surfer project's contributors. License: EUPL-1.2\n"
@@ -108,6 +117,40 @@ def assemble_site(build_dir: Path, site_dir: Path, cache: Path | None) -> None:
     texts = manifest()["licenses"]
     (site_dir / "waves" / "surfer" / "LICENSE.txt").write_bytes(
         fetch(raw_url(texts, eupl), texts["files"][eupl], cache))
+
+
+def write_vscode_sample(target: Path, cache: Path | None) -> None:
+    """Zip the folder a VSCode user opens: SERV as upstream has it, its trace
+    and testbench from demo/designs/serv/, the rest from demo/vscode-serv/."""
+    own, design_dir = DEMO / "vscode-serv", DEMO / "designs" / "serv"
+    name = "serv-vscode"
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        folder = root / name
+        design = next(d for d in fetched_designs() if d["name"] == "serv")
+        groups = fetch_design(design, folder, cache)
+        contents = {path.relative_to(own).as_posix(): (path, path.read_bytes())
+                    for path in sorted(own.rglob("*")) if path.is_file()}
+        trace, files, testbench = (design_dir / n for n in ("hello.vcd.gz", "serv.f", "hello_tb.v"))
+        contents["hello.vcd"] = (trace, gzip.decompress(trace.read_bytes()))
+        # The demo's file list, its files where they are in this folder.
+        contents["serv.f"] = (files, files.read_bytes().replace(b"/demo/serv/", b""))
+        contents["hello_tb.v"] = (testbench, testbench.read_bytes())
+        by_path = annotations()
+        by_notice: dict[tuple, list] = {}
+        for path, (source, data) in contents.items():
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_bytes(data)
+            holders, expression = reuse_notice(by_path, source)
+            by_notice.setdefault((tuple(holders), expression), []).append(path)
+        groups += [(sorted(paths), list(holders), expression)
+                   for (holders, expression), paths in by_notice.items()]
+        write_notices([(name, True, groups)], root, cache)
+        for notice in ("NOTICE.txt", "LICENSES"):
+            shutil.move(root / notice, folder / notice)
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+                archive.write(path, path.relative_to(root).as_posix())
 
 
 def manifest() -> dict:
@@ -197,7 +240,7 @@ def write_notices(notices: list[tuple], out_dir: Path, cache: Path | None) -> No
     NOTICE or LICENSE file, if any, is served with it. A license text is
     LICENSES/'s, else fetched as designs.toml's [licenses] pins it."""
     lines = [
-        "The designs served here, their copyright holders and licenses.",
+        "The files here, their copyright holders and licenses.",
         "The license texts are in LICENSES/.",
         "",
     ]
@@ -234,9 +277,16 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--cache", type=Path,
                         help="keep fetched design files here, by SHA-256")
-    parser.add_argument("build_dir", type=Path)
-    parser.add_argument("site_dir", type=Path)
+    parser.add_argument("--vscode-sample", type=Path, metavar="ZIP",
+                        help="make only SERV's folder for VSCode")
+    parser.add_argument("build_dir", type=Path, nargs="?")
+    parser.add_argument("site_dir", type=Path, nargs="?")
     args = parser.parse_args(argv[1:])
+    if args.vscode_sample:
+        write_vscode_sample(args.vscode_sample, args.cache)
+        return 0
+    if not args.site_dir:
+        parser.error("BUILD_DIR and SITE_DIR are required")
     assemble_site(args.build_dir, args.site_dir, args.cache)
     return 0
 

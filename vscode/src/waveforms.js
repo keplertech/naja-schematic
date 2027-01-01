@@ -13,6 +13,8 @@ const SELECTED = /"request"\s*:\s*"(net_selected|value_format_selected)"/;
 const ROOT = /"response"\s*:\s*"root_response"/;
 const FORMATS = "valueFormats";  // workspace state: signal -> format
 
+const SCHEMATIC_OVER_WAVEFORMS = { orientation: 1, groups: [{ size: 0.68 }, { size: 0.32 }] };
+
 const signalKey = ({ path: levels, net }) => JSON.stringify([levels, net]);
 
 /**
@@ -173,7 +175,10 @@ async function linkWaveforms(view, uri, memento, log) {
   const signals = designSignals(header, scope, view.top.name);
   if (!openTraces().some((open) => open.toString() === uri.toString())) {
     view.panel.reveal();
+    const alone = vscode.window.tabGroups.all.length === 1;
     await vscode.commands.executeCommand("workbench.action.newGroupBelow");
+    // A schematic needs the height more than a few signals do.
+    if (alone) await vscode.commands.executeCommand("vscode.setEditorLayout", SCHEMATIC_OVER_WAVEFORMS);
     await api.openFile({ uri });
   }
   const link = new WaveformLink({ api, view, uri, signals, timescale: header.timescale, memento, log });

@@ -29,6 +29,10 @@ module.exports = async () => {
   assert.equal(value(first, [], "count"), "XXXX");
   assert.equal(value(first, [], "rst"), "1");
   const schematicColumn = view.panel.viewColumn;
+  const { orientation, groups } = await vscode.commands.executeCommand("vscode.getEditorLayout");
+  assert.equal(orientation, 1);
+  assert.equal(groups.length, 2);
+  assert(groups[0].size > 1.5 * groups[1].size, JSON.stringify(groups));
 
   const waveforms = await vscode.extensions.getExtension("lramseyer.vaporview").activate();
   waveforms.setMarker({ uri: trace.toString(), time: 47 });

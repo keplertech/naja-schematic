@@ -305,6 +305,9 @@ a waveform viewer (Surfer, in its own frame, driven by `waves/bridge.js`),
 linked both ways by `waves/waves.js`: the waveform cursor's time puts every
 captured net's value on the schematic, a wire clicked reveals its waveform.
 `waves/vcd.js` reads the trace and names its signals as naja names nets.
+`demo/vscode-serv/` is the same design as a folder for VSCode (its schematic linked to
+VaporView), published as `serv-vscode.zip`: only our files are kept there,
+`assemble_site.py` adds the RTL, the trace and the notices.
 `demo/tour.js` is its guided tour (a step card, opened by itself on a
 first visit; explanation only, the canvas can't be pointed into), and on a
 touch-only device a "needs a mouse" notice that holds the wasm back
