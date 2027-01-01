@@ -56,6 +56,7 @@ path = [
   "demo/waves/waves.js",
   "docs/demo.gif",
   "docs/vscode.gif",
+  "docs/vscode-waveforms.gif",
   "docs/headless_export.png",
   "docs/review_format.md",
   "docs/source_information.md",
