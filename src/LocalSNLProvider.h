@@ -169,6 +169,7 @@ class LocalSNLProvider : public INetlistProvider {
                                   unsigned libId, unsigned designId) const;
     std::string buildEquipotentialResponse(const nlohmann::json& req) const;
     std::string buildTraceDriverResponse(const nlohmann::json& req) const;
+    std::string buildTracePathResponse(const nlohmann::json& req) const;
     std::string buildExpandInstanceTermsResponse(const nlohmann::json& req) const;
     std::string buildInstanceViewResponse(const nlohmann::json& req) const;
     std::string buildSourcesResponse(const nlohmann::json& req) const;

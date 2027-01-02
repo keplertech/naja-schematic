@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Console.h"
+#include "TimingStore.h"
 #include "TraceStore.h"
 
 using json = nlohmann::json;
@@ -153,4 +154,5 @@ void ShowNetStore::forget() {
     TraceStore::remove(net.traceId);  // no row left for a net never drawn
   }
   g_nets.clear();
+  TimingStore::forget();  // a timing path still on its way goes the same way
 }

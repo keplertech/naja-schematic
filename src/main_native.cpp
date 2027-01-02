@@ -61,6 +61,8 @@ int main(int argc, char* argv[]) {
   // exports always draw on paper);
   // --style pre-loads a style_response-shaped JSON (colors, widths, labels
   // on nets, instances and pins; see StyleStore.h), kept in --export too;
+  // --timing pre-loads a timing engine's paths (see docs/timing_paths.md)
+  // and draws one, the first or --timing-path N; with --export too;
   // --yosys-src (.v only) decodes Yosys (* src *) attributes into source
   // origins, so Show Sources leads from a gate back to its RTL;
   // --allow-unknown-designs (.v, .sv and VHDL) loads an instance of a cell no file
@@ -88,6 +90,8 @@ int main(int argc, char* argv[]) {
   DesignArguments design;
   std::string diagnosisPath;
   std::string stylePath;
+  std::string timingPath;            // --timing
+  std::optional<size_t> timingIndex;  // --timing-path, from 0
   float uiScaleArg = 0.0f;  // --ui-scale; 0: not given
   std::optional<ThemeId> themeArg;  // --theme
   HeadlessExportOptions exportOptions;
@@ -115,6 +119,8 @@ int main(int argc, char* argv[]) {
                    "  --focus PATH        Draw an instance by JSON path or id_path\n"
                    "  --trace PIN         Draw the pin's fan-in cone (repeatable)\n"
                    "  --net PIN           Draw the pin's nets (also --equipotential; repeatable)\n"
+                   "  --timing FILE       Draw a path of a timing paths JSON (also in the window)\n"
+                   "  --timing-path N     Which one, from 1 (default 1)\n"
                    "  --trace-per-bit     Use a separate color for each traced bit\n"
                    "  PIN: TERM or INST:TERM, optionally with [BIT] or [FIRST:LAST].\n"
                    "       JSON: {\"path\":[\"u1\"],\"terminal\":\"D\",\"bits\":[3,1]}\n"
@@ -194,6 +200,17 @@ int main(int argc, char* argv[]) {
         std::cerr << "--ui-scale expects a positive number, got " << text << "\n";
         return 1;
       }
+    } else if (arg == "--timing" && i + 1 < argc) {
+      timingPath = argv[++i];
+    } else if (arg == "--timing-path" && i + 1 < argc) {
+      const std::string text = argv[++i];
+      char* end = nullptr;
+      const long n = std::strtol(text.c_str(), &end, 10);
+      if (end == text.c_str() || *end || n < 1) {
+        std::cerr << "--timing-path expects a path's number, from 1, got " << text << "\n";
+        return 1;
+      }
+      timingIndex = size_t(n - 1);
     } else if (arg == "--style" && i + 1 < argc) {
       stylePath = argv[++i];
     } else if (arg == "--source-map" && i + 1 < argc) {
@@ -260,6 +277,10 @@ int main(int argc, char* argv[]) {
     std::cerr << "--focus/--trace/--equipotential only apply with --export or --png\n";
     return 1;
   }
+  if (timingIndex && timingPath.empty()) {
+    std::cerr << "--timing-path only applies with --timing\n";
+    return 1;
+  }
   if (exporting) {
     if (!loadDesign) {
       std::cerr << "--export/--png needs a design to load\n";
@@ -268,6 +289,8 @@ int main(int argc, char* argv[]) {
     loadDesign(*provider);
     exportOptions.diagnosisPath = diagnosisPath;
     exportOptions.stylePath     = stylePath;
+    exportOptions.timingPath    = timingPath;
+    exportOptions.timingIndex   = timingIndex.value_or(0);
     return runHeadlessExport(provider, exportOptions);
   }
 
@@ -322,13 +345,16 @@ int main(int argc, char* argv[]) {
   // (reloadNetlist() once it's loaded), which clears any previously-set
   // diagnosis -- otherwise the diagnosis we just loaded would be wiped
   // immediately.
-  auto loadAnnotations = [diagnosisPath, stylePath] {
+  auto loadAnnotations = [&state, diagnosisPath, stylePath, timingPath, timingIndex] {
     if (!diagnosisPath.empty()) {
       loadDiagnosisFile(diagnosisPath);
     }
     // Same for styles, cleared by a root load too.
     if (!stylePath.empty()) {
       loadStyleFile(stylePath);
+    }
+    if (!timingPath.empty()) {
+      loadTimingFile(state, timingPath, timingIndex);
     }
   };
   if (loadDesign) startDesignLoad(state, loadTitle, loadDesign, loadAnnotations);

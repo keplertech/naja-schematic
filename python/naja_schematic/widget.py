@@ -114,6 +114,18 @@ class Schematic(anywidget.AnyWidget):
         """
         self._session.style(items)
 
+    def timing_paths(self, paths, **kwargs):
+        """List a timing engine's paths in the viewer's Timing tab, kept
+        across reloads until the next call (or design_changed()), and draw
+        one in place of the view, its cells shaded and its nets labeled by
+        delay: path `show`, an index, by default the first; None for none.
+        `paths` is a list of dicts, each with "points", the pins the path
+        goes through as the engine names them, and its numbers; or a
+        {"paths": [...], "unit": "ns"} document, as `--timing` files hold.
+        [] clears. A pin that isn't in the design raises ValueError. See
+        naja_schematic.timing_paths_response()."""
+        self._session.timing_paths(paths, **kwargs)
+
     def attach_trace(self, trace, *, time=0):
         """Attach captured signal values to this notebook view; None clears.
 
@@ -189,15 +201,15 @@ class Schematic(anywidget.AnyWidget):
                 callback(svg)
         self._session.export_svg(done)
 
-    def design_changed(self, diagnosis=None, instance=None, style=None):
+    def design_changed(self, diagnosis=None, instance=None, style=None, timing=None):
         """Refresh this view after the design was replaced or edited in
-        later cells, instead of calling show() again. Kept diagnoses, styles
-        and focus are replaced by `diagnosis`, `style` and `instance`
+        later cells, instead of calling show() again. Kept diagnoses, styles,
+        timing paths and focus are replaced by `diagnosis`, `style`, `timing` and `instance`
         (resolved against the new design; None: none), and the selection is
         cleared. What
         the view asked about or selected in the previous design is ignored,
         even if it arrives later. Returns the new design generation."""
-        return self._session.design_changed(diagnosis, instance, style)
+        return self._session.design_changed(diagnosis, instance, style, timing)
 
     @property
     def selected(self):
@@ -219,7 +231,7 @@ class Schematic(anywidget.AnyWidget):
 
 
 def show(instance=None, *, height=600, diagnosis=None, style=None, source_roots=(),
-         source_maps=(), review=None, view_options=None):
+         source_maps=(), review=None, view_options=None, timing=None):
     """Display a view of the design currently loaded with najaeda.
 
     Evaluate it as the last expression of a cell (or pass it to
@@ -232,8 +244,9 @@ def show(instance=None, *, height=600, diagnosis=None, style=None, source_roots=
     `source_maps`, (FROM, TO) path prefixes to rewrite for files recorded on
     another machine, e.g. [("/home/ci/flow", "/work/flow")]. `review`, a
     naja_schematic.Review, shows its threads and lets the viewer add to it.
-    `diagnosis`, `style` and `view_options` are passed to
-    Schematic.annotate(), Schematic.style() and Schematic.view_options().
+    `diagnosis`, `style`, `view_options` and `timing` are passed to
+    Schematic.annotate(), Schematic.style(), Schematic.view_options() and
+    Schematic.timing_paths().
     """
     # (anywidget itself turns on Colab's custom widget manager.)
     view = Schematic(height=height, source_roots=source_roots, source_maps=source_maps,
@@ -244,6 +257,8 @@ def show(instance=None, *, height=600, diagnosis=None, style=None, source_roots=
         view.style(style)
     if view_options is not None:
         view.view_options(view_options)
+    if timing is not None:
+        view.timing_paths(timing)
     if instance is not None:
         view.show_instance(instance)
     return view

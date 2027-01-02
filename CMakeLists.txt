@@ -101,9 +101,11 @@ set(CORE_SOURCES
   src/SearchStore.cpp
   src/TraceStore.cpp
   src/TraceView.cpp
+  src/TimingView.cpp
   src/LogView.cpp
   src/ShowNetStore.cpp
   src/StyleStore.cpp
+  src/TimingStore.cpp
   src/SignalValueStore.cpp
   src/ReviewStore.cpp
   src/ReviewView.cpp
@@ -143,6 +145,7 @@ set(HEADLESS_SOURCES
   src/TraceStore.cpp
   src/ShowNetStore.cpp
   src/StyleStore.cpp
+  src/TimingStore.cpp
   src/SignalValueStore.cpp
   src/ReviewStore.cpp
   src/ReviewView.cpp
@@ -435,6 +438,8 @@ if(NOT EMSCRIPTEN_BUILD)
       src/TraceStore.cpp
       src/ShowNetStore.cpp
       src/StyleStore.cpp
+      src/TimingStore.cpp
+      src/TimingView.cpp
       src/SignalValueStore.cpp
       src/ReviewStore.cpp
       src/ReviewView.cpp

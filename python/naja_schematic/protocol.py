@@ -1052,6 +1052,214 @@ def trace_driver_cone(starts, *, fan_in=True):
 
 
 # ---------------------------------------------------------------------------
+# Timing paths
+# ---------------------------------------------------------------------------
+
+def _unescaped(text):
+    # A flat name as tools write it, its escaping backslashes removed
+    # ("a\/b" -> "a/b").
+    return re.sub(r"\\(.)", r"\1", text)
+
+
+def _spellings(text):
+    plain = _unescaped(text)
+    return (text,) if plain == text else (plain, text)
+
+
+def resolve_flat_pin(top, text, separator="/"):
+    """The pin a timing engine's flat name spells: instance names and the
+    terminal joined with `separator` ("u1/u2/A[3]"; ":" before the terminal
+    is read too), separators in a name possibly escaped with a backslash.
+    Matched against the design, never split blindly: a separator ends a name
+    only where such an instance exists. Returns (chain, term, bit), raises
+    ValueError when nothing, or more than one pin, matches. Mirrors
+    LocalSNLProvider.cpp's resolveFlatPin()."""
+    found = {}
+
+    def terminal(design, chain, rest):
+        for name in _spellings(rest):
+            term = design.getTerm(name)
+            if term is not None:
+                bit = term.getBit() if isinstance(term, naja.SNLBusTermBit) else None
+                found.setdefault((tuple(i.getID() for i in chain), term.getID(), bit),
+                                 (chain, term, bit))
+            match = re.fullmatch(r"(.+)\[(-?[0-9]+)\]", name)
+            bus = design.getTerm(match[1]) if match else None
+            if isinstance(bus, naja.SNLBusTerm) and bus.getBusTermBit(int(match[2])) is not None:
+                bit = int(match[2])
+                found.setdefault((tuple(i.getID() for i in chain), bus.getID(), bit),
+                                 (chain, bus, bit))
+
+    def walk(design, chain, rest):
+        terminal(design, chain, rest)
+        for at in range(1, len(rest)):
+            last = rest[at] == ":"
+            step = 1 if last else len(separator)
+            if not last and not rest.startswith(separator, at):
+                continue
+            for name in _spellings(rest[:at]):
+                instance = design.getInstance(name)
+                if instance is None:
+                    continue
+                below = chain + [instance]
+                if last:
+                    terminal(instance.getModel(), below, rest[at + step:])
+                else:
+                    walk(instance.getModel(), below, rest[at + step:])
+                break
+
+    if not isinstance(text, str) or not text:
+        raise ValueError("a pin's name is a non-empty string")
+    if not isinstance(separator, str) or not separator:
+        raise ValueError("the separator is a non-empty string")
+    walk(top, [], text)
+    if not found:
+        raise ValueError(f"no pin {text} in the design")
+    if len(found) > 1:
+        raise ValueError(f"{text} names several pins: give its id_path and term_id")
+    return next(iter(found.values()))
+
+
+def resolve_path_pin(top, address, separator="/"):
+    """One point of a timing path -> (chain, term, bit): by "pin", a flat
+    name (resolve_flat_pin()), or as get_properties names a pin: "id_path"
+    or "path", "term_id" or "terminal", and "bit" on a bus. Raises
+    ValueError."""
+    if address.get("pin") is not None:
+        chain, term, bit = resolve_flat_pin(top, address["pin"], separator)
+    else:
+        design, chain = resolve_request_path(top, address)
+        if design is None:
+            raise ValueError("no such instance")
+        term, label = request_term_or_net(design, address, "term")
+        if term is None:
+            raise ValueError(f"no terminal {label}" if label else "no pin named")
+        bit = address.get("bit")
+        if bit is not None and (not isinstance(term, naja.SNLBusTerm)
+                                or not isinstance(bit, int) or isinstance(bit, bool)
+                                or term.getBusTermBit(bit) is None):
+            raise ValueError(f"{label} has no bit {bit}")
+    if isinstance(term, naja.SNLBusTerm) and bit is None:
+        raise ValueError(f"{term.getName() or 'the terminal'} is a bus: name one bit")
+    return chain, term, bit
+
+
+def path_pin_json(chain, term, bit):
+    # A resolved point, by ids and names.
+    entry = {"id_path": [i.getID() for i in chain], "path": [i.getName() for i in chain],
+             "term_id": term.getID(), "terminal": term.getName()}
+    if bit is not None:
+        entry["bit"] = bit
+    return entry
+
+
+def _leaf_pins(equipotential):
+    # (instance ids, occurrence, receives) of each leaf pin of a net.
+    for occ in equipotential.getInstTermOccurrences():
+        inst_term = occ.getInstTerm()
+        ids = tuple(i.getID() for i in occ.getPath().getInstances()) \
+            + (inst_term.getInstance().getID(),)
+        yield ids, occ, wire_direction(inst_term.getBitTerm())[0] == 0
+
+
+def path_nets(points):
+    """The nets a timing path runs through, from its pins in signal order
+    (start points as resolve_start_point() gives them). Each net is listed
+    once, with the receivers the path enters cells by. An engine may leave
+    pins out (a cell's input, or its output) or list a module's own pins:
+    what links one net to the next is a cell with a receiver on the first
+    and a driver on the second. Returns ([(SNLEquipotential, sinks)] in
+    signal order, [drives] per point, gaps): `gaps` holds the index of each
+    point the design has no such link after. Same as
+    LocalSNLProvider.cpp's pathNets()."""
+    runs, drives = [], []
+    for index, point in enumerate(points):
+        equipotential = equipotential_with_graph(point)
+        key = equipotential_key(equipotential)
+        if not runs or runs[-1]["key"] != key:
+            runs.append({"key": key, "net": equipotential, "pins": list(_leaf_pins(equipotential)),
+                         "sinks": set(), "into": set(), "from": set(), "driven": False})
+        run = runs[-1]
+        run["last"] = index
+        mine = sink_key(point)
+        if isinstance(point, naja.SNLOccurrence):
+            pin = next(((ids, receives) for ids, occ, receives in run["pins"]
+                        if occurrence_key(occ) == mine), None)
+            drive = pin is not None and not pin[1]
+            if pin is not None:
+                run["from" if drive else "into"].add(pin[0])
+                if not drive:
+                    run["sinks"].add(mine)
+        else:
+            drive = point.getDirection() != naja.SNLTerm.Direction.Output
+            if not drive:
+                run["sinks"].add(mine)
+        run["driven"] |= drive
+        drives.append(drive)
+
+    gaps = []
+    for run, after in zip(runs, runs[1:]):
+        drivers = after["from"] or {ids for ids, _, receives in after["pins"] if not receives}
+        if run["into"] & drivers:
+            continue
+        linking = {occurrence_key(occ) for ids, occ, receives in run["pins"]
+                   if receives and ids in drivers}
+        if linking:
+            run["sinks"] |= linking
+        else:
+            gaps.append(run["last"])
+
+    nets, index_of = [], {}
+    for i, run in enumerate(runs):
+        # The net the first pin is on, when it's a cell's input (a
+        # register's clock), only leads to the path.
+        if not run["sinks"] or (i == 0 and len(runs) > 1 and not run["driven"]):
+            continue
+        if run["key"] in index_of:
+            nets[index_of[run["key"]]][1].update(run["sinks"])
+        else:
+            index_of[run["key"]] = len(nets)
+            nets.append((run["net"], run["sinks"]))
+    return nets, drives, gaps
+
+
+def _handle_trace_path(u, request):
+    # The nets of one timing path, from its pins: see docs/timing_paths.md.
+    top = u.getTopDesign()
+    separator = request.get("separator") or "/"
+    answers, resolved = [], []  # resolved: (index in answers, start point)
+    for address in request.get("points") or []:
+        try:
+            if top is None or not isinstance(address, dict):
+                raise ValueError("no design is loaded" if top is None else "not a pin address")
+            chain, term, bit = resolve_path_pin(top, address, separator)
+            pin = path_pin_json(chain, term, bit)
+            start = resolve_start_point(top, pin["id_path"], pin["term_id"], bit)
+            if start is None:
+                raise ValueError("no such pin")
+        except ValueError as e:
+            answers.append({"found": False, "message": str(e)})
+            continue
+        pin["found"] = True
+        if chain:
+            pin["model"] = chain[-1].getModel().getName()
+        resolved.append((len(answers), start))
+        answers.append(pin)
+    nets, drives, gaps = path_nets([start for _, start in resolved])
+    for (index, _), drive in zip(resolved, drives):
+        if drive:
+            answers[index]["driver"] = True
+    reply = {"response": "trace_path_response",
+             # Endpoint first, as a driver trace: the layout's order.
+             "equipotentials": [equipotential_to_json(net, sinks) for net, sinks in reversed(nets)],
+             "points": answers,
+             "gaps": [resolved[i][0] for i in gaps]}
+    if "trace_id" in request:
+        reply["trace_id"] = request["trace_id"]
+    return [reply]
+
+
+# ---------------------------------------------------------------------------
 # Request dispatch
 # ---------------------------------------------------------------------------
 # Every handler takes the decoded request and returns the list of response
@@ -2215,6 +2423,7 @@ _HANDLERS = {
     "load_nets": _handle_design_request,
     "load_equipotential": _handle_load_equipotential,
     "trace_driver": _handle_trace_driver,
+    "trace_path": _handle_trace_path,
     "expand_instance_terms": _handle_expand_instance_terms,
     "get_sources": _handle_get_sources,
     "get_source_ranges": _handle_get_source_ranges,

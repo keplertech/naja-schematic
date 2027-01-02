@@ -1,0 +1,19 @@
+{
+  "unit": "ns",
+  "source": "example",
+  "paths": [
+    {"slack": -0.12, "group": "clk", "check": "setup", "startpoint": "r0", "endpoint": "r1",
+     "points": [
+       {"pin": "r0/CK", "arrival": 0.0, "edge": "rise"},
+       {"pin": "r0/Q", "arrival": 0.20, "slew": 0.04, "load": 0.003, "edge": "rise"},
+       {"pin": "u_s/g\\/1/A", "arrival": 0.21, "edge": "rise"},
+       {"pin": "u_s/g\\/1/Y", "arrival": 0.29, "edge": "fall"},
+       {"pin": "u_n/A", "arrival": 0.30, "edge": "fall"},
+       {"pin": "u_n/Y", "arrival": 0.70, "edge": "rise"},
+       {"pin": "u_v/A", "arrival": 0.71, "edge": "rise"},
+       {"pin": "u_v/Y", "arrival": 0.77, "edge": "fall"},
+       {"pin": "r1/D", "arrival": 0.78, "edge": "fall"}]},
+    {"slack": 0.31, "group": "clk", "check": "setup",
+     "points": [{"pin": "a", "arrival": 0.1}, {"pin": "q[1]", "arrival": 0.1}]}
+  ]
+}

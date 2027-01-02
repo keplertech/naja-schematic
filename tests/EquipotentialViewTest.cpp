@@ -1741,6 +1741,35 @@ class TopSheetOnLoad : public OpenInstance {
   AppState state;
 };
 
+TEST_F(TopSheetOnLoad, ATimingPathOnItsWayKeepsTheView) {
+  provider.deliver(R"({"response": "timing_paths_response", "unit": "ns", "paths": [
+    {"points": [{"pin": "u1/A", "arrival": 0.1}]}]})");
+  auto reqs = sent("trace_path");
+  ASSERT_EQ(reqs.size(), 1u);
+  EXPECT_TRUE(state.focusTimingTab);
+  topView();
+  EXPECT_TRUE(state.topSkippedForHostNet);
+  nlohmann::json reply = {{"response", "trace_path_response"}, {"trace_id", reqs[0]["trace_id"]},
+                          {"gaps", nlohmann::json::array()},
+                          {"points", {{{"found", true}, {"id_path", {1}}, {"path", {"u1"}}, {"term_id", 0}}}},
+                          {"equipotentials", {body(true)}}};
+  provider.deliver(reply.dump());
+  EXPECT_EQ(gui.equipotentials_.size(), 1u);
+  EXPECT_EQ(TraceStore::traces().size(), 1u);
+  const size_t tops = sent("load_top_view").size();
+
+  // Another path whose pins aren't in the design draws nothing: the top
+  // sheet comes only for the view loaded with the design.
+  ASSERT_TRUE(showTimingPath(state, 0));
+  EXPECT_TRUE(gui.equipotentials_.empty());
+  reply = {{"response", "trace_path_response"}, {"trace_id", sent("trace_path").back()["trace_id"]},
+           {"points", {{{"found", false}, {"message", "no pin"}}}},
+           {"gaps", nlohmann::json::array()}, {"equipotentials", nlohmann::json::array()}};
+  provider.deliver(reply.dump());
+  EXPECT_TRUE(TraceStore::traces().empty());
+  EXPECT_EQ(sent("load_top_view").size(), tops);
+}
+
 TEST_F(TopSheetOnLoad, KeepsAHostNetStillOnItsWay) {
   const int id = push(false);
   topView();

@@ -30,6 +30,7 @@ using json = nlohmann::json;
 #include "SearchStore.h"
 #include "TraceStore.h"
 #include "ShowNetStore.h"
+#include "TimingStore.h"
 #include "ReviewStore.h"
 #include "ViewOptions.h"
 #include "CousineFont.h"
@@ -131,9 +132,18 @@ static bool viewIsEmpty(const AppState& state) {
 // for host nets and none of them drew anything, it's asked for again, rather
 // than leaving the view empty.
 static void hostNetSettled(AppState& state) {
-  if (!state.topSkippedForHostNet || ShowNetStore::pending()) return;
+  if (!state.topSkippedForHostNet || ShowNetStore::pending() || TimingStore::pending()) return;
   state.topSkippedForHostNet = false;
   if (viewIsEmpty(state)) EquipotentialView::requestTopView(true, true);
+}
+
+bool showTimingPath(AppState& state, size_t index) {
+  if (index >= TimingStore::paths().size() || TimingStore::paths()[index].points.empty()) return false;
+  ShowNetStore::forget();
+  state.guiData->clearEquipotentials();
+  EquipotentialView::resetLayout();
+  state.provider->send(TimingStore::request(index)->dump());
+  return true;
 }
 
 static void attachTreeCallbacks(AppState& state) {
@@ -234,6 +244,7 @@ void setupProvider(AppState& state) {
       }
       Console::Log("Root node data received");
       DiagnosisStore::clear();  // stale diagnoses reference the old design
+      TimingStore::clear();
       StyleStore::clear();
       SignalValueStore::clear(); // captured values also name the old design
       PropertiesStore::clear(); // stale properties reference the old design
@@ -412,6 +423,27 @@ void setupProvider(AppState& state) {
                    std::to_string(added) + " new" +
                    (j.value("truncated", false) ? " (truncated)" : ""));
       hostNetSettled(state);
+    } else if (resp == "trace_path_response") {
+      // The nets of the timing path showTimingPath() asked for, endpoint
+      // first, as a driver trace's.
+      const int traceId = TimingStore::takeReply(j);
+      if (traceId < 0) return;  // another path, or a cleared view, meanwhile
+      size_t added = 0;
+      for (const auto& e : j.value("equipotentials", json::array()))
+        if (state.guiData->addEquipotential(new Equipotential(e.get<Equipotential>()), traceId)) ++added;
+      if (added == 0) TraceStore::remove(traceId);  // no row for nothing
+      state.tableEquipotentialCount = std::max<size_t>(added, 1);
+      Console::Log("Timing path received: " + std::to_string(added) + " net(s)");
+      for (const auto& problem : TimingStore::problems()) Console::Warn("Timing path: " + problem);
+      hostNetSettled(state);
+    } else if (resp == "timing_paths_response") {
+      // Host push (timing_paths()): a timing engine's paths, the "show" one drawn.
+      std::vector<std::string> errors;
+      const auto show = TimingStore::setPaths(j, &errors);
+      for (const auto& e : errors) Console::Error("Timing paths: " + e);
+      Console::Log("Timing paths received: " + std::to_string(TimingStore::paths().size()));
+      state.focusTimingTab = !TimingStore::paths().empty();
+      if (show) showTimingPath(state, *show);
     } else if (resp == "expanded_instance_terms") {
       auto path = readPath(j, "instance_path", "instance_id_path");
       if (!path) {
@@ -570,7 +602,7 @@ void setupProvider(AppState& state) {
       if (!j.value("found", false)) return;
       if (j.value("auto", false)) {
         if (!viewIsEmpty(state)) return;
-        if (ShowNetStore::pending()) {
+        if (ShowNetStore::pending() || TimingStore::pending()) {
           state.topSkippedForHostNet = true;
           return;
         }
@@ -644,6 +676,31 @@ bool loadDiagnosisFile(const std::string& path) {
     return true;
   } catch (const std::exception& e) {
     Console::Error("Failed to parse diagnosis JSON: " + std::string(e.what()));
+    return false;
+  }
+}
+
+bool loadTimingFile(AppState& state, const std::string& path, std::optional<size_t> show) {
+  std::ifstream ifs(path);
+  if (!ifs) {
+    Console::Error("Failed to open timing paths file: " + path);
+    return false;
+  }
+  try {
+    json j; ifs >> j;
+    std::vector<std::string> errors;
+    const auto wanted = TimingStore::setPaths(j, &errors);
+    for (const auto& e : errors) Console::Error(path + ": " + e);
+    Console::Log("Loaded " + std::to_string(TimingStore::paths().size()) + " timing path(s) from " + path);
+    state.focusTimingTab = true;
+    if (!show) show = wanted;
+    if (show && !showTimingPath(state, *show)) {
+      Console::Error(path + ": no timing path " + std::to_string(*show + 1));
+      return false;
+    }
+    return errors.empty();
+  } catch (const std::exception& e) {
+    Console::Error("Failed to parse timing paths JSON: " + std::string(e.what()));
     return false;
   }
 }

@@ -1068,6 +1068,8 @@ void LocalSNLProvider::handleRequest(const std::string& jsonRequest) {
     msgCb_(buildEquipotentialResponse(req));
   } else if (request == "trace_driver") {
     msgCb_(buildTraceDriverResponse(req));
+  } else if (request == "trace_path") {
+    msgCb_(buildTracePathResponse(req));
   } else if (request == "expand_instance_terms") {
     msgCb_(buildExpandInstanceTermsResponse(req));
   } else if (request == "load_instance_view") {
@@ -1846,6 +1848,254 @@ std::string LocalSNLProvider::buildTraceDriverResponse(const json& req) const {
     Console::Error("buildTraceDriverResponse: " + std::string(e.what()));
     return empty;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Timing paths (trace_path; see docs/timing_paths.md)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct PathPin {
+  std::vector<SNLInstance*> chain;
+  SNLTerm*                  term = nullptr;
+  std::optional<int>        bit;
+
+  auto key() const {
+    std::vector<unsigned> ids;
+    for (auto* inst : chain) ids.push_back(inst->getID());
+    return std::tuple{ids, static_cast<unsigned>(term->getID()), bit};
+  }
+};
+
+// A flat name as it's written, and with its escaping backslashes removed
+// ("a\/b" -> "a/b"), which is tried first.
+std::vector<std::string> flatNameSpellings(const std::string& text) {
+  std::string plain;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\\' && i + 1 < text.size()) ++i;
+    plain += text[i];
+  }
+  if (plain == text) return {text};
+  return {plain, text};
+}
+
+// The pin a timing engine's flat name spells: instance names and the
+// terminal joined with `separator` (":" before the terminal is read too).
+// Matched against the design, never split blindly: a separator ends a name
+// only where such an instance exists. Throws when nothing, or more than one
+// pin, matches. Same as protocol.py's resolve_flat_pin().
+PathPin resolveFlatPin(SNLDesign* top, const std::string& text, const std::string& separator) {
+  if (text.empty()) throw std::runtime_error("a pin's name is a non-empty string");
+  std::map<decltype(PathPin{}.key()), PathPin> found;
+  auto add = [&](PathPin pin) { found.emplace(pin.key(), pin); };
+  auto terminal = [&](SNLDesign* design, const std::vector<SNLInstance*>& chain, const std::string& rest) {
+    static const std::regex indexed(R"((.+)\[(-?[0-9]{1,9})\])");
+    for (const auto& name : flatNameSpellings(rest)) {
+      if (name.empty()) continue;
+      if (auto* term = design->getTerm(NLName(name))) add({chain, term, std::nullopt});
+      std::smatch m;
+      if (!std::regex_match(name, m, indexed)) continue;
+      const int bit = std::stoi(m[2].str());
+      auto* bus = dynamic_cast<SNLBusTerm*>(design->getTerm(NLName(m[1].str())));
+      if (bus && bus->getBit(static_cast<NLID::Bit>(bit))) add({chain, bus, bit});
+    }
+  };
+  auto walk = [&](auto&& self, SNLDesign* design, const std::vector<SNLInstance*>& chain,
+                  const std::string& rest) -> void {
+    terminal(design, chain, rest);
+    for (size_t at = 1; at < rest.size(); ++at) {
+      const bool last = rest[at] == ':';
+      if (!last && rest.compare(at, separator.size(), separator) != 0) continue;
+      const std::string below = rest.substr(at + (last ? 1 : separator.size()));
+      for (const auto& name : flatNameSpellings(rest.substr(0, at))) {
+        auto* inst = design->getInstance(NLName(name));
+        if (!inst) continue;
+        auto deeper = chain;
+        deeper.push_back(inst);
+        if (last) terminal(inst->getModel(), deeper, below);
+        else      self(self, inst->getModel(), deeper, below);
+        break;
+      }
+    }
+  };
+  walk(walk, top, {}, text);
+  if (found.empty()) throw std::runtime_error("no pin " + text + " in the design");
+  if (found.size() > 1)
+    throw std::runtime_error(text + " names several pins: give its id_path and term_id");
+  return found.begin()->second;
+}
+
+// One point of a timing path: by "pin", a flat name, or as get_properties
+// names a pin ("id_path"/"path", "term_id"/"terminal", and "bit" on a bus).
+// Throws when it doesn't resolve. Same as protocol.py's resolve_path_pin().
+PathPin resolvePathPin(SNLDesign* top, const json& address, const std::string& separator) {
+  PathPin pin;
+  if (address.contains("pin") && address["pin"].is_string()) {
+    pin = resolveFlatPin(top, address["pin"].get<std::string>(), separator);
+  } else {
+    auto resolved = resolveRequestPath(top, address);
+    if (!resolved.ok || !resolved.design) throw std::runtime_error("no such instance");
+    pin.chain = resolved.chain;
+    std::string label;
+    if (address.contains("term_id") && isInstanceIdJson(address["term_id"])) {
+      const unsigned id = address["term_id"].get<unsigned>();
+      label    = displayTermName("", id);
+      pin.term = resolved.design->getTerm(static_cast<NLID::DesignObjectID>(id));
+    } else if (address.contains("terminal") && address["terminal"].is_string()) {
+      label = address["terminal"].get<std::string>();
+      if (!label.empty()) pin.term = resolved.design->getTerm(NLName(label));
+    }
+    if (!pin.term) throw std::runtime_error(label.empty() ? "no pin named" : "no terminal " + label);
+    if (const json bit = address.value("bit", json()); !bit.is_null()) {
+      auto* bus = dynamic_cast<SNLBusTerm*>(pin.term);
+      if (!bus || !bit.is_number_integer() || !bus->getBit(static_cast<NLID::Bit>(bit.get<int>())))
+        throw std::runtime_error(label + " has no bit " + bit.dump());
+      pin.bit = bit.get<int>();
+    }
+  }
+  if (!pin.bit && dynamic_cast<SNLBusTerm*>(pin.term))
+    throw std::runtime_error(displayTermName(termName(pin.term), pin.term->getID()) +
+                             " is a bus: name one bit");
+  return pin;
+}
+
+struct PathNets {
+  std::vector<std::pair<SNLEquipotential, std::set<SNLOccurrence>>> nets;  // and the receivers taken
+  std::vector<bool>   drives;  // per point
+  std::vector<size_t> gaps;    // points nothing in the design leads on from
+};
+
+// The nets a timing path runs through, from its pins in signal order, each
+// listed once with the receivers the path enters cells by. An engine may
+// leave pins out (a cell's input, or its output) or list a module's own
+// pins: what links one net to the next is a cell with a receiver on the
+// first and a driver on the second. Same as protocol.py's path_nets().
+PathNets pathNets(const std::vector<SNLOccurrence>& points) {
+  using Ids = std::vector<unsigned>;
+  struct LeafPin { Ids instance; bool receives; };
+  struct Run {
+    SNLEquipotential                  net;
+    std::map<SNLOccurrence, LeafPin>  pins;
+    std::set<SNLOccurrence>           sinks;
+    std::set<Ids>                     into, from;  // the cells of the path's own pins
+    bool                              driven = false;
+    size_t                            last = 0;
+  };
+  PathNets out;
+  std::vector<Run> runs;
+  for (size_t index = 0; index < points.size(); ++index) {
+    const auto& point = points[index];
+    SNLEquipotential net = equipotentialWithGraph(point);
+    if (runs.empty() || runs.back().net < net || net < runs.back().net) {
+      std::map<SNLOccurrence, LeafPin> pins;
+      for (const auto& occ : net.getInstTermOccurrencesSet()) {
+        LeafPin pin;
+        for (auto* inst : occ.getPath().getInstances()) pin.instance.push_back(inst->getID());
+        pin.instance.push_back(occ.getInstTerm()->getInstance()->getID());
+        pin.receives = wireDirection(occ.getInstTerm()->getBitTerm()).direction == 0;
+        pins.emplace(occ, std::move(pin));
+      }
+      runs.push_back({std::move(net), std::move(pins)});
+    }
+    Run& run = runs.back();
+    run.last = index;
+    bool drive = false;
+    if (point.getInstTerm()) {
+      if (auto pin = run.pins.find(point); pin != run.pins.end()) {
+        drive = !pin->second.receives;
+        (drive ? run.from : run.into).insert(pin->second.instance);
+        if (!drive) run.sinks.insert(point);
+      }
+    } else {
+      drive = static_cast<SNLBitTerm*>(point.getObject())->getDirection() != SNLTerm::Direction::Output;
+      if (!drive) run.sinks.insert(point);
+    }
+    run.driven = run.driven || drive;
+    out.drives.push_back(drive);
+  }
+
+  for (size_t i = 0; i + 1 < runs.size(); ++i) {
+    Run& run = runs[i];
+    const Run& after = runs[i + 1];
+    std::set<Ids> drivers = after.from;
+    if (drivers.empty())
+      for (const auto& [occ, pin] : after.pins)
+        if (!pin.receives) drivers.insert(pin.instance);
+    if (std::any_of(drivers.begin(), drivers.end(),
+                    [&](const Ids& ids) { return run.into.count(ids) > 0; })) continue;
+    bool linked = false;
+    for (const auto& [occ, pin] : run.pins)
+      if (pin.receives && drivers.count(pin.instance)) { run.sinks.insert(occ); linked = true; }
+    if (!linked) out.gaps.push_back(run.last);
+  }
+
+  std::map<SNLEquipotential, size_t> indexOf;
+  for (size_t i = 0; i < runs.size(); ++i) {
+    Run& run = runs[i];
+    // The net the first pin is on, when it's a cell's input (a register's
+    // clock), only leads to the path.
+    if (run.sinks.empty() || (i == 0 && runs.size() > 1 && !run.driven)) continue;
+    auto [it, inserted] = indexOf.emplace(run.net, out.nets.size());
+    if (inserted) out.nets.emplace_back(run.net, run.sinks);
+    else          out.nets[it->second].second.insert(run.sinks.begin(), run.sinks.end());
+  }
+  return out;
+}
+
+} // namespace
+
+std::string LocalSNLProvider::buildTracePathResponse(const json& req) const {
+  json reply = {{"response", "trace_path_response"},
+                {"equipotentials", json::array()},
+                {"points", json::array()},
+                {"gaps", json::array()}};
+  if (req.contains("trace_id")) reply["trace_id"] = req["trace_id"];
+  auto* top = db_ ? db_->getTopDesign() : nullptr;
+  std::string separator = "/";
+  if (req.contains("separator") && req["separator"].is_string() &&
+      !req["separator"].get_ref<const std::string&>().empty())
+    separator = req["separator"].get<std::string>();
+
+  std::vector<SNLOccurrence> starts;
+  std::vector<size_t> indexOf;  // each start's, in reply["points"]
+  for (const auto& address : req.value("points", json::array())) {
+    try {
+      if (!top) throw std::runtime_error("no design is loaded");
+      if (!address.is_object()) throw std::runtime_error("not a pin address");
+      const PathPin pin = resolvePathPin(top, address, separator);
+      json entry = {{"id_path", json::array()}, {"path", json::array()},
+                    {"term_id", static_cast<unsigned>(pin.term->getID())},
+                    {"terminal", termName(pin.term)}};
+      for (auto* inst : pin.chain) {
+        entry["id_path"].push_back(static_cast<unsigned>(inst->getID()));
+        entry["path"].push_back(instanceName(inst));
+      }
+      if (pin.bit) entry["bit"] = *pin.bit;
+      const auto start = resolveStartOccurrence(
+          top, {{"path", entry["id_path"]}, {"term_id", entry["term_id"]}}, pin.bit);
+      if (!start.isValid()) throw std::runtime_error("no such pin");
+      entry["found"] = true;
+      if (!pin.chain.empty()) entry["model"] = designName(pin.chain.back()->getModel());
+      indexOf.push_back(reply["points"].size());
+      starts.push_back(start);
+      reply["points"].push_back(std::move(entry));
+    } catch (const std::exception& e) {
+      reply["points"].push_back({{"found", false}, {"message", e.what()}});
+    }
+  }
+  try {
+    const PathNets path = pathNets(starts);
+    for (size_t i = 0; i < starts.size(); ++i)
+      if (path.drives[i]) reply["points"][indexOf[i]]["driver"] = true;
+    for (size_t gap : path.gaps) reply["gaps"].push_back(indexOf[gap]);
+    // Endpoint first, as a driver trace: the layout's order.
+    for (auto net = path.nets.rbegin(); net != path.nets.rend(); ++net)
+      reply["equipotentials"].push_back(equipotentialJson(net->first, &net->second));
+  } catch (const std::exception& e) {
+    Console::Error("buildTracePathResponse: " + std::string(e.what()));
+  }
+  return reply.dump();
 }
 
 std::string LocalSNLProvider::buildExpandInstanceTermsResponse(const json& req) const {

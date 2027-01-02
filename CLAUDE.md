@@ -106,7 +106,9 @@ naja binds the design's instances of those cells to them, SystemVerilog
 by exact name, VHDL case-insensitively), a
 diagnosis JSON to pre-load (`--diagnosis <path>` — see
 `loadDiagnosisFile()` in `AppLogic.cpp`), a style JSON to pre-load
-(`--style <path>`, `loadStyleFile()`; see `style_response`), a UI scale
+(`--style <path>`, `loadStyleFile()`; see `style_response`), timing paths
+(`--timing <path>`, `--timing-path N`, `loadTimingFile()`; see "Timing
+paths" under Wire protocol), a UI scale
 (`--ui-scale S`, default `$NAJA_SCHEMATIC_UI_SCALE`; see `UiScale` under
 Core modules), a color theme (`--theme classic|light|dark`, default
 `$NAJA_SCHEMATIC_THEME`; see `Theme` under Core modules), and/or directories to look up
@@ -147,6 +149,8 @@ one of these:
   warning.
 - `--trace PIN` (repeatable) draws a fan-in cone (`trace_driver`).
   `--trace-per-bit` splits a bus cone into one color per selected bit.
+- `--timing FILE` (`--timing-path N`) draws a timing path, in place of the
+  view (not with `--focus`).
 - `--net PIN` (also `--equipotential`, repeatable) draws the selected nets
   in one color.
 
@@ -418,6 +422,7 @@ WASM viewer, so najaeda users get a viewer from `pip install` alone:
   (repeatable; `source_roots=` on `ViewerSession`/`ViewerServer`/`show()`),
   `--source-map FROM=TO` (repeatable; `source_maps=` there too),
   `--style <json>` (`style=`, pushed after every `root_response`),
+  `--timing <json>` with `--timing-path N` (`timing=`, the same way),
   `--yosys-src` (with `--verilog`: `loadGateLevelVerilog(yosys_source_attributes=)`))
   and its two transports: a
   WebSocket server that also serves the viewer page on the same port
@@ -1476,6 +1481,21 @@ Hosts: `style()` on `ViewerSession`/`ViewerServer`/`Schematic`,
 `naja-schematic` server and `render` CLIs; natively `--style FILE`
 (`loadStyleFile()`), kept by `--export`.
 
+**Timing paths** (format and protocol: `docs/timing_paths.md`): a host push,
+`timing_paths_response`, of the paths any static timing engine reported --
+the viewer knows no engine, and nothing in the repo but `demo/timing/engine.py`
+may depend on one. The viewer lists them (`TimingStore`, `TimingView`) and,
+for the one drawn, sends `trace_path` with its points; the reply's nets hold
+their drivers and the receivers the path goes on through only, endpoint
+first. Both hosts resolve a point's flat name against the design
+(`resolveFlatPin()`/`resolve_flat_pin()`, never split blindly) and find the
+pins an engine leaves out (`pathNets()`/`path_nets()`); what nothing in the
+design connects is a `gap`, never guessed. Python resolves every pin before
+pushing (`session.timing_paths_response()`, `ValueError`). Drawing a path
+replaces the view, so `timing_paths()` drops the session's focus and nets, and
+`show_instance()`/`show_net(add=False)` re-send the paths with `"show": null`.
+Shared cases: `tests/data/timing_path_protocol_cases.json`.
+
 `design_changed` is another server push, `{"response":"design_changed",
 "generation":N}`: the host replaced or edited the design, so every tree
 node, instance id and schematic box the viewer holds may be stale -- or,
@@ -1828,6 +1848,17 @@ a port's net included. Tests: `SelectionPanel` and `PanelFilter` in
   traces in the schematic: id, label (the start pin), palette color,
   visibility. A trace is registered when its `trace_driver` request is sent,
   and forgotten when the view is cleared (`GUIData::clearEquipotentials()`).
+- **`TimingStore`** — global static store (same pattern) for a timing
+  engine's paths: parses the push or file, builds the `trace_path` request
+  (`request()`), resolves its points from the reply (`takeReply()`, -1 for
+  one not wanted any more; `forget()`, called by `ShowNetStore::forget()`).
+  `syncStyles()`, each frame, shades the cells and labels the nets by delay
+  while the path's trace is shown, as `StyleStore::setUnderlay()` items,
+  which host styles merge over; their labels are `StyleAttrs::annotation`
+  (at the driver only, no legend entry). `showTimingPath()` in
+  `AppMessages.cpp` draws one. `tests/TimingStoreTest.cpp`.
+- **`TimingView`** — the "Timing" bottom-panel tab, there once paths are: the
+  paths, and the points of the one drawn.
 - **`ShowNetStore`** — global static store (same pattern) for the nets a
   host pushed with `show_net` (see Wire protocol): turns a push into a
   tagged `load_equipotential`, or `trace_driver` for `"trace": true`

@@ -36,6 +36,7 @@ from ._bundle import static_file
 from .review import Review, default_author
 from .session import ViewerSession, lock_runner
 from .session import style_response as session_style_response
+from .session import timing_paths_response
 
 log = logging.getLogger("naja_schematic")
 
@@ -78,14 +79,15 @@ def _static_response(connection, request):
 
 
 async def serve(host="localhost", port=DEFAULT_PORT, diagnosis=None, open_browser=False,
-                source_roots=(), source_maps=(), review=None, style=None, view_options=None):
+                source_roots=(), source_maps=(), review=None, style=None, view_options=None,
+                timing=None):
     """Serve the viewer page and its WebSocket on host:port, forever."""
     from websockets.asyncio.server import serve as ws_serve
     from websockets.exceptions import ConnectionClosed
 
     session = ViewerSession(diagnosis=diagnosis, source_roots=source_roots,
                             source_maps=source_maps, review=review, style=style,
-                            view_options=view_options)
+                            view_options=view_options, timing=timing)
 
     async def handle_connection(websocket):
         log.info("Client connected")
@@ -166,7 +168,7 @@ class ViewerServer:
 
     def __init__(self, host="127.0.0.1", port=0, *, lock=None, run=None,
                  token=True, allowed_origins=(), diagnosis=None, source_roots=(),
-                 source_maps=(), review=None, style=None, view_options=None):
+                 source_maps=(), review=None, style=None, view_options=None, timing=None):
         if lock is not None and run is not None:
             raise ValueError("pass lock or run, not both")
         if run is None:
@@ -185,7 +187,8 @@ class ViewerServer:
         self._session = ViewerSession(push=self._broadcast, run=run, diagnosis=diagnosis,
                                       dispatch=self._dispatch_callback,
                                       source_roots=source_roots, source_maps=source_maps,
-                                      review=review, style=style, view_options=view_options)
+                                      review=review, style=style, view_options=view_options,
+                                      timing=timing)
         self._thread = None
         self._loop = None
         self._stopping = None
@@ -295,6 +298,18 @@ class ViewerServer:
         """
         self._session.style(items)
 
+    def timing_paths(self, paths, **kwargs):
+        """List a timing engine's paths in the viewer's Timing tab, kept
+        across reloads until the next call (or design_changed()), and draw
+        one in place of the view, its cells shaded and its nets labeled by
+        delay: path `show`, an index, by default the first; None for none.
+        `paths` is a list of dicts, each with "points", the pins the path
+        goes through as the engine names them, and its numbers; or a
+        {"paths": [...], "unit": "ns"} document, as `--timing` files hold.
+        [] clears. A pin that isn't in the design raises ValueError. See
+        naja_schematic.timing_paths_response()."""
+        self._session.timing_paths(paths, **kwargs)
+
     def attach_trace(self, trace, *, time=0):
         """Bind a SignalTrace to the current design, or detach it with None.
 
@@ -382,13 +397,14 @@ class ViewerServer:
         """The current design generation: 0, plus one per design_changed()."""
         return self._session.generation
 
-    def design_changed(self, diagnosis=None, instance=None, style=None):
+    def design_changed(self, diagnosis=None, instance=None, style=None, timing=None):
         """Start the next design generation, after replacing or editing the
         design: every viewer reloads it from the root, and every request a
         viewer made for the previous design -- a query or a selection, even
         one already queued behind the host's lock, even naming ids the new
-        design reuses -- is dropped unanswered. Kept diagnoses, styles and
-        focus are replaced by `diagnosis`, `style` and `instance` (resolved
+        design reuses -- is dropped unanswered. Kept diagnoses, styles,
+        timing paths and focus are replaced by `diagnosis`, `style`, `timing`
+        and `instance` (resolved
         against the new design; None: none), and the selection is cleared. Returns the new
         generation.
 
@@ -397,12 +413,12 @@ class ViewerServer:
         `run` hands requests to, before it runs another one. Otherwise a
         queued request could still be answered for the old generation
         against the new design in between."""
-        return self._session.design_changed(diagnosis, instance, style)
+        return self._session.design_changed(diagnosis, instance, style, timing)
 
     @contextlib.contextmanager
-    def replacing_design(self, diagnosis=None, instance=None, style=None):
+    def replacing_design(self, diagnosis=None, instance=None, style=None, timing=None):
         """Replace or edit the design inside the block: `lock` is held for
-        it, and design_changed(diagnosis, instance, style) runs at its end, still
+        it, and design_changed(diagnosis, instance, style, timing) runs at its end, still
         under the lock (not if the block raises)::
 
             with server.replacing_design(diagnosis=items):
@@ -415,7 +431,7 @@ class ViewerServer:
                                "design_changed() on the thread run hops to")
         with self.lock:
             yield
-            self.design_changed(diagnosis, instance, style)
+            self.design_changed(diagnosis, instance, style, timing)
 
     def on_select(self, callback):
         """Call `callback(id_path, path)` each time a viewer selects an
@@ -562,14 +578,14 @@ class ViewerServer:
 # ---------------------------------------------------------------------------
 
 def serve_stdio(diagnosis=None, stdin=None, stdout=None, source_roots=(), source_maps=(),
-                review=None, style=None, view_options=None):
+                review=None, style=None, view_options=None, timing=None):
     """Answer one JSON request per stdin line with JSON lines on stdout,
     until stdin closes. Logging must not go to stdout in this mode."""
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
     session = ViewerSession(diagnosis=diagnosis, source_roots=source_roots,
                             source_maps=source_maps, review=review, style=style,
-                            view_options=view_options)
+                            view_options=view_options, timing=timing)
     for line in stdin:
         line = line.strip()
         if not line:
@@ -688,6 +704,7 @@ def build_arg_parser():
                              "\"target\": --instance/--net text (\"u1/u2\", \"u1:A[3]\", "
                              "\"y\") or a [path, terminal(, bit)] list; or by "
                              "\"path\"/\"id_path\" (+ \"terminal\", \"bit\")")
+    add_timing_arguments(parser)
     parser.add_argument("--source-root", action="append", default=[], metavar="DIR",
                         dest="source_roots",
                         help="Directory to look up relative source file references in "
@@ -955,6 +972,34 @@ def load_style_file(path):
         return json.load(f)
 
 
+def load_timing_file(path, number=None):
+    """A --timing file (see docs/timing_paths.md), its pins resolved against
+    the loaded design: the message showing path `number`, from 1 (None: the
+    file's own "show", else the first). ValueError for a bad one."""
+    with open(path, encoding="utf-8") as f:
+        paths = json.load(f)
+    return (timing_paths_response(paths) if number is None
+            else timing_paths_response(paths, number - 1))
+
+
+def add_timing_arguments(parser):
+    """--timing and --timing-path, shared by the server and `render`."""
+    parser.add_argument("--timing", metavar="FILE",
+                        help="Timing paths JSON ({\"unit\": \"ns\", \"paths\": [...]} or a bare "
+                             "array), as converted from a timing engine's report: listed in "
+                             "the Timing tab, one of them drawn (see docs/timing_paths.md)")
+    parser.add_argument("--timing-path", type=int, metavar="N",
+                        help="The path of --timing to draw, from 1 (default: the first)")
+
+
+def check_timing_arguments(parser, args):
+    if args.timing_path is not None:
+        if not args.timing:
+            parser.error("--timing-path only applies with --timing")
+        if args.timing_path < 1:
+            parser.error(f"--timing-path: paths are numbered from 1, got {args.timing_path}")
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -971,6 +1016,7 @@ def main(argv=None):
         parser.error("--snapshot only applies with --review and no design")
     if args.stdio and args.open:
         parser.error("--open does not apply to --stdio")
+    check_timing_arguments(parser, args)
     if args.author and not args.review:
         parser.error("--author only applies with --review")
 
@@ -1018,15 +1064,22 @@ def main(argv=None):
         except (OSError, ValueError, TypeError) as e:
             raise SystemExit(f"--style {args.style}: {e}")
 
+    timing = None
+    if args.timing:
+        try:
+            timing = load_timing_file(args.timing, args.timing_path)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"--timing {args.timing}: {e}")
+
     view_options = view_options_from_args(args)
     if args.stdio:
         serve_stdio(diagnosis, stdout=protocol_out, source_roots=args.source_roots,
                     source_maps=args.source_maps, review=review, style=style,
-                    view_options=view_options)
+                    view_options=view_options, timing=timing)
         return
     try:
         asyncio.run(serve(args.host, args.port, diagnosis, args.open, args.source_roots,
-                          args.source_maps, review, style, view_options))
+                          args.source_maps, review, style, view_options, timing))
     except KeyboardInterrupt:
         pass
 

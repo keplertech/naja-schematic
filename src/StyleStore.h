@@ -40,6 +40,7 @@ struct StyleAttrs {
   float       width = 0;   // stroke width, world units (SVG px at 1x); 0 = default
   ImU32       fill  = 0;   // instances: body fill; alpha < 255 tints the default fill
   std::string label;       // instance: replaces its name; net: on its wire; pin: replaces its name
+  bool        annotation = false;  // the label says something of a net (a delay), not its name: no legend entry
 
   bool empty() const { return color == 0 && width <= 0 && fill == 0 && label.empty(); }
   // Fields set in `over` replace these.
@@ -64,7 +65,9 @@ class StyleStore {
     // Replaces the current styling.
     static void setStyles(std::vector<StyleItem> items);
     static void clear();
-    static const std::vector<StyleItem>& all();
+    // Styling of the viewer's own (TimingStore's delays), replaced whole:
+    // every host item merges over it. Cleared by clear() too.
+    static void setUnderlay(std::vector<StyleItem> items);
 
     // A style_response's "items" (or a --style file: {"items": [...]} or a
     // bare array). An entry that names nothing or has a malformed color is

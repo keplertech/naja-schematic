@@ -105,7 +105,7 @@ def _as_list(targets):
 
 def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, style=None,
                    view_options=None, svg=True, png_scale=None, signal_trace=None, trace_time=None,
-                   trace_per_bit=False):
+                   trace_per_bit=False, timing=None, timing_path=None):
     """The pushes drawing these targets on a fresh view: the view options
     (`view_options` over protocol.DEFAULT_VIEW_OPTIONS), the styling
     (`style`, see session.style_response()), the instances (the first one
@@ -124,8 +124,8 @@ def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, styl
     inst_targets += _as_list(instances)
     net_targets += _as_list(nets)
     trace_targets = _as_list(traces)
-    if not (inst_targets or net_targets or trace_targets):
-        raise RenderError("nothing to draw: give instances, nets or traces")
+    if not (inst_targets or net_targets or trace_targets or timing is not None):
+        raise RenderError("nothing to draw: give instances, nets, traces or timing")
 
     pushes = [protocol.design_changed(), options]  # a clean view: no tree, schematic or selection
     if style is not None:
@@ -141,12 +141,22 @@ def drawing_pushes(targets=None, *, nets=None, instances=None, traces=None, styl
         pushes.append(signal_trace.response(trace_time))
     elif trace_time is not None:
         raise ValueError("trace_time requires signal_trace")
+    if timing is not None:
+        # First: the path replaces the view, the rest is added to it.
+        message = (timing if timing_path is None and isinstance(timing, dict)
+                   and timing.get("response") else
+                   session.timing_paths_response(timing, timing_path or 0))
+        if message["show"] is None:
+            raise RenderError("nothing to draw: no timing paths")
+        pushes.append(message)
+    elif timing_path is not None:
+        raise ValueError("timing_path requires timing")
     for i, target in enumerate(inst_targets):
         names, ids = session.instance_paths(target)
         if not ids:
             raise ValueError("the top design has no box to draw: draw nets or traces "
                              "on its ports instead")
-        pushes.append(protocol.focus_instance(names, ids, add=i > 0))
+        pushes.append(protocol.focus_instance(names, ids, add=i > 0 or timing is not None))
     for trace, pin_targets in ((False, net_targets), (True, trace_targets)):
         for target in pin_targets:
             pin = session.net_pin(target)
@@ -322,7 +332,8 @@ def _write_svg(path, svg):
 def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=None,
                style=None, view_options=None, title=None, caption=None, legend=None,
                hide_ui_glyphs=None, timeout=DEFAULT_TIMEOUT, source_roots=(),
-               source_maps=(), signal_trace=None, trace_time=None, trace_per_bit=False):
+               source_maps=(), signal_trace=None, trace_time=None, trace_per_bit=False,
+               timing=None, timing_path=None):
     """Draw part of the design in the current NLUniverse as an SVG
     schematic, with no browser or display; returns the SVG, also written to
     `path` when given.
@@ -352,6 +363,10 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
     session.style_response() for its items): e.g. a net in orange, its
     sinks tinted, with no SVG post-processing. A style color wins over the
     nets' and traces' own colors.
+
+    `timing` draws one of a timing engine's paths, `timing_path` (an index,
+    default 0): its cells shaded and its nets labeled by delay. A list of
+    paths or a {"paths": [...]} document, see timing_paths_response().
 
     `signal_trace` is a SignalTrace sampled at integer `trace_time`; both
     arguments are required together. Captured values and known reference
@@ -387,7 +402,7 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
     ViewerSession (they don't change the drawing)."""
     pushes = drawing_pushes(targets, nets=nets, instances=instances, traces=traces,
                             style=style, signal_trace=signal_trace, trace_time=trace_time,
-                            trace_per_bit=trace_per_bit,
+                            trace_per_bit=trace_per_bit, timing=timing, timing_path=timing_path,
                             view_options=_with_decorations(view_options, title, caption,
                                                            legend, hide_ui_glyphs))
     with Renderer(source_roots, source_maps) as renderer:
@@ -400,7 +415,8 @@ def export_svg(targets=None, path=None, *, nets=None, instances=None, traces=Non
 def export_png(targets=None, path=None, *, scale=1.0, nets=None, instances=None,
                traces=None, style=None, view_options=None, title=None, caption=None,
                legend=None, hide_ui_glyphs=None, timeout=DEFAULT_TIMEOUT,
-               source_roots=(), source_maps=(), signal_trace=None, trace_time=None, trace_per_bit=False):
+               source_roots=(), source_maps=(), signal_trace=None, trace_time=None, trace_per_bit=False,
+               timing=None, timing_path=None):
     """export_svg()'s drawing as a PNG image: returns its bytes, also
     written to `path` when given. `scale` is the number of pixels per SVG
     pixel (0 < scale <= 64): text, strokes and shapes are drawn at that
@@ -410,7 +426,7 @@ def export_png(targets=None, path=None, *, scale=1.0, nets=None, instances=None,
     pixels."""
     pushes = drawing_pushes(targets, nets=nets, instances=instances, traces=traces,
                             style=style, signal_trace=signal_trace, trace_time=trace_time,
-                            trace_per_bit=trace_per_bit,
+                            trace_per_bit=trace_per_bit, timing=timing, timing_path=timing_path,
                             view_options=_with_decorations(view_options, title, caption,
                                                            legend, hide_ui_glyphs),
                             svg=False, png_scale=scale)
@@ -426,12 +442,12 @@ def export_svgs(jobs, *, timeout=DEFAULT_TIMEOUT, source_roots=(), source_maps=(
     their SVGs, in order. Each job is a dict of export_svg()'s arguments:
     "targets", "path", "nets", "instances", "traces", "style",
     "view_options", "title", "caption", "legend", "hide_ui_glyphs",
-    "signal_trace", "trace_time", "trace_per_bit". Every job is
+    "signal_trace", "trace_time", "trace_per_bit", "timing", "timing_path". Every job is
     resolved before anything is drawn, and files are written only once
     all are drawn: a bad target raises without writing any. `timeout`
     applies to each drawing."""
     keys = {"targets", "path", "nets", "instances", "traces", "style", "view_options",
-            "signal_trace", "trace_time", "trace_per_bit",
+            "signal_trace", "trace_time", "trace_per_bit", "timing", "timing_path",
             *protocol.EXPORT_DECORATIONS}
     plans = []
     for i, job in enumerate(jobs):
@@ -446,6 +462,7 @@ def export_svgs(jobs, *, timeout=DEFAULT_TIMEOUT, source_roots=(), source_maps=(
                                     instances=job.get("instances"),
                                     traces=job.get("traces"), style=job.get("style"),
                                     trace_per_bit=job.get("trace_per_bit", False),
+                                    timing=job.get("timing"), timing_path=job.get("timing_path"),
                                     signal_trace=job.get("signal_trace"), trace_time=job.get("trace_time"),
                                     view_options=_with_decorations(
                                         job.get("view_options"), job.get("title"),
@@ -620,7 +637,8 @@ def _pin_of_term(ids, term, bit, text):
 
 
 def build_arg_parser():
-    from .server import add_design_arguments, add_version_argument, add_view_arguments
+    from .server import (add_design_arguments, add_timing_arguments, add_version_argument,
+                         add_view_arguments)
 
     parser = argparse.ArgumentParser(
         prog="naja-schematic render",
@@ -650,6 +668,7 @@ def build_arg_parser():
                         dest="traces",
                         help="Fan-in cone of a pin, back to flops, ports and blackboxes "
                              "(repeatable); same forms as --net")
+    add_timing_arguments(parser)
     parser.add_argument("--trace-per-bit", action="store_true",
                         help="Use a separate trace color for each bit of a bus or range")
     parser.add_argument("--style", metavar="FILE",
@@ -666,20 +685,22 @@ def build_arg_parser():
 
 
 def main(argv=None):
-    from .server import (check_design_arguments, load_design, load_style_file,
+    from .server import (check_design_arguments, check_timing_arguments, load_design,
+                         load_style_file, load_timing_file,
                          view_options_from_args)
 
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     check_design_arguments(parser, args)
+    check_timing_arguments(parser, args)
     if not (args.svg or args.png):
         parser.error("no output: give --svg and/or --png")
     if not 0 < args.scale <= 64:
         parser.error(f"--scale: expected a number in (0, 64], got {args.scale}")
     if args.scale != 1.0 and not args.png:
         parser.error("--scale applies to --png")
-    if not (args.instances or args.nets or args.traces):
-        parser.error("nothing to draw: give --instance, --net and/or --trace")
+    if not (args.instances or args.nets or args.traces or args.timing):
+        parser.error("nothing to draw: give --instance, --net, --trace and/or --timing")
     view_options = view_options_from_args(args)
     logging.basicConfig(stream=sys.stderr, format="%(message)s",
                         level=logging.DEBUG if args.verbose else logging.INFO)
@@ -707,6 +728,12 @@ def main(argv=None):
             style = load_style_file(args.style)
         except (OSError, ValueError) as e:
             errors.append(f"--style {args.style}: {e}")
+    timing = None
+    if args.timing:
+        try:
+            timing = load_timing_file(args.timing, args.timing_path)
+        except (OSError, ValueError) as e:
+            errors.append(f"--timing {args.timing}: {e}")
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
@@ -715,7 +742,7 @@ def main(argv=None):
     try:
         pushes = drawing_pushes(None, nets=nets, instances=instances, traces=traces,
                                 style=style, view_options=view_options, svg=bool(args.svg),
-                                trace_per_bit=args.trace_per_bit,
+                                trace_per_bit=args.trace_per_bit, timing=timing,
                                 png_scale=args.scale if args.png else None)
         with Renderer() as renderer:
             outputs = renderer.render_outputs(pushes)
