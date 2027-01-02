@@ -90,6 +90,8 @@ static LayoutSignature    g_layoutSignature;
 static SchematicInteraction::PendingRequests g_pendingPinNets;
 // The last routing, reused while its inputs don't change.
 static SchematicLayout::RouteCache g_routeCache;
+// The shown nets joined to the opened instances' contents, likewise.
+static SchematicLayout::OpenedViewCache g_openedViewCache;
 // Instance box whose "double-click to show all pins" hint is due, and since
 // when the cursor has rested on it.
 static int                g_hintShapeId      = -1;
@@ -885,7 +887,7 @@ static std::vector<NetAddress> netsOf(const Equipotential& eq) {
 // Marks the selected net's wire trees among the ones drawn (`shown`: what
 // NetRoute::equis indexes). By ids, so the selection stays on the net
 // whatever pin its wires start from now.
-static void markSelectedRoutes(const std::vector<Equipotential*>& shown) {
+static void markSelectedRoutes(const std::vector<const Equipotential*>& shown) {
     if (!SelectionStore::hasNetSelection()) return;
     auto& routes = g_schematic.routes;
     if (SelectionStore::selectedNets().empty()) {  // no ids: by the pin it starts from
@@ -1143,6 +1145,7 @@ void EquipotentialView::resetLayout() {
     g_layoutHints.clear();
     g_layoutSignature = {};
     g_routeCache.clear();
+    g_openedViewCache.clear();
     g_pendingPinNets.clear();
     g_unconnectedPins.clear();
     g_focus.reset();
@@ -1188,6 +1191,7 @@ void EquipotentialView::setCameraRect(std::optional<std::pair<ImVec2, ImVec2>> r
 const SchematicView& EquipotentialView::schematicForTesting() { return g_schematic; }
 ImVec2 EquipotentialView::canvasOriginForTesting() { return g_canvasOrigin; }
 ImVec2 EquipotentialView::canvasSizeForTesting()   { return g_canvasSize; }
+SchematicLayout::OpenedViewCache& EquipotentialView::openedViewCacheForTesting() { return g_openedViewCache; }
 std::string EquipotentialView::canvasNoticeForTesting() { return g_canvasNotice; }
 
 void EquipotentialView::setShowHierarchy(bool on) {
@@ -1455,15 +1459,14 @@ ImU32 styledWireColor(ImU32 color, ImU32 styleColor, const std::vector<int>& tra
 // ---------------------------------------------------------------------------
 void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shownNets) {
     // With instances opened, what's drawn is the shown nets joined to their
-    // contents (SchematicLayout::openInstances()), rebuilt every frame like
-    // the layout.
-    static OpenedView s_openedView;
+    // contents (SchematicLayout::openInstances()), joined again only when they
+    // change.
     // A hierarchical instance drawn as a box hides what's inside it: a net
     // reaching inside reaches its pins (SchematicLayout::foldIntoBoxes()).
     // The boxes: every instance a net lists a pin of, and every one shown on
     // its own -- but not one opened (drawn as its contents).
     static std::vector<Equipotential> s_foldedNets;
-    std::vector<Equipotential*> viewNets = shownNets;
+    std::vector<const Equipotential*> viewNets(shownNets.begin(), shownNets.end());
     {
         std::map<InstancePath, InstTermOccurrence> boxes;
         auto note = [&](const Equipotential& eq) {
@@ -1489,7 +1492,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         g_boxes = boxes;
         s_foldedNets.clear();
         s_foldedNets.reserve(2 * shownNets.size());  // pointers into it are kept
-        for (auto*& eq : viewNets) {
+        for (const auto*& eq : viewNets) {
             if (!eq) continue;
             // A constant driving the net: its source, then folded like any
             // driver (a constant inside a closed box is the box's pin).
@@ -1503,24 +1506,25 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             }
         }
     }
-    std::vector<Equipotential*> equipotentials;
+    std::vector<const Equipotential*> equipotentials;
     if (g_opened.empty()) {
         equipotentials = viewNets;
         g_boundaryPins.clear();
+        g_openedViewCache.clear();
     } else {
         // The opened instances' constants too, with the same ids: a
         // constant a shown net reaches inside one is one source.
-        s_openedView = openInstances(std::vector<const Equipotential*>(viewNets.begin(), viewNets.end()),
-                                     g_openedSourced);
-        for (auto& net : s_openedView.nets) equipotentials.push_back(&net);
-        g_boundaryPins = s_openedView.boundary;
+        const OpenedView& view = g_openedViewCache.join(viewNets, g_openedSourced);
+        equipotentials.reserve(view.nets.size());
+        for (const auto& net : view.nets) equipotentials.push_back(&net);
+        g_boundaryPins = view.boundary;
     }
     // RTL expressions: the operators' origins asked for once (one request
     // for every operator not asked about yet), and each collapsed group's
     // operators replaced by its box (ExpressionGroups.h).
     g_expressionPlan = {};
     if (ViewOptions::current().groupExpressions) {
-        const std::vector<const Equipotential*> nets(equipotentials.begin(), equipotentials.end());
+        const auto& nets = equipotentials;
         requestSourceRanges(expressionCandidates(nets));
         g_expressionPlan = planExpressionGroups(nets, g_sourceRanges, g_expandedExpressions, expressionId);
         if (!g_expressionPlan.byPath.empty()) {
@@ -1945,7 +1949,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
     for (const auto& [path, pin] : g_boundaryPins) pinned.insert(path);
     if (SelectionStore::hasSelection()) pinned.insert(SelectionStore::selected());
     for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
-        Equipotential* eq = equipotentials[ei];
+        const Equipotential* eq = equipotentials[ei];
         if (!eq || (eq->terms.empty() && eq->occurrences.empty())) continue;
         buildItems(eq, fanNets[ei].drivers, fanNets[ei].receivers);
         if (std::all_of(fanNets[ei].receivers.begin(), fanNets[ei].receivers.end(),
@@ -1975,7 +1979,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         [&](size_t ni, const FanoutGroupKey& key) { return g_expandedFanouts.count({ fanNetKeys[ni], key }) > 0; });
 
     for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
-        Equipotential* eq = equipotentials[ei];
+        const Equipotential* eq = equipotentials[ei];
         if (!eq || (eq->terms.empty() && eq->occurrences.empty())) continue;
         for (int id : eq->traceIds)
             if (TraceStore::isVisible(id)) traceIdsByEi[ei].push_back(id);
@@ -3249,7 +3253,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                       std::vector<std::pair<size_t, int>> members; };
     std::vector<PortStub> leftStubs, rightStubs;
     for (size_t ei = 0; ei < equipotentials.size(); ++ei) {
-        Equipotential* eq = equipotentials[ei];
+        const Equipotential* eq = equipotentials[ei];
         if (!eq) continue;
 
         std::vector<Item> drivers, receivers;

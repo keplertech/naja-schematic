@@ -1956,7 +1956,11 @@ the net back through frame pins (`routeDriver()`). Its listener (installed in `A
   - `openInstances()`: the nets drawn once instances are opened, each
     with a graph (`composeOpenedGraph()`), so they split at frame pins as
     nets reached from inside do (see `load_instance_view` under Wire
-    protocol).
+    protocol). Joined again only when the shown nets (compared whole) or the
+    opened instances (by `OpenedInstance::serial`) change:
+    `OpenedViewCache`, cleared with the view. The `EquipotentialView` tests
+    run with its checking on, which joins afresh at every reuse and fails
+    on any difference.
   - `foldIntoBoxes()`: a net's pins inside a box drawn closed, moved
     onto the box's pins (see `load_instance_view` under Wire protocol).
   - Fanout: `layeredPlacement(..., maxSinkRows)` deals a column's sinks

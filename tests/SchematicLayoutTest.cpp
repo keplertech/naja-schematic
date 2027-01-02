@@ -1449,6 +1449,53 @@ TEST(OpenedInstances, ShownNetsStayApartAndKeepTheirTraces) {
   EXPECT_TRUE(hasPin(view.nets[2], P({"u2", "g0"}), "I"));
 }
 
+TEST(OpenedInstances, JoinedAgainWhenAnyInputChanges) {
+  OpenedFixture fx;
+  OpenedViewCache cache;
+  auto joined = [&](const std::vector<const Equipotential*>& shown) {
+    const unsigned before = cache.joins();
+    const OpenedView& view = cache.join(shown, fx.open);
+    const OpenedView fresh = openInstances(shown, fx.open);
+    EXPECT_EQ(view.nets.size(), fresh.nets.size());
+    EXPECT_TRUE(view.boundary == fresh.boundary);
+    for (size_t i = 0; i < std::min(view.nets.size(), fresh.nets.size()); ++i) {
+      EXPECT_TRUE(view.nets[i].terms == fresh.nets[i].terms);
+      EXPECT_TRUE(view.nets[i].occurrences == fresh.nets[i].occurrences);
+      EXPECT_TRUE(view.nets[i].graph == fresh.nets[i].graph);
+      EXPECT_EQ(view.nets[i].traceIds, fresh.nets[i].traceIds);
+      EXPECT_EQ(view.nets[i].direct, fresh.nets[i].direct);
+    }
+    return cache.joins() != before;
+  };
+  EXPECT_TRUE(joined({ &fx.shown }));
+  EXPECT_FALSE(joined({ &fx.shown }));
+  EXPECT_FALSE(joined({ nullptr, &fx.shown }));
+  const Equipotential copy = fx.shown;  // another object, the same net
+  EXPECT_FALSE(joined({ &copy }));
+
+  // A shown net edited in place: who shows it, or a pin of it.
+  fx.shown.direct = !fx.shown.direct;
+  EXPECT_TRUE(joined({ &fx.shown }));
+  fx.shown.traceIds = {7};
+  EXPECT_TRUE(joined({ &fx.shown }));
+  fx.shown.traceInstances[7].insert(P({"u1"}));
+  EXPECT_TRUE(joined({ &fx.shown }));
+  fx.shown.occurrences[0].term.net = "n";
+  EXPECT_TRUE(joined({ &fx.shown }));
+  // Nets added or removed, and instances opened, opened again or closed.
+  EXPECT_TRUE(joined({}));
+  EXPECT_TRUE(joined({ &fx.shown }));
+  fx.open[P({"ft"})] = opened({"ft"}, { net({ BitTerm{"a", 0, Direction::Input} }, {}) });
+  EXPECT_TRUE(joined({ &fx.shown }));
+  fx.open[P({"ft"})] = opened({"ft"}, { net({ BitTerm{"b", 1, Direction::Output} }, {}) });
+  EXPECT_TRUE(joined({ &fx.shown }));
+  fx.open.erase(P({"ft"}));
+  EXPECT_TRUE(joined({ &fx.shown }));
+  EXPECT_FALSE(joined({ &fx.shown }));
+  cache.clear();
+  EXPECT_TRUE(joined({ &fx.shown }));
+}
+
 TEST(OpenedInstances, ANetReachingManyPinsGetsAFlagForEach) {
   // A buffer driving 16 output pins: as many flags on one net, after its
   // pins (the list grows while flags are added).
