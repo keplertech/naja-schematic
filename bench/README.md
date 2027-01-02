@@ -131,7 +131,8 @@ repository), fork pull requests included.
 
 Simulation counts the work done, cache effects included, rather than
 timing a shared runner, so results are stable from run to run; its times
-aren't elapsed times and can't be compared with a local run. The check is
-advisory: not one of `main`'s required checks. Keep the compiler, build
+aren't elapsed times and can't be compared with a local run. Its
+check (`CodSpeed Performance Analysis`) and the two jobs are among `main`'s
+required checks, so a regression blocks the pull request. Keep the compiler, build
 type and CodSpeed versions unchanged when comparing revisions: changing
 them may need a new baseline.
