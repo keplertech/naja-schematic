@@ -118,6 +118,24 @@ static void showFoundSource(AppState& state, const json& j) {
   Console::Log(where + " became " + std::to_string(total) + (declared ? " net(s)" : " instance(s)"));
 }
 
+// Nothing is drawn. An unresolved pin's reply leaves a net with no pin at all.
+static bool viewIsEmpty(const AppState& state) {
+  const auto& nets = state.guiData->equipotentials_;
+  return !EquipotentialView::hasStartShapes() &&
+         std::all_of(nets.begin(), nets.end(), [](const Equipotential* eq) {
+           return eq->terms.empty() && eq->occurrences.empty() && eq->constantSources.empty();
+         });
+}
+
+// A host net's reply was handled. When the sheet drawn on load was left out
+// for host nets and none of them drew anything, it's asked for again, rather
+// than leaving the view empty.
+static void hostNetSettled(AppState& state) {
+  if (!state.topSkippedForHostNet || ShowNetStore::pending()) return;
+  state.topSkippedForHostNet = false;
+  if (viewIsEmpty(state)) EquipotentialView::requestTopView(true, true);
+}
+
 static void attachTreeCallbacks(AppState& state) {
   state.guiData->netlist_->setOnEquipotentialRequest([&state]() {
     ShowNetStore::forget();
@@ -243,6 +261,7 @@ void setupProvider(AppState& state) {
       }
       // The top as a sheet: its contents if it's small enough to read,
       // else its ports (see top_view_response below).
+      state.topSkippedForHostNet = false;
       if (state.showTopOnLoad) EquipotentialView::requestTopView(true, true);
     } else if (resp == "instances_response" || resp == "primitives_response" || resp == "children_loaded") {
       unsigned gui_id = 0;
@@ -351,6 +370,7 @@ void setupProvider(AppState& state) {
       } else {
         Console::Log("Equipotential already shown");
       }
+      hostNetSettled(state);
     } else if (resp == "trace_driver_response") {
       // Nets arrive breadth-first from the traced net toward the drivers, so
       // adding them in order lets the layout chain each one off an instance
@@ -391,6 +411,7 @@ void setupProvider(AppState& state) {
       Console::Log("Driver trace received: " + std::to_string(n) + " net(s), " +
                    std::to_string(added) + " new" +
                    (j.value("truncated", false) ? " (truncated)" : ""));
+      hostNetSettled(state);
     } else if (resp == "expanded_instance_terms") {
       auto path = readPath(j, "instance_path", "instance_id_path");
       if (!path) {
@@ -544,11 +565,16 @@ void setupProvider(AppState& state) {
       // as equipotentials -- when the host sent them (the top was small
       // enough). Replaces the view, except for the request made on load,
       // which only draws into an empty one: whatever a host pushed
-      // meanwhile (a focus, a net) is kept.
+      // meanwhile (a focus, a net) is kept -- a net still on its way too,
+      // since its reply comes after this one (see hostNetSettled()).
       if (!j.value("found", false)) return;
-      if (j.value("auto", false) &&
-          (!state.guiData->equipotentials_.empty() || EquipotentialView::hasStartShapes()))
-        return;
+      if (j.value("auto", false)) {
+        if (!viewIsEmpty(state)) return;
+        if (ShowNetStore::pending()) {
+          state.topSkippedForHostNet = true;
+          return;
+        }
+      }
       ShowNetStore::forget();
       state.guiData->clearEquipotentials();
       EquipotentialView::resetLayout();

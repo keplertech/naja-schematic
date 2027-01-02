@@ -1148,7 +1148,9 @@ first `root_response` with `"auto": true` when `AppState::showTopOnLoad`
 (set by `main_native.cpp`/`main_wasm.cpp`, never by the headless
 renderers, whose drawings hold only what they're asked for); an `auto`
 reply only draws into an empty view, so a host's focus or nets pushed
-meanwhile win. The tree's root offers Show Contents / Show Ports (replace
+meanwhile win, nets still on their way included (`ShowNetStore::pending()`;
+if none of them draws anything, the sheet is asked for again,
+`hostNetSettled()`). The tree's root offers Show Contents / Show Ports (replace
 view). Older hosts don't answer it: nothing is drawn.
 
 `load_instance_view`/`instance_view_response` **opens a hierarchical
