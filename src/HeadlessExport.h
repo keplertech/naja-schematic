@@ -16,6 +16,8 @@ struct HeadlessExportOptions {
   std::string pngPath;        // --png: PNG ("" = none)
   float       pngScale = 1.0f;  // --scale: PNG pixels per SVG pixel
   std::string diagnosisPath;
+  std::string timingPath;     // --timing: timing paths (TimingStore), one of them drawn
+  size_t      timingIndex = 0;  // --timing-path, from 0
   std::string stylePath;  // --style: host styling (StyleStore), drawn in the export
   // One instance drawn alone with every pin open (resolve_instance): a JSON
   // list of ids ([3, 7], an id_path) or of names (["u1", "u2"], a path), or

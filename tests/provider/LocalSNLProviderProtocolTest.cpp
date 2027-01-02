@@ -433,6 +433,14 @@ class InlineConstantProtocol : public ::testing::Test {
 
 CaseSuite* InlineConstantProtocol::suite_ = nullptr;
 
+class TimingPathProtocol : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() { suite_ = new CaseSuite("timing_path_protocol_cases.json"); }
+  static CaseSuite* suite_;
+};
+
+CaseSuite* TimingPathProtocol::suite_ = nullptr;
+
 } // namespace
 
 TEST_F(ProviderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
@@ -537,6 +545,10 @@ TEST_F(GatePolarityProtocol, AnswersEverySharedCaseLikeProtocolPy) {
 }
 
 // Mux pins and adder cells: mux_adder_protocol_cases.json.
+TEST_F(TimingPathProtocol, AnswersEverySharedCaseLikeProtocolPy) {
+  suite_->runCases();
+}
+
 TEST_F(MuxAdderProtocol, AnswersEverySharedCaseLikeProtocolPy) {
   suite_->runCases();
 }

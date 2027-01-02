@@ -10,7 +10,8 @@ using IdPath   = std::vector<unsigned>;
 using NamePath = std::vector<std::string>;
 using Indices  = std::vector<size_t>;
 
-std::vector<StyleItem> g_items;
+std::vector<StyleItem> g_underlay, g_host;
+std::vector<StyleItem> g_items;  // both, in merging order
 // Per kind, items by the instance they name: those giving an id_path by it,
 // the others by their name path (an anonymous level can't be named, so
 // those are dropped). A query, an InstancePath, checks both.
@@ -24,6 +25,8 @@ bool isAmbiguous(const NamePath& path) {
 }
 
 void rebuildIndex() {
+  g_items = g_underlay;
+  g_items.insert(g_items.end(), g_host.begin(), g_host.end());
   g_byId.clear();
   g_byName.clear();
   for (size_t i = 0; i < g_items.size(); ++i) {
@@ -81,20 +84,27 @@ void StyleAttrs::merge(const StyleAttrs& over) {
   if (over.color)          color = over.color;
   if (over.width > 0)      width = over.width;
   if (over.fill)           fill  = over.fill;
-  if (!over.label.empty()) label = over.label;
+  if (!over.label.empty()) {
+    label      = over.label;
+    annotation = over.annotation;
+  }
 }
 
 void StyleStore::setStyles(std::vector<StyleItem> items) {
-  g_items = std::move(items);
+  g_host = std::move(items);
+  rebuildIndex();
+}
+
+void StyleStore::setUnderlay(std::vector<StyleItem> items) {
+  g_underlay = std::move(items);
   rebuildIndex();
 }
 
 void StyleStore::clear() {
-  g_items.clear();
+  g_underlay.clear();
+  g_host.clear();
   rebuildIndex();
 }
-
-const std::vector<StyleItem>& StyleStore::all() { return g_items; }
 
 std::optional<ImU32> StyleStore::parseColor(const std::string& text) {
   if ((text.size() != 7 && text.size() != 9) || text[0] != '#') return std::nullopt;

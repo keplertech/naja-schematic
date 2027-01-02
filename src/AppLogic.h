@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -29,6 +30,8 @@ struct AppState {
   bool              growSourcePanel    {false};
   bool              focusDiagnosisTab  {false};
   bool              focusPropertiesTab {false};
+  // Set when timing paths arrive: the Timing tab lists them.
+  bool              focusTimingTab     {false};
   // Set when a design load fails: the Log tab says why.
   bool              focusLogTab        {false};
   // The Review tab is the one shown: selecting a thread selects its
@@ -107,6 +110,10 @@ bool appFrame(AppState& state);
 #define NAJA_SCHEMATIC_HAS_NAJA 1
 #endif
 
+// Draws one of TimingStore's paths in place of the view; false if there's
+// no such path.
+bool showTimingPath(AppState& state, size_t index);
+
 #ifdef NAJA_SCHEMATIC_HAS_NAJA
 class LocalSNLProvider;
 // Load a design on a worker thread (in the browser, on the main thread once
@@ -139,4 +146,10 @@ bool loadDiagnosisFile(const std::string& path);
 // a bare array; see StyleStore), same calling contract as
 // loadDiagnosisFile(). False also when an item was skipped as malformed.
 bool loadStyleFile(const std::string& path);
+// main()'s --timing flag and File > Load Timing Paths JSON...: a
+// timing_paths_response-shaped JSON ({"paths": [...]} or a bare array; see
+// docs/timing_paths.md), same calling contract. Draws path `show` (0 the
+// first), else the file's own "show". False when a path was malformed or
+// isn't there.
+bool loadTimingFile(AppState& state, const std::string& path, std::optional<size_t> show = std::nullopt);
 #endif

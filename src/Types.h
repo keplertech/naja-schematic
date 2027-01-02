@@ -807,6 +807,7 @@ struct NetWire {
     ImU32       styleColor = 0;
     float       width = 0.0f;
     std::string label;
+    bool        labelIsAnnotation = false;  // StyleAttrs::annotation
     // The visible driver traces (TraceStore ids) this wire is on, and whether
     // it's only in the view for traces that are hidden (drawn faint so the
     // layout doesn't move). Turned into `color` once wires are merged --

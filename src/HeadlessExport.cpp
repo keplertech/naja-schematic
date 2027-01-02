@@ -13,6 +13,7 @@
 #include "SchematicView.h"
 #include "SelectionStore.h"
 #include "TraceStore.h"
+#include "TimingStore.h"
 
 using json = nlohmann::json;
 
@@ -67,8 +68,8 @@ int runHeadlessExport(LocalSNLProvider* provider, const HeadlessExportOptions& o
     std::cerr << "--export: the design did not load (see the messages above)\n";
     return 1;
   }
-  if (!options.focus && options.traces.empty() && options.equipotentials.empty()) {
-    std::cerr << "--export needs something to draw: --focus, --trace or --equipotential\n";
+  if (!options.focus && options.traces.empty() && options.equipotentials.empty() && options.timingPath.empty()) {
+    std::cerr << "--export needs something to draw: --focus, --trace, --equipotential or --timing\n";
     return 1;
   }
 
@@ -99,6 +100,20 @@ int runHeadlessExport(LocalSNLProvider* provider, const HeadlessExportOptions& o
     if (!SelectionStore::hasSelection()) {
       std::cerr << "--focus: no instance " << options.focus->dump() << " in the design\n";
       status = 1;
+    }
+  }
+  // Drawn in place of the view: before the nets, which are added to it.
+  if (!options.timingPath.empty()) {
+    if (options.focus) {
+      std::cerr << "--timing draws its path in place of the view: not with --focus\n";
+      status = 1;
+    } else if (!loadTimingFile(view.state(), options.timingPath, options.timingIndex)) {
+      std::cerr << "--timing: see the messages above\n";
+      status = 1;
+    } else {
+      // A pin that isn't in the design fails the export, as a --trace's does.
+      for (const auto& p : TimingStore::paths()[options.timingIndex].points)
+        if (!p.resolved) { std::cerr << "--timing: " << p.label << ": " << p.problem << "\n"; status = 1; }
     }
   }
   auto sendTerm = [&](const json& spec, const char* request, bool trace) {

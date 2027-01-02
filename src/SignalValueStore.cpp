@@ -302,7 +302,7 @@ StyleAttrs SignalValueStore::netStyle(const Equipotential& net, const StyleAttrs
   }
   if (!found) return result;
   const auto& item = *found;
-  const std::string name = !base.label.empty() ? base.label : item.label;
+  const std::string name = !base.label.empty() && !base.annotation ? base.label : item.label;
   result.label = (name.empty() ? "" : name + " = ") + item.value.value_or("unavailable");
   if (item.hasReference) result.label += " (ref " + item.reference.value_or("unavailable") + ")";
   if (item.changed) result.label += " [changed]";

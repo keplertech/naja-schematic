@@ -34,6 +34,8 @@ using json = nlohmann::json;
 #include "TraceStore.h"
 #include "ShowNetStore.h"
 #include "TraceView.h"
+#include "TimingStore.h"
+#include "TimingView.h"
 #include "PropertiesView.h"
 #include "LeftColumn.h"
 #include "LogView.h"
@@ -166,6 +168,8 @@ static void renderShortcutsWindow(bool& open) {
     {"Click a review badge",         "Open its thread in the Review tab"},
     {"Right-click",                  "Context menu of the pin, wire (its net) or box under it: trace, go to driver, select across hierarchy, show value as, sources, properties, comment, open/close, fit, clear"},
     {"Click an Equipotential tab row", "Select its instance; on a net, open or close it"},
+    {"Click a path in the Timing tab", "Draw it in place of the view; a pin below it selects its cell"},
+    {"Double-click a pin in the Timing tab", "Go to it in the tree and the schematic"},
     {"Double-click an Equipotential tab row", "Go to its pin or instance in the tree and the schematic"},
     {"Right-click a tree, pin or net row", "Its menu; Add Comment... starts a review thread (with --review)"},
     {"Tree's Show menu (top right)", "Check Pins / Nets to list them in the tree; uncheck Primitives for modules only"},
@@ -387,6 +391,12 @@ bool appFrame(AppState& state) {
       //   }
       // }
       // ImGui::Separator();
+#endif
+#ifndef __EMSCRIPTEN__
+      if (ImGui::MenuItem("Load Timing Paths JSON...", "", false, state.guiData->netlist_ && state.guiData->netlist_->getRoot())) {
+        const auto files = NativeFileDialog::pickFiles("Select Timing Paths JSON", {"json"});
+        if (!files.empty()) loadTimingFile(state, files[0]);
+      }
 #endif
       if (ImGui::MenuItem("Export Schematic as SVG...", "", false,
                           EquipotentialView::hasSchematic()))
@@ -830,21 +840,32 @@ bool appFrame(AppState& state) {
         ImGuiWindowFlags_AlwaysVerticalScrollbar | ImGuiWindowFlags_HorizontalScrollbar);
       {
         if (ImGui::BeginTabBar("##BottomTabs")) {
+          // Goes to an object in the design tree and the schematic.
+          auto goTo = [&](const EquipotentialView::FocusTarget& target) {
+            std::optional<NetlistTree::RevealLeaf> leaf;
+            if (target.termId)
+              leaf = NetlistTree::RevealLeaf{NetlistTree::RevealLeaf::Kind::Term, *target.termId, target.bit};
+            if (state.guiData->netlist_) state.guiData->netlist_->reveal(target.path, leaf);
+            EquipotentialView::focusShown(target);
+          };
           if (ImGui::BeginTabItem("Equipotential")) {
             const auto& eqs = state.guiData->equipotentials_;
             size_t n = std::min(state.tableEquipotentialCount, eqs.size());
             std::vector<Equipotential*> lastEquip(eqs.end() - n, eqs.end());
-            if (auto go = EquipotentialTreeView::render(lastEquip)) {
-              std::optional<NetlistTree::RevealLeaf> leaf;
-              if (go->termId)
-                leaf = NetlistTree::RevealLeaf{NetlistTree::RevealLeaf::Kind::Term, *go->termId, go->bit};
-              if (state.guiData->netlist_) state.guiData->netlist_->reveal(go->path, leaf);
-              EquipotentialView::focusShown(*go);
-            }
+            if (auto go = EquipotentialTreeView::render(lastEquip)) goTo(*go);
             ImGui::EndTabItem();
           }
           if (ImGui::BeginTabItem("Traces")) {
             TraceView::render(*state.guiData);
+            ImGui::EndTabItem();
+          }
+          // Only once a timing engine's paths are there.
+          const ImGuiTabItemFlags timingFlags = state.focusTimingTab ? ImGuiTabItemFlags_SetSelected : 0;
+          if (!TimingStore::paths().empty() && ImGui::BeginTabItem("Timing", nullptr, timingFlags)) {
+            const auto action = TimingView::render();
+            if (action.goTo) goTo(*action.goTo);
+            // Last: it clears the view.
+            if (action.showPath) showTimingPath(state, *action.showPath);
             ImGui::EndTabItem();
           }
           // Diagnosis UI temporarily hidden — see DiagnosisStore.cpp kDiagnosisUIHidden.
@@ -889,6 +910,7 @@ bool appFrame(AppState& state) {
           state.focusDiagnosisTab  = false;
           state.focusSourceTab     = false;
           state.focusPropertiesTab = false;
+          state.focusTimingTab     = false;
           state.focusLogTab        = false;
           ImGui::EndTabBar();
         }

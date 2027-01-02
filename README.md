@@ -166,6 +166,7 @@ An empty cell below means the option isn't available there:
 | | `--py-primitives prims.py` | Primitives defined in Python: a `.py` file or module whose `load(db)` builds them (repeatable) |
 | `--diagnosis report.json` | `--diagnosis report.json` | Show a diagnosis report on the design |
 | `--style styles.json` | `--style styles.json` | Color, widen, fill and label nets, instances and pins (see [Style files](#style-files)) |
+| `--timing paths.json` (`--timing-path N`) | `--timing paths.json` (`--timing-path N`) | List a timing engine's paths in the Timing tab and draw one (see [Timing paths](#timing-paths)) |
 | `--yosys-src` | `--yosys-src` | Read Yosys `(* src *)` attributes, so Show Sources leads back to the RTL (Verilog only) |
 | `--allow-unknown-designs` | `--allow-unknown-designs` | Load instances of cells no file defines as [unknown cells](#unknown-cells) instead of failing |
 | `--source-root dir` | `--source-root dir` | Where to look for relative source paths (repeatable) |
@@ -268,6 +269,17 @@ Captured signals can annotate nets with values at a selected time and optional
 reference mismatches through the reusable Python and snapshot APIs. See
 [Captured signal values](docs/signal_values.md) for bindings, sampling, live
 updates and SVG/PNG exports.
+
+### Timing paths
+
+The viewer shows the paths a static timing engine reports: its **Timing**
+tab lists them, and the one picked is drawn across the modules it goes
+through, each cell shaded and each net labeled by its delay. Any engine
+will do: paths are given in a small JSON format naming pins as the engine
+prints them, with `--timing paths.json`, *File > Load Timing Paths JSON...*
+in the desktop app, or `timing_paths()` in Python, and in SVG/PNG exports
+too. See [Timing paths](docs/timing_paths.md) for the format, and
+[`demo/timing`](demo/timing) for an engine connected to it.
 
 ### Headless SVG export
 
@@ -413,6 +425,8 @@ Cmd in the macOS desktop app (Ctrl in a browser, on any OS).
 | Right-click | Menu of what's under the cursor -- a pin: trace to driver, comment; a wire: go to its driver, select it across the hierarchy, how its captured value is written (*Show Value As*: hexadecimal, binary, decimal, ASCII), its net's sources and properties (inside a module frame, the net of that module); a box or frame: sources, properties, comment, open / close instance -- plus fit, clear |
 | Click a row of the **Equipotential** tab | Select its instance (on a net's row: open or close it) |
 | Double-click a row of the **Equipotential** tab | Go to its pin or instance, in the design tree and the schematic |
+| Click a path in the **Timing** tab | Draw it in place of the view (see [Timing paths](#timing-paths)) |
+| Click / double-click a pin in the **Timing** tab | Select its cell / go to it in the design tree and the schematic |
 
 The **Equipotential** tab, under the schematic, shows the last net loaded,
 or every net of the last trace, as a tree of the design hierarchy: under

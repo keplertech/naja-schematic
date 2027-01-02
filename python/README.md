@@ -336,3 +336,17 @@ on a `v<version>` tag (e.g. `v0.1.0`).
 Captured values, reference comparisons and export samples use the viewer-independent
 [`SignalTrace` API](../docs/signal_values.md). The host supplies captures and
 explicit pin bindings; a waveform UI can drive `set_time()` independently.
+
+Timing paths: `view.timing_paths(paths)` (also on `ViewerServer`, and
+`show(timing=...)`, `export_svg(timing=...)`, `--timing FILE`) lists a static
+timing engine's paths and draws one with its delays:
+
+```python
+view.timing_paths({"unit": "ns", "paths": [
+    {"slack": -0.12, "points": [
+        {"pin": "r0/Q", "arrival": 0.20}, {"pin": "u1/A", "arrival": 0.21},
+        {"pin": "u1/Y", "arrival": 0.29}, {"pin": "r1/D", "arrival": 0.30}]}]})
+```
+
+Pins are named as the engine prints them; see
+[Timing paths](https://github.com/keplertech/naja-schematic/blob/main/docs/timing_paths.md).

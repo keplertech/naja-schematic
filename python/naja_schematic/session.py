@@ -24,6 +24,7 @@ are dropped (see ViewerSession).
 import dataclasses
 import json
 import logging
+import math
 import threading
 import time
 
@@ -507,6 +508,100 @@ def lock_runner(lock):
 _REVIEW_WRITES = ("review_add_thread", "review_add_event")
 
 
+_DEFAULT = object()  # the document's own "show", else the first path
+
+
+def timing_paths_response(paths, show=_DEFAULT):
+    """Build the push message showing a timing engine's paths, resolving
+    every pin against the design. `paths` is a list of paths (or a
+    {"paths": [...]} document, as `--timing` files hold, with "unit",
+    "source" and "separator" too), each a dict:
+
+    - "points": the pins it goes through, from start to end, each a flat
+      name as engines print it ("u1/u2/A[3]") or a dict with "pin" (that
+      name) or "id_path"/"path" and "term_id"/"terminal" (and "bit"), and
+      optionally "arrival", "delay" (default: since the point before),
+      "slew", "load" and "edge" ("rise"/"fall");
+    - optionally "slack", "name", "group", "check", "startpoint",
+      "endpoint" (default: the first and last pins).
+
+    `show` is the index of the path to draw, None for none (default: the
+    document's "show", else the first). Raises
+    ValueError for a pin that isn't in the design, or a malformed path. See
+    docs/timing_paths.md."""
+    document = dict(paths) if isinstance(paths, dict) else {"paths": paths}
+    entries = document.get("paths")
+    if not isinstance(entries, (list, tuple)):
+        raise ValueError("timing paths: expected a list of paths")
+    for key in ("unit", "source", "separator"):
+        if not isinstance(document.get(key, ""), str):
+            raise ValueError(f"timing paths: {key} is a string")
+    separator = document.get("separator") or "/"
+    if show is _DEFAULT:
+        show = document.get("show", 0)
+    u = naja.NLUniverse.get()
+    top = u.getTopDesign() if u else None
+    if top is None:
+        raise ValueError("no design is loaded")
+    message = {"response": "timing_paths_response",
+               **{k: document[k] for k in ("unit", "source") if k in document},
+               "paths": [_timing_path(top, path, separator, f"path {i + 1}")
+                         for i, path in enumerate(entries)]}
+    if show is not None:
+        if isinstance(show, bool) or not isinstance(show, int) or not (
+                0 <= show < len(entries) or (show == 0 and not entries)):
+            raise ValueError(f"no timing path {show!r}: there are {len(entries)}, from 0")
+    message["show"] = show if entries else None
+    return message
+
+
+def _timing_path(top, path, separator, where):
+    points = path.get("points") if isinstance(path, dict) else None
+    if not isinstance(points, (list, tuple)) or not points:
+        raise ValueError(f"{where}: no points")
+    out = {}
+    for key in ("name", "group", "check", "startpoint", "endpoint"):
+        if path.get(key) is not None:
+            out[key] = str(path[key])
+    _copy_numbers(path, out, ("slack",), where)
+    out["points"] = []
+    for i, point in enumerate(points):
+        at = f"{where}, point {i + 1}"
+        if isinstance(point, str):
+            point = {"pin": point}
+        if not isinstance(point, dict):
+            raise ValueError(f"{at}: expected a pin's name or a dict, got {point!r}")
+        try:
+            chain, term, bit = protocol.resolve_path_pin(top, point, separator)
+        except ValueError as e:
+            raise ValueError(f"{at}: {e}") from None
+        entry = protocol.path_pin_json(chain, term, bit)
+        if point.get("edge") is not None:
+            entry["edge"] = str(point["edge"])
+        _copy_numbers(point, entry, ("arrival", "delay", "slew", "load"), at)
+        out["points"].append(entry)
+    return out
+
+
+def _timing_message(timing):
+    # What a `timing` argument holds: paths, or timing_paths_response()'s
+    # message when the path to draw was chosen; None for none.
+    if timing is None or (isinstance(timing, dict)
+                          and timing.get("response") == "timing_paths_response"):
+        return timing
+    return timing_paths_response(timing)
+
+
+def _copy_numbers(source, out, keys, where):
+    for key in keys:
+        value = source.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{where}: {key} is not a number: {value!r}")
+        out[key] = value
+
+
 class ViewerSession:
     """The Python side of one viewer (or of several showing the same view).
 
@@ -516,7 +611,8 @@ class ViewerSession:
     `dispatch(fn)` calls fn() -- a selection notification -- eventually, in
     the order given (default: right away, on the calling thread).
     `diagnosis` pre-loads diagnosis items, sent after the first root load;
-    `style` style items (see style_response()), the same way.
+    `style` style items (see style_response()) and `timing` timing paths
+    (see timing_paths_response(), or its message), the same way.
     `view_options` (a dict, see protocol.view_options()) sets how the
     viewer draws the schematic: sent after every root load too.
     `source_roots` lists the directories relative source file references
@@ -539,7 +635,7 @@ class ViewerSession:
     """
 
     def __init__(self, push=None, run=None, diagnosis=None, dispatch=None, source_roots=(),
-                 source_maps=(), review=None, style=None, view_options=None):
+                 source_maps=(), review=None, style=None, view_options=None, timing=None):
         self._push = push
         self.review = review
         # Stamped now and at each design_changed(): the design the viewer
@@ -560,6 +656,7 @@ class ViewerSession:
         self._signal_values_push = None
         self._view_options_push = (protocol.view_options(view_options)
                                    if view_options is not None else None)
+        self._timing_push = _timing_message(timing)
         self._focus_push = None
         # show_net() pushes since the view was last cleared, in order: they
         # are re-sent after the focus, which clears the view when drawn.
@@ -609,7 +706,8 @@ class ViewerSession:
                 generation = self._generation
                 # The view options first: they shape what the others draw.
                 pushes = [p for p in (self._view_options_push, self._diagnosis_push,
-                                      self._style_push, self._signal_values_push, self._focus_push) if p]
+                                      self._style_push, self._signal_values_push, self._timing_push,
+                                      self._focus_push) if p]
                 pushes += self._net_pushes
                 if self._svg_callbacks:
                     # An export asked before the view was up got lost with
@@ -771,6 +869,28 @@ class ViewerSession:
             generation = self._generation
         self._send(self._stamp(message, generation))
 
+    def timing_paths(self, paths, show=_DEFAULT):
+        """List a timing engine's paths in the viewer's Timing tab, now and
+        after every reload, and draw path `show` (default the first,
+        None for none) in place of the view: its cells shaded and its nets labeled by delay. Replaces
+        the previous paths; pass [] to clear. Resolved here: a pin that
+        isn't in the design raises ValueError. See timing_paths_response()
+        for the paths."""
+        message = timing_paths_response(paths, show)
+        with self._state_lock:
+            self._timing_push = message
+            if message["show"] is not None:
+                # The path replaces the view, what the host had put there too.
+                self._focus_push, self._net_pushes = None, []
+            generation = self._generation
+        self._send(self._stamp(message, generation))
+
+    def _drop_drawn_path(self):
+        # Under _state_lock: the view is replaced. The paths stay listed, and
+        # a reload draws what replaced the path instead of it.
+        if self._timing_push is not None:
+            self._timing_push = {**self._timing_push, "show": None}
+
     def attach_trace(self, trace, *, time=0):
         """Attach captured signals to the current design; None clears values.
 
@@ -844,6 +964,7 @@ class ViewerSession:
         with self._state_lock:
             self._focus_push = message
             self._net_pushes = []  # the focus clears the view
+            self._drop_drawn_path()
             generation = self._generation
         self._send(self._stamp(message, generation))
 
@@ -872,6 +993,7 @@ class ViewerSession:
             else:
                 # The view is cleared: the focus goes with it.
                 self._focus_push, self._net_pushes = None, [message]
+                self._drop_drawn_path()
             generation = self._generation
         self._send(self._stamp(message, generation))
 
@@ -887,7 +1009,7 @@ class ViewerSession:
             generation = self._generation
         self._send(self._stamp(protocol.export_svg(), generation))
 
-    def design_changed(self, diagnosis=None, instance=None, style=None):
+    def design_changed(self, diagnosis=None, instance=None, style=None, timing=None):
         """Start the next design generation: the viewer(s) reload the design
         from the root, and whatever they asked about or selected in the
         previous one is dropped (see the class docstring). Call it right
@@ -897,12 +1019,13 @@ class ViewerSession:
         The diagnoses and focused instance kept so far name the old design,
         so they are replaced by `diagnosis` and `instance` (resolved against
         the new design; None: none), sent after the new root loads; so
-        are the styles, by `style`. The
+        are the styles, by `style`, and the timing paths, by `timing`. The
         selection is cleared: selection callbacks get (None, None).
         Returns the new generation."""
         diagnosis_push = (protocol.diagnosis_response(diagnosis)
                           if diagnosis is not None else None)
         style_push = style_response(style) if style is not None else None
+        timing_push = _timing_message(timing)
         focus_push = None
         if instance is not None:
             names, ids = instance_paths(instance)
@@ -914,7 +1037,9 @@ class ViewerSession:
             generation = self._generation
             self._source_paths = dataclasses.replace(self._source_paths, loaded_at=time.time())
             self._diagnosis_push, self._focus_push = diagnosis_push, focus_push
-            self._style_push = style_push
+            self._style_push, self._timing_push = style_push, timing_push
+            if focus_push is not None:
+                self._drop_drawn_path()
             self._signal_revision += 1
             self._signal_trace = None
             self._signal_time = None

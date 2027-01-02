@@ -28,6 +28,7 @@
 #include "SelectionStore.h"
 #include "SourceStore.h"
 #include "StyleStore.h"
+#include "TimingStore.h"
 #include "SignalValueStore.h"
 #include "Theme.h"
 #include "TraceStore.h"
@@ -1458,6 +1459,7 @@ ImU32 styledWireColor(ImU32 color, ImU32 styleColor, const std::vector<int>& tra
 // renderSchematic
 // ---------------------------------------------------------------------------
 void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shownNets) {
+    TimingStore::syncStyles();  // the delays of the timing path drawn, if one is
     // With instances opened, what's drawn is the shown nets joined to their
     // contents (SchematicLayout::openInstances()), joined again only when they
     // change.
@@ -3593,7 +3595,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         // Wired from its driver to every other end -- or, split into
         // segments, from each segment's source to its receivers, through
         // the frame pins' faces.
-        struct WirePair { WR src, dst; std::string netName; std::optional<NetAddress> net; };
+        struct WirePair { WR src, dst; std::string netName; std::optional<NetAddress> net; bool fromFramePin = false; };
         std::vector<WirePair> pairs;
         if (segmentsByEi[ei]) {
             auto resolve = [&](const SegmentEnd& se) -> std::optional<WR> {
@@ -3629,7 +3631,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
                 }
                 for (const auto& r : seg.receivers)
                     if (auto dst = resolve(r))
-                        pairs.push_back({ *src, *dst, seg.net.empty() ? netNameByEi[ei] : seg.net, net });
+                        pairs.push_back({ *src, *dst, seg.net.empty() ? netNameByEi[ei] : seg.net, net, seg.source.pin >= 0 });
             }
         } else {
             for (size_t i = 1; i < wrs.size(); ++i) pairs.push_back({ wrs[0], wrs[i], netNameByEi[ei], netByEi[ei] });
@@ -3650,7 +3652,9 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             n.faint       = faintByEi[ei];
             n.styleColor  = netStyle.color;
             n.width       = netStyle.width;
-            n.label       = netStyle.label;
+            // A delay is the driver's: not said again in each module crossed.
+            if (!(netStyle.annotation && pair.fromFramePin)) n.label = netStyle.label;
+            n.labelIsAnnotation = netStyle.annotation;
 
             // A flagged endpoint pin colors the whole wire so a diagnosed
             // net stands out even when the flagged pin is off-screen.
@@ -3774,7 +3778,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
         std::map<std::pair<int, int>, size_t> routeOfSource;
         std::vector<std::vector<std::pair<std::string, std::optional<NetAddress>>>> routeBitNets;
         std::vector<RouteNet> routeNetsIn;
-        struct RouteTraces { std::vector<int> ids; bool faint = true; ImU32 styleColor = 0; };
+        struct RouteTraces { std::vector<int> ids; bool faint = true; ImU32 styleColor = 0; std::string legend; };
         std::vector<RouteTraces> routeTraces;
         g_schematic.routes.clear();
         // An input port's wire is routed from `leftPortRoom` past its flag
@@ -3859,6 +3863,7 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             mergeTraceIds(r.equis, n.equis);
             r.width = std::max(r.width, n.width);
             if (r.label.empty()) r.label = n.label;
+            if (routeTraces[it->second].legend.empty() && !n.labelIsAnnotation) routeTraces[it->second].legend = n.label;
             r.isBus = r.isBus || n.isBus;
             r.partial = r.partial || dstInst->isSummary;
             n.routed = true;
@@ -3922,10 +3927,10 @@ void EquipotentialView::renderSchematic(const std::vector<Equipotential*>& shown
             };
             for (size_t i = 0; i < g_schematic.routes.size(); ++i) {
                 const auto& r = g_schematic.routes[i];
-                addWire(r.color, r.label, routeTraces[i].ids, routeTraces[i].faint, r.stripeColors);
+                addWire(r.color, routeTraces[i].legend, routeTraces[i].ids, routeTraces[i].faint, r.stripeColors);
             }
             for (const auto& n : g_schematic.nets)
-                if (!n.routed) addWire(n.color, n.label, n.traceIds, n.faint, {});
+                if (!n.routed) addWire(n.color, n.labelIsAnnotation ? std::string() : n.label, n.traceIds, n.faint, {});
         }
         // Remembered: unchanged inputs (a view panned, zoomed or hovered)
         // aren't routed again (SchematicLayout::RouteCache).
