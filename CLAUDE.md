@@ -226,7 +226,11 @@ and the selection panel over 100k rows, drawn by `HeadlessView::frame()`); and a
 modules, a reduction OR tree of 18 or 64 bits, received, laid out and
 redrawn with its frames; the same with RTL expressions grouped, its
 `get_source_ranges` answered at once; and the reduction's box expanded and
-collapsed). `-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
+collapsed); and a module of few instances but wide buses opened and
+redrawn (`bench/OpenInstanceBench.cpp`). None of them has a host:
+`python/benchmarks/` measures the Python host's replies on such a module
+(pytest-codspeed, najaeda pinned in its `requirements.txt`).
+`-DNAJA_SCHEMATIC_BENCHMARKS=ON` (with `NAJA_SCHEMATIC_RENDER_ONLY`
 to build nothing else); `.github/workflows/codspeed.yml` measures them in
 CodSpeed's CPU simulation on every pull request and push to `main`
 (`-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON`, the pinned library naja uses),
