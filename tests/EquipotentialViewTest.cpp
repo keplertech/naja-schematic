@@ -14,6 +14,7 @@
 #include "SchematicInteraction.h"
 #include "SchematicLayout.h"
 #include "SelectionStore.h"
+#include "ShowNetStore.h"
 #include "SignalValueStore.h"
 #include "TraceStore.h"
 #include "ViewOptions.h"
@@ -1678,6 +1679,111 @@ TEST_F(OpenInstance, TheReplyHandlerWiresAnUnusedInputItWasAskedAbout) {
   SelectionStore::setListener({});
   gui.clearEquipotentials();
   delete gui.netlist_;
+}
+
+// The top sheet asked for on load, and what a host pushed right after the
+// root, through setupProvider()'s handler: the host's wins, whichever reply
+// comes first.
+class TopSheetOnLoad : public OpenInstance {
+ protected:
+  void SetUp() override {
+    OpenInstance::SetUp();
+    ShowNetStore::forget();
+    TraceStore::clear();
+    state.guiData       = &gui;
+    state.provider      = &provider;
+    state.showTopOnLoad = true;
+    setupProvider(state);
+    provider.deliver(R"({"response": "root_response", "root": {"name": "top",
+      "design_ref": {"db_id": 1, "library_id": 0, "design_id": 0}, "has_terms": true,
+      "has_primitives": false, "has_instances": true, "has_nets": true}})");
+  }
+  void TearDown() override {
+    SelectionStore::setListener({});
+    ShowNetStore::forget();
+    TraceStore::clear();
+    gui.clearEquipotentials();
+    delete gui.netlist_;
+    OpenInstance::TearDown();
+  }
+  // The host's push; returns the trace_id of the request it became.
+  int push(bool trace, unsigned term = 0) {
+    const char* request = trace ? "trace_driver" : "load_equipotential";
+    const size_t before = sent(request).size();
+    provider.deliver(nlohmann::json{{"response", "show_net"}, {"id_path", {1}}, {"path", {"u1"}},
+                                    {"term_id", term}, {"label", "host"}, {"trace", trace}}.dump());
+    auto reqs = sent(request);
+    EXPECT_EQ(reqs.size(), before + 1);
+    return reqs.empty() ? 0 : reqs.back().value("trace_id", 0);
+  }
+  void topView(bool automatic = true) {
+    nlohmann::json j = nlohmann::json::parse(R"({"response": "top_view_response", "found": true,
+      "name": "top", "instance_count": 1000, "contents": false, "nets": [],
+      "ports": [{"name": "a", "child_id": 0, "direction": 0}]})");
+    if (automatic) j["auto"] = true;
+    provider.deliver(j.dump());
+  }
+  void netReply(int traceId, bool found = true) {
+    nlohmann::json j = body(found);
+    j["response"] = "equipotential_response";
+    j["found"]    = found;
+    j["trace_id"] = traceId;
+    provider.deliver(j.dump());
+  }
+  static nlohmann::json body(bool found = true) {
+    if (!found) return {{"terms", nlohmann::json::array()}, {"occurrences", nlohmann::json::array()}};
+    return nlohmann::json::parse(R"({"terms": [{"name": "a", "child_id": 0, "direction": 0}],
+      "occurrences": [{"path": [["u1", 1, "AND2"]], "name": "A", "child_id": 0, "direction": 0}]})");
+  }
+  size_t topRequests() { return sent("load_top_view").size(); }
+
+  GUIData gui;
+  AppState state;
+};
+
+TEST_F(TopSheetOnLoad, KeepsAHostNetStillOnItsWay) {
+  const int id = push(false);
+  topView();
+  EXPECT_FALSE(EquipotentialView::hasStartShapes());
+  netReply(id);
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  EXPECT_NE(TraceStore::find(id), nullptr);
+  EXPECT_EQ(topRequests(), 1u);  // the one on load
+}
+
+TEST_F(TopSheetOnLoad, KeepsAHostTraceStillOnItsWay) {
+  const int id = push(true);
+  topView();
+  provider.deliver(nlohmann::json{{"response", "trace_driver_response"}, {"trace_id", id},
+                                  {"truncated", false}, {"equipotentials", {body()}}}.dump());
+  ASSERT_EQ(gui.equipotentials_.size(), 1u);
+  EXPECT_NE(TraceStore::find(id), nullptr);
+  EXPECT_FALSE(EquipotentialView::hasStartShapes());
+}
+
+TEST_F(TopSheetOnLoad, IsDrawnWhenNothingWasPushed) {
+  topView();
+  EXPECT_TRUE(EquipotentialView::hasStartShapes());
+}
+
+TEST_F(TopSheetOnLoad, ComesBackWhenNoHostNetCouldBeDrawn) {
+  const int first = push(false, 0), second = push(false, 1);
+  topView();
+  netReply(first, false);
+  EXPECT_EQ(topRequests(), 1u);  // the second may still be drawn
+  netReply(second, false);
+  ASSERT_EQ(topRequests(), 2u);
+  EXPECT_EQ(sent("load_top_view").back().value("auto", false), true);
+  topView();
+  EXPECT_TRUE(EquipotentialView::hasStartShapes());
+}
+
+TEST_F(TopSheetOnLoad, AskedForByTheUserStillReplacesAHostNet) {
+  const int id = push(false);
+  topView(false);
+  EXPECT_TRUE(EquipotentialView::hasStartShapes());
+  netReply(id);
+  EXPECT_TRUE(gui.equipotentials_.empty());
 }
 
 // What lines of source became, through setupProvider()'s handler.

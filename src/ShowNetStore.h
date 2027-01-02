@@ -39,6 +39,9 @@ class ShowNetStore {
     // net whose trace a view clear dropped while it was in flight, or -1:
     // a forgotten host net, not to be drawn.
     static int takeReply(int traceId);
+    // Whether a host net is still on its way: asked for, not answered yet.
+    // The view may look empty, but it's the host's.
+    static bool pending();
     // The view is cleared, or about to be: forget every host net, and drop
     // the replies still in flight for them.
     static void forget();

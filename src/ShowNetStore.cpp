@@ -142,6 +142,10 @@ int ShowNetStore::takeReply(int traceId) {
   return traceId;
 }
 
+bool ShowNetStore::pending() {
+  return std::any_of(g_nets.begin(), g_nets.end(), [](const HostNet& n) { return n.pending; });
+}
+
 void ShowNetStore::forget() {
   for (const auto& net : g_nets) {
     if (!net.pending) continue;

@@ -134,6 +134,19 @@ TEST_F(ShowNetStoreTest, ForgottenNetsReplyIsDropped) {
   EXPECT_TRUE(ShowNetStore::request(push(), clearView));
 }
 
+TEST_F(ShowNetStoreTest, PendingUntilAnsweredOrForgotten) {
+  EXPECT_FALSE(ShowNetStore::pending());
+  auto req = ShowNetStore::request(push(), clearView);
+  ASSERT_TRUE(req);
+  EXPECT_TRUE(ShowNetStore::pending());
+  ShowNetStore::takeReply((*req)["trace_id"]);
+  EXPECT_FALSE(ShowNetStore::pending());
+
+  ASSERT_TRUE(ShowNetStore::request(push({{"term_id", 3}}), clearView));
+  ShowNetStore::forget();
+  EXPECT_FALSE(ShowNetStore::pending());
+}
+
 TEST_F(ShowNetStoreTest, OtherRepliesPassThrough) {
   EXPECT_EQ(ShowNetStore::takeReply(0), 0);
   const int tree = TraceStore::begin("u1/A (net)");

@@ -56,6 +56,9 @@ struct AppState {
   // entry points; off in the headless renderers, whose drawings hold only
   // what they're asked for.
   bool              showTopOnLoad {false};
+  // That sheet was left out for a host net still on its way (show_net):
+  // asked for again if no such net could be drawn.
+  bool              topSkippedForHostNet {false};
   // The root_response's "server": what answers the viewer (name, version,
   // naja, naja_git), shown in Help > About.
   nlohmann::json    serverInfo;
