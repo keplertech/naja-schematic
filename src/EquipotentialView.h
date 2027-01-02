@@ -9,6 +9,7 @@
 class Equipotential;
 class INetlistProvider;
 class SchematicView;
+namespace SchematicLayout { class OpenedViewCache; }
 
 class EquipotentialView {
   public:
@@ -179,4 +180,6 @@ class EquipotentialView {
     static ImVec2 canvasSizeForTesting();
     // The message drawn over the canvas now ("" when none).
     static std::string canvasNoticeForTesting();
+    // The opened instances' joined nets, kept from frame to frame.
+    static SchematicLayout::OpenedViewCache& openedViewCacheForTesting();
 };

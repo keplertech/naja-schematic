@@ -415,6 +415,46 @@ OpenedView openInstances(const std::vector<const Equipotential*>& shown,
     return view;
 }
 
+const OpenedView& OpenedViewCache::join(const std::vector<const Equipotential*>& shown,
+                                        const std::map<InstancePath, OpenedInstance>& opened) {
+    std::vector<const Equipotential*> nets;  // openInstances() skips the null ones
+    for (const auto* eq : shown)
+        if (eq) nets.push_back(eq);
+    const bool same =
+        valid_ &&
+        std::equal(nets.begin(), nets.end(), shown_.begin(), shown_.end(),
+                   [](const Equipotential* a, const Equipotential& b) { return *a == b; }) &&
+        std::equal(opened.begin(), opened.end(), opened_.begin(), opened_.end(),
+                   [](const auto& a, const auto& b) { return a.first == b.first && a.second.serial == b.second; });
+    if (same) {
+        if (checking_) {
+            OpenedView fresh = openInstances(nets, opened);
+            bool equal = fresh.boundary == view_.boundary && fresh.nets.size() == view_.nets.size();
+            for (size_t i = 0; equal && i < fresh.nets.size(); ++i) {
+                fresh.nets[i].serial = view_.nets[i].serial;  // new on every joined net
+                equal = fresh.nets[i] == view_.nets[i];
+            }
+            if (!equal) ++staleReuses_;
+        }
+        return view_;
+    }
+    view_ = openInstances(nets, opened);
+    shown_.clear();
+    for (const auto* eq : nets) shown_.push_back(*eq);
+    opened_.clear();
+    for (const auto& [path, oi] : opened) opened_.emplace_back(path, oi.serial);
+    valid_ = true;
+    ++joins_;
+    return view_;
+}
+
+void OpenedViewCache::clear() {
+    valid_ = false;
+    shown_.clear();
+    opened_.clear();
+    view_ = {};
+}
+
 // ---------------------------------------------------------------------------
 // Closed boxes
 // ---------------------------------------------------------------------------

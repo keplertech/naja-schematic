@@ -16,9 +16,10 @@ using json = nlohmann::json;
 //
 
 struct DesignRef {
-  int db_id;
-  int library_id;
-  int design_id;
+  int db_id = 0;
+  int library_id = 0;
+  int design_id = 0;
+  bool operator==(const DesignRef&) const = default;
 };
 
 // One source reference of a netlist object, an entry of a sources_response
@@ -260,6 +261,8 @@ struct BitTerm {
   // naja's direction, or inferred, or none (an unknown cell's pin).
   DirectionStatus directionStatus = DirectionStatus::Declared;
 
+  bool operator==(const BitTerm&) const = default;
+
   // The pin's label: displayTermName() plus "[bit]" for a bus bit.
   std::string getString() const {
     return displayTermName(name, child_id) +
@@ -363,6 +366,7 @@ struct InstTermOccurrence {
   // A constant source the viewer made up (primitiveType Constant): its
   // value, '0', '1', 'x' or 'z'; 0 for a real pin.
   char constantValue = 0;
+  bool operator==(const InstTermOccurrence&) const = default;
 };
 
 // A net's structural constant value on the wire ("0", "1", "x", "z"; X/Z
@@ -379,6 +383,7 @@ struct ConstantSource {
   std::string              net;        // "" for an anonymous constant net
   std::optional<unsigned>  netId;
   std::optional<int>       netBit;
+  bool operator==(const ConstantSource&) const = default;
 };
 
 struct TermResponseJson {
@@ -430,6 +435,7 @@ struct NetGraphNode {
   std::optional<int>      bit;    // a bus-net bit's
   std::vector<std::string> pathModels;  // the model of each level of `path`
   char                    constant = 0;  // a constant net's value ('0', '1', 'x', 'z')
+  bool operator==(const NetGraphNode&) const = default;
 };
 struct NetGraphEdge {
   bool   port = true;          // false: an assign
@@ -438,10 +444,12 @@ struct NetGraphEdge {
   InstancePath             path;
   std::vector<std::string> pathModels;
   BitTerm                  pin;
+  bool operator==(const NetGraphEdge&) const = default;
 };
 struct NetGraph {
   std::vector<NetGraphNode> nodes;
   std::vector<NetGraphEdge> edges;
+  bool operator==(const NetGraph&) const = default;
 };
 
 struct Equipotential {
@@ -474,6 +482,7 @@ struct Equipotential {
     static std::uint64_t last = 0;
     return ++last;
   }
+  bool operator==(const Equipotential&) const = default;
 };
 
 // True when every endpoint (top-level term or instance pin) of `candidate` is

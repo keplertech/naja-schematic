@@ -234,7 +234,7 @@ redrawn (`bench/OpenInstanceBench.cpp`). None of them has a host:
 to build nothing else); `.github/workflows/codspeed.yml` measures them in
 CodSpeed's CPU simulation on every pull request and push to `main`
 (`-DNAJA_SCHEMATIC_BENCHMARK_CODSPEED=ON`, the pinned library naja uses),
-advisory, not a required check. A change meant to make the schematic
+a required check. A change meant to make the schematic
 faster should show here; add a benchmark when a new cost appears.
 Details: `bench/README.md`.
 
@@ -1956,7 +1956,11 @@ the net back through frame pins (`routeDriver()`). Its listener (installed in `A
   - `openInstances()`: the nets drawn once instances are opened, each
     with a graph (`composeOpenedGraph()`), so they split at frame pins as
     nets reached from inside do (see `load_instance_view` under Wire
-    protocol).
+    protocol). Joined again only when the shown nets (compared whole) or the
+    opened instances (by `OpenedInstance::serial`) change:
+    `OpenedViewCache`, cleared with the view. The `EquipotentialView` tests
+    run with its checking on, which joins afresh at every reuse and fails
+    on any difference.
   - `foldIntoBoxes()`: a net's pins inside a box drawn closed, moved
     onto the box's pins (see `load_instance_view` under Wire protocol).
   - Fanout: `layeredPlacement(..., maxSinkRows)` deals a column's sinks
@@ -2231,8 +2235,10 @@ force-push or deletion, changes through a pull request (no approval
 needed), and these checks must pass, matched by job name: `coverage`,
 `build-and-test` (Emscripten), `native-linux`, `native-macos`, `lint`
 (REUSE), `live-demo` (Pages). Renaming one of those jobs blocks every PR
-until the ruleset is updated too. `codspeed` (benchmarks) is advisory, not
-required. The Python package's checks aren't
+until the ruleset is updated too. So must the benchmarks: the `codspeed`
+and `codspeed-host` jobs, which run them, and `CodSpeed Performance
+Analysis`, posted by CodSpeed's app, which fails on a regression. The
+Python package's checks aren't
 required: they only run when its inputs change. Repository admins may
 bypass.
 

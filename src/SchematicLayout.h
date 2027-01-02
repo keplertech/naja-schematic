@@ -470,6 +470,9 @@ struct OpenedInstance {
     InstancePath               path;
     std::vector<std::string>   pathModels;  // matching model names
     std::vector<Equipotential> nets;
+    // Tells this reply from any other, as Equipotential::serial does: what
+    // OpenedViewCache compares, so it must not be edited once given to it.
+    std::uint64_t              serial = Equipotential::nextSerial();
 };
 
 // A pin of an opened instance with nothing outside it in view, drawn as a
@@ -481,6 +484,7 @@ struct BoundaryPin {
     InstancePath             owner;
     std::vector<std::string> ownerModels;
     BitTerm                  term;        // the owner's pin, its own direction
+    bool operator==(const BoundaryPin&) const = default;
 };
 
 struct OpenedView {
@@ -499,6 +503,33 @@ struct OpenedView {
 // Shown nets keep their traces and stay separate from each other.
 OpenedView openInstances(const std::vector<const Equipotential*>& shown,
                          const std::map<InstancePath, OpenedInstance>& opened);
+
+// openInstances(), remembered, as RouteCache remembers the routing: joining
+// the nets of a module with thousands of them each frame is slow, and they
+// only change on a click or a reply. The shown nets (few once a module is
+// opened) are compared whole, who shows them included; the opened instances
+// by their serials.
+class OpenedViewCache {
+public:
+    // Valid until the next join() or clear().
+    const OpenedView& join(const std::vector<const Equipotential*>& shown,
+                           const std::map<InstancePath, OpenedInstance>& opened);
+    void clear();
+    // How many times join() has joined (rather than reused), for tests.
+    unsigned joins() const { return joins_; }
+    // For tests: join again at every reuse, and count the reused views that
+    // differ from what's joined afresh (0, or the cache misses an input).
+    void     setChecking(bool on) { checking_ = on; }
+    unsigned staleReuses() const { return staleReuses_; }
+private:
+    bool                                                valid_ = false;
+    bool                                                checking_ = false;
+    unsigned                                            joins_ = 0;
+    unsigned                                            staleReuses_ = 0;
+    std::vector<Equipotential>                          shown_;
+    std::vector<std::pair<InstancePath, std::uint64_t>> opened_;
+    OpenedView                                          view_;
+};
 
 // ---------------------------------------------------------------------------
 // Closed boxes. A hierarchical instance drawn as a box (not opened) hides

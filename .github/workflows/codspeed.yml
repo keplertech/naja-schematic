@@ -2,7 +2,8 @@ name: CodSpeed
 
 # Benchmarks of the schematic and of the Python host (bench/README.md),
 # measured by CodSpeed in CPU simulation on every pull request and push to
-# main. Advisory: not a required check.
+# main. Required checks: both jobs, and the one CodSpeed's app posts, which
+# fails on a regression (so no path filter here: it would block the others).
 on:
   push:
     branches: [ main ]

@@ -49,6 +49,10 @@ InstTermOccurrence occ(const std::string& inst, unsigned instId, const std::stri
 class SchematicClicks : public ::testing::Test {
  protected:
   void SetUp() override {
+    // Every frame of every test checks that reused nets are what joining
+    // them again gives.
+    EquipotentialView::openedViewCacheForTesting().setChecking(true);
+    staleReuses = EquipotentialView::openedViewCacheForTesting().staleReuses();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(1200.f, 800.f);
@@ -62,6 +66,7 @@ class SchematicClicks : public ::testing::Test {
   }
 
   void TearDown() override {
+    EXPECT_EQ(EquipotentialView::openedViewCacheForTesting().staleReuses(), staleReuses);
     EquipotentialView::setProvider(nullptr);
     EquipotentialView::resetLayout();
     SelectionStore::clear();
@@ -69,6 +74,7 @@ class SchematicClicks : public ::testing::Test {
     for (auto* eq : eqs) delete eq;
     ImGui::DestroyContext();
   }
+  unsigned staleReuses = 0;
 
   void add(Equipotential eq) { eqs.push_back(new Equipotential(std::move(eq))); }
 
@@ -746,6 +752,69 @@ class OpenInstance : public SchematicClicks {
     return nullptr;
   }
 };
+
+TEST_F(OpenInstance, ItsNetsAreJoinedAgainOnlyWhenTheyChange) {
+  const auto& cache = EquipotentialView::openedViewCacheForTesting();
+  showU2();
+  const unsigned before = cache.joins();
+  open();
+  EXPECT_EQ(cache.joins(), before + 1);
+  frame(5);
+  EXPECT_EQ(cache.joins(), before + 1);  // nothing changed: reused
+  // A trace reaching a shown net changes what's drawn, in the same object.
+  eqs[0]->traceIds.push_back(3);
+  frame(2);
+  EXPECT_EQ(cache.joins(), before + 2);
+  // The instance closed and opened again: another reply, joined again.
+  EquipotentialView::closeInstance({{2, "u2"}});
+  frame(2);
+  open();
+  EXPECT_EQ(cache.joins(), before + 3);
+}
+
+// What's opened inside an opened instance is drawn at once, whatever the
+// frames before reused: opened, opened again on an edited design with no
+// frame in between, and closed.
+TEST_F(OpenInstance, AnInstanceOpenedInsideAnotherIsDrawnAsItChanges) {
+  const InstancePath g0 = {{2, "u2"}, {5, "g0"}};
+  auto within = [&](unsigned id, const char* name) {
+    InstancePath p = g0;
+    p.push_back({id, name});
+    return p;
+  };
+  // g0's contents: one leaf on its input.
+  auto openG0 = [&](unsigned leafId, const char* leaf) {
+    EquipotentialView::openInstance(g0);
+    EquipotentialView::applyInstanceView(
+        {{"response", "instance_view_response"}, {"found", true}, {"path", {"u2", "g0"}}, {"id_path", {2, 5}},
+         {"model", "BUF"}, {"instance_count", 1}, {"contents", true},
+         {"nets", {{{"terms", {{{"name", "I"}, {"child_id", 0}, {"direction", 0}}}},
+                    {"occurrences", {{{"path", {{"u2", 2, "sub"}, {"g0", 5, "BUF"}, {leaf, leafId, "INV"}}},
+                                      {"name", "A"}, {"child_id", 0}, {"direction", 0},
+                                      {"primitive_type", "inv"}, {"bit_term_count", 2}}}}}}}});
+  };
+  showU2();
+  open();
+  ASSERT_NE(shape(g0), nullptr);
+  openG0(9, "z");
+  frame(3);
+  EXPECT_EQ(shape(g0), nullptr);
+  EXPECT_NE(frameOf(g0), nullptr);
+  EXPECT_NE(shape(within(9, "z")), nullptr);
+
+  EquipotentialView::closeInstance(g0);
+  openG0(11, "y");
+  frame(3);
+  EXPECT_EQ(shape(within(9, "z")), nullptr);
+  EXPECT_NE(shape(within(11, "y")), nullptr);
+
+  EquipotentialView::closeInstance(g0);
+  frame(3);
+  EXPECT_NE(shape(g0), nullptr);
+  EXPECT_EQ(frameOf(g0), nullptr);
+  EXPECT_EQ(shape(within(11, "y")), nullptr);
+  EXPECT_NE(frameOf({{2, "u2"}}), nullptr);
+}
 
 TEST_F(OpenInstance, TheBoxIsReplacedByItsContentsInItsFrame) {
   showU2();
